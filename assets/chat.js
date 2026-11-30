@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const scopes = new Map([
-    ['all', 'Todo Work Station'], ['tasks', 'Actividades y espacios'], ['notes', 'Notas'],
+    ['all', 'Todo Workance'], ['tasks', 'Actividades y espacios'], ['notes', 'Notas'],
     ['calendar', 'Calendario'], ['goals', 'Objetivos']
   ]);
   const examples = {
@@ -513,7 +513,7 @@
     if (view) view.page.remove();
     const icon = ctx.icon, id = compact ? 'jchat-quick' : 'jchat';
     const header = compact ? '' : '<header class="jchat-head"><div class="jchat-heading">'+
-      '<span class="jchat-brand-icon">'+icon('sparkles',20)+'</span><div><h1 id="'+id+'-title">Chat de Work Station</h1>'+
+      '<span class="jchat-brand-icon">'+icon('sparkles',20)+'</span><div><h1 id="'+id+'-title">Chat de Workance</h1>'+
       '<p>Consulta tus actividades, notas, objetivos y calendario con ChatGPT.</p></div></div>'+
       (window.WorkStationChatBudget?.header() || '')+'</header>';
     el.innerHTML = '<section class="jchat'+(compact ? ' jchat-compact' : '')+'" '+

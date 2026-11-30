@@ -49,9 +49,11 @@
   function calendarsForView(state, view) {
     const list = calendars(state);
     if (view !== 'month') return [...list, activityCalendar];
-    const workhub = list.find(cal => cal.name.trim().toLowerCase() === 'workhub') ||
+    // Los calendarios que ya se usaban en Mes conservan su nombre, sus eventos y su suscripción.
+    const monthly = list.find(cal => cal.name.trim().toLowerCase() === 'workance') ||
+      list.find(cal => cal.name.trim().toLowerCase() === 'workhub') ||
       list.find(cal => cal.name.replace(/\s+/g,'').toLowerCase() === 'workhub');
-    return workhub ? [workhub] : [];
+    return monthly ? [monthly] : [];
   }
 
   function activityItems(state, first, last) {

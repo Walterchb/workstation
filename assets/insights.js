@@ -460,7 +460,7 @@
     const author = report.author;
     const byline = author ? `<span class="ji-paper-author"><span class="ji-paper-avatar" aria-hidden="true">${esc(author.initials)}${author.photo ? `<img src="${esc(author.photo)}" alt="">` : ''}</span><span>${esc(author.name)}</span></span>` : '';
     return `<article class="ji-paper"><header class="ji-paper-head">
-      <div class="ji-paper-masthead"><span class="ji-paper-brand"><img src="./assets/icons/mark.svg" alt="" width="26" height="26">Work Hub</span>${byline}</div>
+      <div class="ji-paper-masthead"><span class="ji-paper-brand"><img src="./assets/icons/mark.svg" alt="" width="26" height="26">Workance</span>${byline}</div>
       <h2 id="ji-report-title">${esc(report.title)}</h2><p>${esc(report.periodLabel)}</p></header>
       ${report.takeaway ? `<p class="ji-paper-lead">${esc(report.takeaway)}</p>` : ''}
       <dl class="ji-paper-metrics" style="--ji-metric-count:${report.metrics.length}">${report.metrics.map(m=>`<div><dt>${esc(m.label)}</dt><dd>${esc(m.value)}</dd><small>${esc(m.note)}</small></div>`).join('')}</dl>

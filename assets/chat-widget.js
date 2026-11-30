@@ -21,11 +21,11 @@
     const root = document.createElement('div');
     root.setAttribute('data-jchat-widget','');
     root.innerHTML =
-      '<button type="button" class="jchat-widget-launcher" data-chat-launcher aria-label="Abrir chat de Work Station" aria-haspopup="dialog" aria-controls="jchat-widget-dialog" aria-expanded="false">'+
+      '<button type="button" class="jchat-widget-launcher" data-chat-launcher aria-label="Abrir chat de Workance" aria-haspopup="dialog" aria-controls="jchat-widget-dialog" aria-expanded="false">'+
       ctx.icon('sparkles',20)+'<span class="jchat-widget-launcher-label">Chat</span></button>'+
       '<dialog id="jchat-widget-dialog" class="jchat-widget-dialog" data-chat-widget-dialog aria-labelledby="jchat-widget-heading">'+
       '<header class="jchat-widget-head"><span class="jchat-widget-mark" aria-hidden="true">'+ctx.icon('sparkles',19)+'</span>'+
-      '<h2 class="jchat-widget-title" id="jchat-widget-heading" tabindex="-1">Chat de Work Station</h2>'+
+      '<h2 class="jchat-widget-title" id="jchat-widget-heading" tabindex="-1">Chat de Workance</h2>'+
       (window.WorkStationChatBudget?.header('widget') || '')+
       '<div class="jchat-widget-actions"><button class="jchat-widget-icon" type="button" data-chat-widget-expand aria-label="Abrir chat a página completa" title="Abrir a página completa">'+ctx.icon('arrow-up-right',18)+'</button>'+
       '<button class="jchat-widget-icon" type="button" data-chat-widget-close aria-label="Cerrar chat" title="Cerrar chat">'+ctx.icon('x',18)+'</button></div></header>'+

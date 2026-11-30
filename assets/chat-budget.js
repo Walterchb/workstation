@@ -274,7 +274,7 @@
     put('stamp',s.ref ? money(s.ref.usd)+' · '+timestamp(s.ref.at) : 'Sin registrar');
     put('location',tracker.transient() && s.sync !== 'ready' ? 'Mantén esta pestaña abierta hasta que se sincronicen los cambios pendientes.' :
       s.sync === 'offline' ? 'Las cifras disponibles corresponden a la última sincronización. Los cambios pendientes se reintentarán con tu sesión.' :
-      'Este saldo se comparte entre los dispositivos donde usas esta cuenta de Work Station. Actualiza la referencia tras una recarga o si consumes créditos fuera de Work Station.');
+      'Este saldo se comparte entre los dispositivos donde usas esta cuenta de Workance. Actualiza la referencia tras una recarga o si consumes créditos fuera de Workance.');
     const canEdit = root.JMobileEdit?.canEdit?.() !== false;
     scope.querySelector('[data-budget-edit]').hidden = !canEdit;
     scope.querySelector('[data-budget-locked]').hidden = canEdit;

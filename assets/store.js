@@ -1,4 +1,4 @@
-/* Almacenamiento de Work Hub. Cargar después de config.js y del modelo. */
+/* Almacenamiento de Workance. Cargar después de config.js y del modelo. */
 (() => {
   "use strict";
 
@@ -43,7 +43,7 @@
       if (role !== "anon") throw failure("CONFIG", "Usa la clave publicable de Supabase o la clave anon heredada en config.js.");
     }
     if (typeof fetch !== "function" || typeof AbortController !== "function") {
-      throw failure("CONFIG", "Abre Work Hub en un navegador actualizado con conexión HTTPS a Supabase.");
+      throw failure("CONFIG", "Abre Workance en un navegador actualizado con conexión HTTPS a Supabase.");
     }
     return { url: parsed.origin, key, sessionKey: "jornada:v1:sesion:" + parsed.origin + appPath };
   }
@@ -127,7 +127,7 @@
         if (path.endsWith("/workhub_chat_budget_sync")) {
           throw failure("CONFIG", "Para sincronizar el saldo, ejecuta supabase/chat-budget.sql en el SQL Editor de tu proyecto.", status);
         }
-        throw failure("CONFIG", "Supabase no encuentra la función de Work Hub. Ejecuta supabase/schema.sql en el proyecto configurado.", status);
+        throw failure("CONFIG", "Supabase no encuentra la función de Workance. Ejecuta supabase/schema.sql en el proyecto configurado.", status);
       }
       if (data?.code === "42501" || status === 403) {
         throw failure("ACCESS", "Supabase denegó el acceso. Verifica que ejecutaste el esquema completo y que tu cuenta está habilitada.", status);
@@ -345,7 +345,7 @@
   }
 
   const chatErrors = Object.freeze({
-    CHAT_AUTH: "Vuelve a iniciar sesión en Work Station para consultar el chat.",
+    CHAT_AUTH: "Vuelve a iniciar sesión en Workance para consultar el chat.",
     CHAT_NOT_CONFIGURED: "La configuración del chat está incompleta. Consulta los registros de workhub-chat en Supabase para identificar la causa.",
     CHAT_SUPABASE_CONFIG: "La función workhub-chat no pudo identificar la URL o la clave pública de su proyecto de Supabase. Revisa la configuración de la función.",
     CHAT_KEY_MISSING: "La función workhub-chat no encuentra OPENAI_API_KEY. En Supabase, abre Edge Functions → Secrets y comprueba que guardaste el secreto con ese nombre en este proyecto.",
@@ -356,7 +356,7 @@
     CHAT_LIMIT: "Hay demasiadas consultas en este momento. Espera un momento y vuelve a intentar.",
     CHAT_QUOTA: "El proyecto de la API de OpenAI agotó su cuota. Revisa su saldo y sus límites de uso.",
     CHAT_INPUT: "Revisa el mensaje y su extensión antes de enviarlo.",
-    CHAT_DATA: "El chat no pudo leer los registros de tu cuenta en Work Station.",
+    CHAT_DATA: "El chat no pudo leer los registros de tu cuenta en Workance.",
     CHAT_PROVIDER: "OpenAI no pudo completar la respuesta. Puedes volver a consultar.",
     CHAT_TIMEOUT: "La consulta superó el tiempo de espera. Prueba con un período o una pregunta más específicos.",
     CHAT_NETWORK: "Se interrumpió la conexión con el chat. Puedes volver a enviar tu pregunta."

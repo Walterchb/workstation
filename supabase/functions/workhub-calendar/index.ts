@@ -2,7 +2,7 @@
 // La misma implementación de iCalendar se utiliza en la descarga estática de la app.
 export {};
 
-/* Serializador iCalendar compartido por la descarga y la suscripción de Work Hub. */
+/* Serializador iCalendar compartido por la descarga y la suscripción de Workance. */
 (() => {
   'use strict';
 
@@ -94,7 +94,7 @@ export {};
 
   function serialize(calendar, events, categories = []) {
     const categoryNames = new Map(categories.map(category => [category.id,category.name]));
-    const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Work Hub//Calendario//ES','CALSCALE:GREGORIAN',
+    const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Workance//Calendario//ES','CALSCALE:GREGORIAN',
       'X-WR-CALNAME:' + text(calendar.name),'X-WR-TIMEZONE:America/Lima'];
     if (/^#[0-9a-f]{6}$/i.test(calendar.color)) lines.push('X-APPLE-CALENDAR-COLOR:' + calendar.color.toUpperCase() + 'FF');
     const selected = events.filter(event => event.calendarId === calendar.id);
@@ -208,7 +208,7 @@ Deno.serve(async (req: Request) => {
     if (!uuid.test(owner) || !pathId.test(id) || !secret) return response(404);
     const data = await readFeed(owner, id, secret[1], category);
     if (!data) return response(404);
-    const calendarHeaders = {'Content-Type':'text/calendar; charset=utf-8','Content-Disposition':'inline; filename="workhub.ics"'};
+    const calendarHeaders = {'Content-Type':'text/calendar; charset=utf-8','Content-Disposition':'inline; filename="workance.ics"'};
     return response(200, req.method === 'HEAD' ? null : globalThis.JCalendarICS.serialize(data.calendar, data.events, data.categories), calendarHeaders);
   } catch {
     // No registrar la URL, los eventos ni el token.

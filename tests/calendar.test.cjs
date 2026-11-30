@@ -55,7 +55,7 @@ test('Calendario proyecta solo tramos con inicio, incluidos los abiertos, sin al
   assert.deepEqual(project(),[]);
 });
 
-test('Mes reconoce solo el calendario guardado Workhub, también al renombrarlo. Día conserva las demás fuentes', () => {
+test('Mes prioriza Workance, respeta los calendarios de la marca anterior y conserva las fuentes de Día', () => {
   const state=empty(), monthly=()=>calendarModel.calendarsForView(state,'month').map(cal=>cal.id);
   assert.deepEqual(monthly(),[]);
   const custom=calendarModel.saveCalendar(state,{id:'custom',name:'Equipo',color:'#113344'});
@@ -65,6 +65,13 @@ test('Mes reconoce solo el calendario guardado Workhub, también al renombrarlo.
   assert.deepEqual(monthly(),['personal']);
   const daily=calendarModel.calendarsForView(state,'day').map(cal=>cal.id);
   assert.deepEqual(daily,['work','personal',custom.id,calendarModel.activityCalendar.id]);
+  const selected=calendarModel.saveCalendar(state,{id:'work',name:'Workance',appleToken:'1a'.repeat(32)});
+  calendarModel.saveEvent(state,meeting(),stamp);
+  const saved=structuredClone(state);
+  assert.deepEqual(monthly(),[selected.id]);
+  assert.deepEqual(state,saved);
+  calendarModel.saveCalendar(state,{id:'work',name:'Mi Workance'});
+  assert.deepEqual(monthly(),['personal']);
   calendarModel.saveCalendar(state,{id:'personal',name:'Workhub personal'});
   assert.deepEqual(monthly(),[custom.id]);
   calendarModel.removeCalendar(state,custom.id);
@@ -157,6 +164,7 @@ test('iCalendar filtra el calendario elegido, usa horas de Lima, identificadores
   assert.ok(first.includes('DTSTART;TZID=America/Lima:20261124T184500\r\nDTEND;TZID=America/Lima:20261124T191500'));
   assert.doesNotMatch(first,/DT(?:START|END):\d{8}T\d{6}Z/);
   assert.match(first,/DTSTART;VALUE=DATE:20280228\r\nDTEND;VALUE=DATE:20280301/);
+  assert.ok(physicalLines(first).includes('PRODID:-//Workance//Calendario//ES'));
   assert.match(first,/UID:meet-1@workhub.calendar/);
   assert.match(first,/DTSTAMP:20261124T123000Z/);
   assert.match(first,/SEQUENCE:1\r\n/);

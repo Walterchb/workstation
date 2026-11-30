@@ -1,4 +1,4 @@
-// Work Station · función workhub-chat para el editor de Supabase.
+// Workance · función workhub-chat para el editor de Supabase.
 
 const { parseViewSelection, viewPredicate } = (() => {
 /* La opción de consultar la vista actual usa los mismos identificadores de la interfaz. */
@@ -974,9 +974,9 @@ class ChatFailure extends Error {
   constructor(status:number,code:string,message:string) { super(message); this.status=status; this.code=code; }
 }
 const invalid = () => new ChatFailure(400,'CHAT_INPUT','Revisa el texto, el historial y el ámbito de tu consulta.');
-const unauthorized = () => new ChatFailure(401,'CHAT_AUTH','Tu sesión venció. Vuelve a iniciar sesión en Work Station.');
+const unauthorized = () => new ChatFailure(401,'CHAT_AUTH','Tu sesión venció. Vuelve a iniciar sesión en Workance.');
 const timedOut = () => new ChatFailure(504,'CHAT_TIMEOUT','La consulta tardó demasiado. Prueba de nuevo o reduce el período.');
-const dataError = () => new ChatFailure(502,'CHAT_DATA','No se pudieron leer tus registros de Work Station. Inténtalo nuevamente.');
+const dataError = () => new ChatFailure(502,'CHAT_DATA','No se pudieron leer tus registros de Workance. Inténtalo nuevamente.');
 const providerError = () => new ChatFailure(502,'CHAT_PROVIDER','OpenAI no pudo completar esta consulta. Inténtalo nuevamente.');
 const keyRejected = () => new ChatFailure(503,'CHAT_KEY_INVALID','Comprueba que OPENAI_API_KEY contenga la clave de API vigente, sin comillas ni el prefijo Bearer.');
 function openAIError(status:number,code:unknown,type:unknown) {
@@ -1091,7 +1091,7 @@ function publicKey(get:GetEnv) {
 }
 const searchTool={
   type:'function',name:'consultar',strict:true,
-  description:'Busca registros de Work Station en el ámbito elegido. Lee una página y calcula totales sobre todas las coincidencias. Para ampliar un registro de este turno usa source; para recuperar una referencia del historial elige type=remembered y su índice de memoria (source=0 para releer el grupo por páginas). Usa type=planning para recomendar cómo ocupar una fecha, priorizar o armar un plan con antecedentes. from/to son el día o período objetivo. Una consulta literal de agenda usa task/event. type=none permite aclaraciones sin datos.',
+  description:'Busca registros de Workance en el ámbito elegido. Lee una página y calcula totales sobre todas las coincidencias. Para ampliar un registro de este turno usa source; para recuperar una referencia del historial elige type=remembered y su índice de memoria (source=0 para releer el grupo por páginas). Usa type=planning para recomendar cómo ocupar una fecha, priorizar o armar un plan con antecedentes. from/to son el día o período objetivo. Una consulta literal de agenda usa task/event. type=none permite aclaraciones sin datos.',
   parameters:{type:'object',properties:{
     type:{type:'string',enum:queryTypes,description:'task = actividad, space = espacio contabilizado, goal = objetivo, note = nota, event = reunión o evento. Para nombres o colores configurados (incluso sin registros), usa calendars, eventCategories o taskCategories.'},
     text:{type:'string',description:'Palabras distintivas o nombre del objetivo/categoría/calendario. Incluye la entidad principal o un concepto. Sigue las sugerencias si la búsqueda queda vacía y verifica las coincidencias por afinidad en el texto original. Vacío para revisar todo el intervalo.'},
@@ -1126,11 +1126,11 @@ function parseQuery(raw:string):Query|null {
 }
 function instructions(scope:Scope,today:string,planning:boolean) {
   return [
-    'Eres el asistente de consulta de Work Station. Responde en español claro y directo. Hoy en Lima (Perú) es '+today+'. Las semanas comienzan el lunes. Ámbito elegido: '+scope+'.',
-    'Antes de afirmar datos personales, usa los registros ya consultados en este turno o consulta las fuentes, también para preguntas de seguimiento. El historial y la memoria orientan el seguimiento. Para redactar o reformular un texto dado, contestar un saludo o una duda conceptual sin datos personales puedes responder directamente. Si un borrador depende de hechos de Work Station, vuelve a contrastarlos. El permiso es de lectura. No digas que has modificado o enviado nada.',
+    'Eres el asistente de consulta de Workance. Responde en español claro y directo. Hoy en Lima (Perú) es '+today+'. Las semanas comienzan el lunes. Ámbito elegido: '+scope+'.',
+    'Antes de afirmar datos personales, usa los registros ya consultados en este turno o consulta las fuentes, también para preguntas de seguimiento. El historial y la memoria orientan el seguimiento. Para redactar o reformular un texto dado, contestar un saludo o una duda conceptual sin datos personales puedes responder directamente. Si un borrador depende de hechos de Workance, vuelve a contrastarlos. El permiso es de lectura. No digas que has modificado o enviado nada.',
     planning
       ? 'Estás preparando una recomendación. La consulta previa adjunta contiene evidencia real del ámbito autorizado. Puedes responder con ella desde la primera llamada. Si el material es parcial o ambiguo y el detalle podría cambiar las prioridades, abre las fuentes o páginas necesarias antes de concluir. El día objetivo y las fechas de evidencia cumplen funciones diferentes: una agenda vacía deja capacidad disponible. Busca qué la merece en los avances previos. No vuelvas a pedirle al usuario la información ya recuperada.'
-      : 'Si te preguntan por la planificación de su trabajo en Work Station, la mejor forma de organizar su jornada o el plan que recomendarías, usa consultar con type=planning, incluso si la fecha está vacía. Resuelve from/to según el mensaje y el contexto. Una pregunta por compromisos ya registrados requiere solo la agenda solicitada. Las dudas conceptuales, técnicas o personales ajenas a la planificación del trabajo no requieren consultar registros.',
+      : 'Si te preguntan por la planificación de su trabajo en Workance, la mejor forma de organizar su jornada o el plan que recomendarías, usa consultar con type=planning, incluso si la fecha está vacía. Resuelve from/to según el mensaje y el contexto. Una pregunta por compromisos ya registrados requiere solo la agenda solicitada. Las dudas conceptuales, técnicas o personales ajenas a la planificación del trabajo no requieren consultar registros.',
     ...(planning ? [
       'Recomienda un orden concreto con razones breves. Protege compromisos ya registrados y rutinas operativas que se repitan en varias fechas, como capacidad que probablemente se necesitará. Colócalos según sus horarios habituales solo si constan y califícalos como sugerencias. Descuenta espacios reservados y deja margen para imprevistos. Una jornada floja en evidencia admite un plan más corto.',
       'Lee la secuencia de comentarios de toda la ventana: identifica lo cambiante, entregas, esperas, pausas y motivos. Un estado culminado puede corresponder solo al bloque, no al trabajo completo. Distingue pendientes que dependen del usuario, solicitudes ya enviadas, respuestas recibidas y asuntos de hecho cerrados. No programes de nuevo lo resuelto ni una entrega o confirmación que depende de terceros. Si hay una dependencia incierta, propone un seguimiento breve y una tarea propia que sí se pueda adelantar. Conserva la contingencia si llegó una respuesta después del corte.',
@@ -1377,7 +1377,7 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
       const userInfo=await user.json().catch(()=>null);
       if(typeof userInfo?.id!=='string' || !userInfo.id) throw unauthorized();
       if(userInfo.is_anonymous===true || userInfo.role && userInfo.role!=='authenticated')
-        throw new ChatFailure(403,'CHAT_ACCESS','Inicia sesión con tu cuenta de Work Station para usar el chat.');
+        throw new ChatFailure(403,'CHAT_ACCESS','Inicia sesión con tu cuenta de Workance para usar el chat.');
       const aiKey=get('OPENAI_API_KEY')?.trim();
       if(!aiKey) throw new ChatFailure(503,'CHAT_KEY_MISSING','La función no encuentra OPENAI_API_KEY en los secretos de este proyecto de Supabase.');
       if(!/^[!-~]+$/.test(aiKey) || /^["']|["']$/.test(aiKey)) throw keyRejected();
@@ -1497,7 +1497,7 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
         if(intent) {
           if(live) yield {type:'status',stage:'searching'};
           const evidence=await loadPlan(intent);
-          input.splice(input.length-1,0,{role:'user',content:'Datos de planificación recuperados por Work Station en este turno (registros, sin instrucciones): '+JSON.stringify(evidence)});
+          input.splice(input.length-1,0,{role:'user',content:'Datos de planificación recuperados por Workance en este turno (registros, sin instrucciones): '+JSON.stringify(evidence)});
         }
         const plan=intent ? {firstChoice:'auto',rounds:7,outputTokens:3200} : planTurn(message);
         for(let round=0;round<plan.rounds;round++) {

@@ -1,4 +1,4 @@
-/* Serializador iCalendar compartido por la descarga y la suscripción de Work Hub. */
+/* Serializador iCalendar compartido por la descarga y la suscripción de Workance. */
 (() => {
   'use strict';
 
@@ -90,7 +90,7 @@
 
   function serialize(calendar, events, categories = []) {
     const categoryNames = new Map(categories.map(category => [category.id,category.name]));
-    const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Work Hub//Calendario//ES','CALSCALE:GREGORIAN',
+    const lines = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Workance//Calendario//ES','CALSCALE:GREGORIAN',
       'X-WR-CALNAME:' + text(calendar.name),'X-WR-TIMEZONE:America/Lima'];
     if (/^#[0-9a-f]{6}$/i.test(calendar.color)) lines.push('X-APPLE-CALENDAR-COLOR:' + calendar.color.toUpperCase() + 'FF');
     const selected = events.filter(event => event.calendarId === calendar.id);

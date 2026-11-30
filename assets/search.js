@@ -104,7 +104,7 @@
     activeDialog = dialog;
     dialog.className = 'jsearch-dialog';
     dialog.setAttribute('aria-labelledby','jsearch-title');
-    dialog.innerHTML = '<header><h2 id="jsearch-title">Buscar en Work Hub</h2>'
+    dialog.innerHTML = '<header><h2 id="jsearch-title">Buscar en Workance</h2>'
       +'<button type="button" class="icon-btn" data-search-close aria-label="Cerrar buscador">'+icon('x',17)+'</button></header>'
       +'<div class="jsearch-tools"><label class="jsearch-input">'+icon('search',19)
       +'<input autofocus type="search" aria-label="Buscar actividades, contexto, comentarios o notas" placeholder="Actividad, contexto, comentario o nota…" autocomplete="off"></label>'

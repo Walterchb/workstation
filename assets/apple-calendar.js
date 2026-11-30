@@ -113,7 +113,7 @@
       if(byCategory) parts.push('categories',categoryId ? 'c-'+categoryId : 'unassigned');
       parts.push(key+'.ics');
       const url = feedBase() + '/' + parts.map(encodeURIComponent).join('/');
-      content.innerHTML = (hint || '<p>Los cambios que guardes en Work Hub aparecerán cuando Apple actualice la suscripción.</p>') +
+      content.innerHTML = (hint || '<p>Los cambios que guardes en Workance aparecerán cuando Apple actualice la suscripción.</p>') +
         '<div class="japple-actions"><a class="btn primary" data-apple-subscribe rel="noreferrer" href="' + esc(url.replace(/^https:/,'webcal:')) + '">Abrir en Calendario de Apple</a>' +
         '<button class="btn" type="button" data-apple-copy>Copiar enlace</button></div>' +
         '<label class="japple-address" hidden>Enlace de suscripción<input type="text" readonly></label>' +

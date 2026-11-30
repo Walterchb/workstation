@@ -256,7 +256,7 @@
     document.body.append(stage);
     try{
       const doc=await PDFLib.PDFDocument.create();
-      doc.setTitle(report.title);doc.setSubject(report.periodLabel);doc.setAuthor(report.author?.name || 'Work Hub');doc.setCreator('Work Hub');
+      doc.setTitle(report.title);doc.setSubject(report.periodLabel);doc.setAuthor(report.author?.name || 'Workance');doc.setCreator('Workance');
       const fonts=await fontsFor(doc);
       await document.fonts.ready;
       await Promise.all([...paper.querySelectorAll('img')].map(img=>img.decode().catch(()=>{})));

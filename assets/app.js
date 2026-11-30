@@ -10,7 +10,6 @@
   let view='agenda', date=model.today(), calendarMonth=date.slice(0,7);
   let session=null, state=null, saving=false, clockHandle;
   const mark='<img src="./assets/icons/mark.svg" width="37" height="37" alt="">';
-  const brand='<div class="brandbar">'+mark+'<span>Work Hub</span></div>';
   let lastChatView = {};
 
   function chatView() {
@@ -316,10 +315,10 @@
     const name=titles[view];
     const path=root.querySelector('.work-context');
     const separator='<span class="crumb-separator" aria-hidden="true">/</span>';
-    path.innerHTML='<span class="crumb-home">Work Hub</span>'+separator+
+    path.innerHTML='<span class="crumb-home">Workance</span>'+separator+
       (detail?'<span class="crumb-parent">'+esc(name)+'</span>'+separator:'')+
       '<span class="crumb-current" aria-current="page" title="'+esc(detail||name)+'">'+esc(detail||name)+'</span>';
-    document.title=[detail,name,'Work Hub'].filter(Boolean).join(' · ');
+    document.title=[detail,name,'Workance'].filter(Boolean).join(' · ');
   }
 
   function render() {
@@ -364,15 +363,15 @@
   }
 
   function shell() {
-    root.innerHTML='<div class="app-shell"><button type="button" class="backdrop" aria-label="Cerrar navegación"></button><aside id="side-menu" class="rail" aria-label="Menú de Work Hub">'+
-      '<div class="brandbar">'+mark+'<span>Work Hub</span><button class="close-menu" aria-label="Cerrar menú">'+icon('x')+'</button></div>'+
+    root.innerHTML='<div class="app-shell"><button type="button" class="backdrop" aria-label="Cerrar navegación"></button><aside id="side-menu" class="rail" aria-label="Menú de Workance">'+
+      '<div class="brandbar">'+mark+'<span>Workance</span><button class="close-menu" aria-label="Cerrar menú">'+icon('x')+'</button></div>'+
       '<nav class="rail-nav" aria-label="Vistas principales">'+[['agenda','clipboard'],['calendar','calendar'],['notes','notes-board'],['goals','target'],['analysis','bar-chart'],['chat','sparkles'],['categories','layers']].map(([v,i])=>'<button data-view="'+v+'">'+icon(i,19)+titles[v]+'</button>').join('')+'</nav>'+
       '<section class="cal-wrap" aria-label="Calendario de jornadas"></section>'+
       '<div class="rail-bottom"><div class="rail-user"><button class="profile-trigger" data-profile type="button" aria-label="Editar perfil" aria-haspopup="dialog"><span class="monogram" aria-hidden="true"></span><span class="usercopy"><b></b><span class="account-mode" role="status"></span></span>'+icon('pencil',13)+'</button>'+
       '<button data-logout aria-label="Cerrar sesión" title="Cerrar sesión">'+icon('logout',18)+'</button></div></div></aside>'+
       '<div class="shell-content"><header class="workbar"><div class="toolbar-left"><button class="hamburger icon-btn" aria-label="Abrir menú" aria-controls="side-menu" aria-expanded="false">'+icon('menu',20)+'</button><nav class="work-context" aria-label="Ubicación actual"></nav></div>'+
       '<div id="work-modes" data-agenda-modes></div><div class="bar-right"><div class="work-quick-actions"><span class="work-running" hidden></span>'+
-      '<button class="work-search" data-work-search type="button" aria-label="Buscar en Work Hub" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">'+icon('search',16)+'<span>Buscar</span></button>'+
+      '<button class="work-search" data-work-search type="button" aria-label="Buscar en Workance" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">'+icon('search',16)+'<span>Buscar</span></button>'+
       '<button class="wr-trigger" data-reviews type="button" aria-label="Notificaciones" aria-haspopup="dialog">'+icon('bell',17)+'<span aria-hidden="true" hidden></span></button>'+
       '<button type="button" class="mobile-edit-toggle" data-mobile-edit-toggle hidden></button></div>'+
       dateTools()+'</div></header><main id="main" tabindex="-1" class="stage"></main></div></div>';
@@ -416,7 +415,7 @@
 
   const authScreens={
     login:{title:'Iniciar sesión',copy:'Ingresa a tu estación de trabajo.',icon:'lock',action:'Ingresar',busy:'Ingresando…'},
-    forgot:{title:'Recuperar contraseña',copy:'Ingresa el correo que usas en Work Hub para recibir un enlace de recuperación.',icon:'mail',action:'Enviar enlace',busy:'Enviando enlace…'},
+    forgot:{title:'Recuperar contraseña',copy:'Ingresa el correo que usas en Workance para recibir un enlace de recuperación.',icon:'mail',action:'Enviar enlace',busy:'Enviando enlace…'},
     sent:{title:'Revisa tu correo',copy:'Si hay una cuenta asociada al correo indicado, recibirás un enlace para crear una nueva contraseña. Revisa también tu carpeta de correo no deseado.',icon:'mail'},
     recovery:{title:'Crea una nueva contraseña',copy:'Escribe tu nueva contraseña y confírmala para volver a ingresar.',icon:'lock',action:'Guardar contraseña',busy:'Guardando…'},
     'recovery-error':{title:'Enlace no disponible',copy:'Solicita un nuevo enlace para recuperar el acceso a tu cuenta.',icon:'info'},
@@ -452,12 +451,14 @@
       controls='<div class="auth-actions">'+(retry?'<button class="btn primary" type="button" data-auth-retry>Reintentar</button>':'')+
         '<button class="'+(retry?'auth-link':'btn primary')+'" type="button" data-auth-forgot>Solicitar otro enlace</button>'+back+'</div>';
     }
-    root.innerHTML='<main id="main" class="auth-screen"><div class="auth-banner">'+brand+
-      '<div class="banner-body"><h2>Mercado de Capitales <span>y Control de Gestión</span></h2></div><div class="banner-chart" aria-hidden="true"><div class="auth-hours"><span>08:00</span><span>12:00</span><span>16:00</span></div><div class="auth-bars"><i></i><i></i><i></i><i></i></div></div></div>'+
+    root.innerHTML='<main id="main" class="auth-screen"><aside class="auth-banner" aria-label="Workance"><div class="banner-body">'+
+      '<div class="banner-chart" aria-hidden="true"><i></i><i></i><i></i></div>'+
+      '<h2>Eleva tu forma de trabajar.</h2><p>Conecta a tu equipo, tus procesos y tus objetivos en un solo espacio de trabajo inteligente.</p>'+
+      '<small>© '+new Date().getFullYear()+' Workance</small></div></aside>'+
       '<section class="auth-main" aria-labelledby="auth-title"><div class="auth-card" data-auth-screen="'+screen+'"><span class="auth-ico">'+icon(page.icon,24)+'</span>'+
       '<h1 id="auth-title" tabindex="-1" aria-describedby="'+(notice&&!linkProblem?'auth-feedback':'auth-copy')+'">'+page.title+'</h1><p id="auth-copy">'+esc(description)+'</p>'+
       (notice&&!linkProblem?'<p id="auth-feedback" class="auth-notice" role="status">'+esc(notice)+'</p>':'')+controls+'</div></section></main>';
-    document.title='Work Hub · '+page.title;
+    document.title='Workance · '+page.title;
     const card=root.querySelector('.auth-card');
     const form=card.querySelector('form');
     const emailField=form?.elements.email;
@@ -556,8 +557,8 @@
     try{accept(await store.boot());}
     catch(error){
       const configuration=error.code==='CONFIG';
-      document.title=(configuration?'Configuración':'Acceso')+' · Work Hub';
-      root.innerHTML='<main id="main" class="boot boot-error">'+mark+'<h1>'+(configuration?'Configura la conexión de Work Hub':'No se pudo abrir Work Hub')+'</h1><p role="status"></p><button class="btn primary">Reintentar</button></main>';
+      document.title=(configuration?'Configuración':'Acceso')+' · Workance';
+      root.innerHTML='<main id="main" class="boot boot-error">'+mark+'<h1>'+(configuration?'Configura la conexión de Workance':'No se pudo abrir Workance')+'</h1><p role="status"></p><button class="btn primary">Reintentar</button></main>';
       root.querySelector('p').textContent=error.message;
       root.querySelector('button').onclick=()=>location.reload();
     }

@@ -1,4 +1,4 @@
-# Work Hub
+# Workance
 
 Agenda personal para planificar antes de las 08:00, registrar el tiempo efectivo de cada actividad y relacionar varios días de trabajo con un resultado. El sitio se publica como archivos estáticos. Supabase gestiona las cuentas y los registros.
 
@@ -10,13 +10,13 @@ Extrae el contenido del ZIP de actualización sobre la carpeta del repositorio q
 
 ## Acceder a la agenda
 
-Abre tu sitio e inicia sesión con el correo y la contraseña de tu cuenta en Supabase. Work Hub carga las actividades, los objetivos generales y las categorías de esa cuenta. Una cuenta nueva tiene las actividades y los objetivos vacíos. Si falta configurar la conexión, la pantalla inicial indica qué datos completar.
+Abre tu sitio e inicia sesión con el correo y la contraseña de tu cuenta en Supabase. Workance carga las actividades, los objetivos generales y las categorías de esa cuenta. Una cuenta nueva tiene las actividades y los objetivos vacíos. Si falta configurar la conexión, la pantalla inicial indica qué datos completar.
 
 ## Conectar tu propia cuenta
 
-1. En [Supabase](https://supabase.com/dashboard), crea un proyecto para Work Hub y espera a que esté disponible. Guarda por separado la contraseña de la base de datos. Para iniciar sesión en Work Hub usarás otra contraseña, la de tu usuario.
+1. En [Supabase](https://supabase.com/dashboard), crea un proyecto para Workance y espera a que esté disponible. Guarda por separado la contraseña de la base de datos. Para iniciar sesión en Workance usarás otra contraseña, la de tu usuario.
 2. En tu proyecto, abre **SQL Editor → New query**. Abre [supabase/schema.sql](./supabase/schema.sql) con el Bloc de notas, copia el archivo completo en la consulta y pulsa **Run**. Espera el mensaje de éxito. El script crea la tabla privada, las funciones de lectura y guardado y las políticas por usuario.
-3. En **Authentication → Sign In / Providers**, comprueba que **Email** esté habilitado. Desactiva **Allow new users to sign up** y guarda el cambio. En **Authentication → Users → Add user → Create new user**, escribe tu correo y una contraseña para Work Hub, marca **Auto confirm user?** y pulsa **Create user**.
+3. En **Authentication → Sign In / Providers**, comprueba que **Email** esté habilitado. Desactiva **Allow new users to sign up** y guarda el cambio. En **Authentication → Users → Add user → Create new user**, escribe tu correo y una contraseña para Workance, marca **Auto confirm user?** y pulsa **Create user**.
 4. En **Connect** copia la **Project URL** y la **Publishable key**. También puedes obtener la segunda en **Settings → API Keys**. En la copia extraída, abre [config.js](./config.js) con el Bloc de notas y pega ambos valores entre las comillas. Guarda con **Ctrl + S**.
 
 ```js
@@ -36,7 +36,7 @@ El navegador utiliza la clave publicable. Mantén fuera del repositorio tu contr
 4. Cuando Pages indique que el sitio está disponible, abre **Visit site**. Para el repositorio de ejemplo la dirección tiene la forma `https://TU-USUARIO.github.io/jornada-personal/`. En **Authentication → URL Configuration** de Supabase puedes guardar esa dirección HTTPS como **Site URL** para los enlaces de autenticación del proyecto. El acceso directo por correo y contraseña funciona sin configurar redirecciones.
 5. Inicia sesión con tu correo y contraseña. Abre **Actividades → Editar actividades → Planificar**, escribe tu primera actividad y su contexto, y guarda la jornada. Al volver a entrar desde otro dispositivo, encontrarás la actividad en la misma fecha.
 
-Tu sesión de Work Hub pertenece a la pestaña actual. Si la cierras, vuelve a ingresar para consultar los mismos datos. Las solicitudes de la cuenta real van directamente a Supabase y la tipografía Manrope está incluida en el paquete.
+Tu sesión de Workance pertenece a la pestaña actual. Si la cierras, vuelve a ingresar para consultar los mismos datos. Las solicitudes de la cuenta real van directamente a Supabase y la tipografía Manrope está incluida en el paquete.
 
 ## Si algo falla
 

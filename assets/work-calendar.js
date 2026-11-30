@@ -575,8 +575,8 @@
     let monthNote='';
     if (activeView==='month') {
       const calendar=calendars[0];
-      const label=!calendar?'Para ver eventos en Mes, crea un calendario llamado Workhub en Mis calendarios o renombra uno desde la vista Día.':
-        hidden.has(calendar.id)?'Activa Workhub en Mis calendarios para ver sus eventos en Mes.':'La vista Mes muestra solo el calendario '+calendar.name+'.';
+      const label=!calendar?'Para ver eventos en Mes, crea un calendario llamado Workance en Mis calendarios o renombra uno desde la vista Día.':
+        hidden.has(calendar.id)?'Activa '+calendar.name+' en Mis calendarios para ver sus eventos en Mes.':'La vista Mes muestra solo el calendario '+calendar.name+'.';
       monthNote='<p class="wc-month-scope">'+esc(label)+'</p>';
     }
     const body=dayMode?'<div data-wc-day-body></div>':weekMode?'<div data-wc-week-body></div>':
