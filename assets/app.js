@@ -451,7 +451,8 @@
       controls='<div class="auth-actions">'+(retry?'<button class="btn primary" type="button" data-auth-retry>Reintentar</button>':'')+
         '<button class="'+(retry?'auth-link':'btn primary')+'" type="button" data-auth-forgot>Solicitar otro enlace</button>'+back+'</div>';
     }
-    root.innerHTML='<main id="main" class="auth-screen"><aside class="auth-banner" aria-label="Workance"><div class="banner-body">'+
+    root.innerHTML='<main id="main" class="auth-screen"><header class="auth-brand">'+mark+'<span>Workance</span></header>'+
+      '<aside class="auth-banner" aria-label="Presentación de Workance"><div class="banner-body">'+
       '<div class="banner-chart" aria-hidden="true"><i></i><i></i><i></i></div>'+
       '<h2>Eleva tu forma de trabajar.</h2><p>Conecta a tu equipo, tus procesos y tus objetivos en un solo espacio de trabajo inteligente.</p>'+
       '<small>© '+new Date().getFullYear()+' Workance</small></div></aside>'+
