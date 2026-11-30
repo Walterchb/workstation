@@ -28,12 +28,16 @@ function calendarFixture() {
   function choose(id) {
     view.onchange({target:{hasAttribute:attr=>attr==='data-wc-category-filter',dataset:{wcCategoryFilter:id}}});
   }
+  function showActivities(checked) {
+    const input={dataset:{wcVisible:env.JCalendarModel.activityCalendar.id},checked};
+    view.onchange({target:{hasAttribute:()=>false,closest:()=>input}});
+  }
   const ids=mode=>Array.from(cal.visibleEvents(state,mode),e=>e.sourceTaskId || e.id).sort();
-  return {ctx,choose,ids,cal,stage,state};
+  return {ctx,choose,showActivities,ids,cal,stage,state};
 }
 
 test('una categoría filtra eventos de distintos calendarios, mes limita Workhub y objetivo homónimo conserva su identidad',()=>{
-  const {choose,ids,state,cal,stage}=calendarFixture();
+  const {choose,showActivities,ids,state,cal,stage}=calendarFixture();
   assert.equal(cal.selectedCategory(state),null);
   assert.match(stage.innerHTML,/data-wc-category-filter="" checked/);
   assert.doesNotMatch(stage.innerHTML,/data-wc-category-edit=/);
@@ -41,6 +45,8 @@ test('una categoría filtra eventos de distintos calendarios, mes limita Workhub
   assert.deepEqual(ids('week'),['dos','uno']);
   assert.deepEqual(ids('month'),['uno']);
   choose('goal:g');
+  assert.deepEqual(ids('day'),[]);
+  showActivities(true);
   assert.deepEqual(ids('day'),['real']);
   assert.deepEqual(ids('month'),[]);
   assert.equal(cal.selectedCategory(state).kind,'goal');
@@ -49,6 +55,24 @@ test('una categoría filtra eventos de distintos calendarios, mes limita Workhub
   assert.deepEqual(ids('week'),['huérfana','libre']);
   choose('');
   assert.equal(ids('day').length,5);
+});
+
+test('Actividades empieza apagado, conserva la elección entre vistas y vuelve al valor inicial en otra cuenta',()=>{
+  const {showActivities,ids,ctx}=calendarFixture();
+  const ordinary=['dos','libre','uno'];
+  assert.deepEqual(ids('day'),ordinary);
+  assert.deepEqual(ids('week'),ordinary);
+  showActivities(true);
+  ctx.render();
+  assert.ok(ids('day').includes('real'));
+  assert.ok(ids('week').includes('real'));
+  assert.deepEqual(ids('month'),['libre','uno']);
+  ctx.user={id:'otra-cuenta'};
+  ctx.render();
+  assert.deepEqual(ids('day'),ordinary);
+  showActivities(true);
+  showActivities(false);
+  assert.deepEqual(ids('week'),ordinary);
 });
 
 test('el filtro sigue el ID al renombrar y se limpia tras eliminar o cambiar de usuario',()=>{

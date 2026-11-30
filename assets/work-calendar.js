@@ -11,7 +11,8 @@
   const longDay = new Intl.DateTimeFormat('es-PE',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long'});
   const monthName = new Intl.DateTimeFormat('es-PE',{timeZone:'UTC',month:'long',year:'numeric'});
   const shortDate = new Intl.DateTimeFormat('es-PE',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
-  let currentUser, hidden = new Set(), activeView = 'month', dialogNumber = 0;
+  const initiallyHidden = [C.activityCalendar.id];
+  let currentUser, hidden = new Set(initiallyHidden), activeView = 'month', dialogNumber = 0;
   const uncategorized = {id:'source:uncategorized', name:'Sin categoría', kind:'uncategorized'};
   let categoryFilter = '';
 
@@ -511,7 +512,7 @@
   }
 
   function render(stage,ctx) {
-    if(currentUser!==ctx.user?.id){currentUser=ctx.user?.id;hidden=new Set();categoryFilter='';activeView='month';}
+    if(currentUser!==ctx.user?.id){currentUser=ctx.user?.id;hidden=new Set(initiallyHidden);categoryFilter='';activeView='month';}
     const dayMode=activeView==='day', weekMode=activeView==='week';
     if(!weekMode) window.JCalendarWeek?.disconnect();
     const editable=ctx.canEdit?.()!==false;

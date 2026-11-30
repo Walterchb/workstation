@@ -17,15 +17,13 @@
 .ww-day-head[aria-current=date] strong { padding:2px 5px; background:var(--teal-deep); border-radius:4px; color:white; }
 .ww-day-head:is(:hover,:focus-visible) { background:#edf5f3; }
 .ww-full-cell { display:flex; flex-direction:column; justify-content:center; align-items:stretch; gap:3px; padding:3px; background:white; min-width:0; }
-.ww-full-cell .wd-full-event { padding:2px 4px; font-size:.67rem; }
+.ww-full-cell .wd-full-event { padding:2px 4px; }
 .ww-add-all { align-self:center; border:0; border-radius:3px; padding:0 7px; color:#587478; background:transparent; font-size:.84rem; }
 .ww-add-all:hover,.ww-add-all:focus-visible { color:var(--teal-deep); background:#eef5f3; }
 .ww-track { border-right:1px solid var(--wd-line); }
 .ww-track .wd-events { inset-inline:2px 0; }
-.ww-track .wd-event { padding:2px 3px; gap:1px; }
-.ww-track .wd-event strong { font-size:.69rem; }
-.ww-track .wd-details,.ww-track .wd-event.wd-compact { flex-direction:column; align-items:flex-start; gap:0; }
-.ww-track .wd-event time,.ww-track .wd-meta { font-size:.61rem; }
+.ww-track .wd-event { padding-inline:3px; gap:1px; }
+.ww-track .wd-details { flex-direction:column; align-items:flex-start; gap:0; }
 .ww-track .wd-slot { scroll-margin:80px 0 0 var(--wd-axis); }
 @container work-calendar (max-width:600px) {
   .ww-week { --ww-column:100px; --wd-axis:41px; }

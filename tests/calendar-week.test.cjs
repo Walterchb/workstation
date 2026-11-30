@@ -33,3 +33,38 @@ test('Semana y Día comparten la distribución de tramos, los cruces de medianoc
   assert.equal(calendar.occursOn({...overnight,endTime:'00:00'},dayKey),false);
   assert.deepEqual({...day.slotDefaults(dayKey,1410)},{startDate:dayKey,endDate:'2027-01-04',startTime:'23:30',endTime:'00:30',allDay:false});
 });
+
+test('los bloques cortos consecutivos usan todo su carril y terminan en el minuto que figura en el horario',()=>{
+  const date='2027-01-03';
+  const make=(title,startTime,endTime,endDate=date)=>({id:title,title,startDate:date,endDate,startTime,endTime});
+  const events=[make('Cita corta','09:00','09:05'),make('Segunda','09:05','09:15'),
+    make('Tercera','09:15','09:16'),make('Cierre','23:59','00:00','2027-01-04')];
+  const items=Array.from(day.placeEvents(events.reverse(),date));
+  assert.deepEqual(items.map(i=>[i.start,i.end,i.column,i.columns]),[
+    [540,545,0,1],[545,555,0,1],[555,556,0,1],[1439,1440,0,1]
+  ]);
+  const markup=day.eventButton(items.at(-1),date,{},new Map());
+  assert.match(markup,/23:59 – 24:00/);
+  const [top,height]=markup.match(/top:([\d.]+)%;height:([\d.]+)%/).slice(1).map(Number);
+  assert.ok(Math.abs(top*1440/100-1439)<1e-9 && Math.abs(height*1440/100-1)<1e-9);
+  const overlap=Array.from(day.placeEvents([make('Inicio','09:00','09:05'),make('Cruce','09:04','09:10'),
+    make('Continuación','09:05','09:06'),make('Después','09:10','09:11')],date));
+  assert.deepEqual(overlap.map(i=>[i.column,i.columns]),[[0,2],[1,2],[0,2],[0,1]]);
+});
+
+test('un tramo sin fin marca solo el inicio y su área de clic respeta los vecinos y la medianoche',()=>{
+  const date='2027-01-03';
+  const make=(startTime,endTime)=>({id:startTime+endTime,title:'Actividad',startDate:date,endDate:date,startTime,endTime});
+  const [first,point,last]=Array.from(day.placeEvents([
+    make('10:00','10:20'),make('10:20',''),make('10:22','10:45')],date));
+  assert.equal(first.columns,1); assert.equal(last.columns,1);
+  assert.deepEqual([point.start,point.end,point.columns,point.pointBefore,point.pointAfter],[620,620,1,0,2]);
+  const html=day.eventButton(point,date,{},new Map());
+  assert.match(html,/wd-block wd-point/);
+  assert.match(html,/height:0%/);
+  assert.match(html,/<button[^>]*aria-label="[^"]*10:20 · sin hora de fin/);
+  const lastMinute=day.placeEvents([make('23:59','')],date)[0];
+  assert.deepEqual([lastMinute.start,lastMinute.end,lastMinute.pointAfter],[1439,1439,1]);
+  const sameStart=Array.from(day.placeEvents([make('10:20',''),make('10:20','10:25')],date));
+  assert.equal(sameStart[0].columns,2); assert.notEqual(sameStart[0].column,sameStart[1].column);
+});

@@ -7,8 +7,6 @@
   const calendars = window.JCalendarModel;
   const dayMinutes = 1440;
   const step = 30;
-  // Media hora en la escala compacta reserva un área pulsable de 24 px.
-  const minCardMinutes = step;
   let lastPosition;
   let clockTimer;
 
@@ -24,15 +22,12 @@
   function interval(event, date) {
     const start = event.startDate < date ? 0 : toMinutes(event.startTime);
     const end = event.endDate > date ? dayMinutes : event.endTime ? toMinutes(event.endTime) : start;
-    // Reservar un área pulsable también para eventos de pocos minutos.
-    const top = Math.min(start, dayMinutes - minCardMinutes);
-    const bottom = Math.max(end, top + minCardMinutes);
-    return {event, start, end, top, bottom};
+    return {event, start, end};
   }
 
   function placeEvents(events, date) {
     const items = events.map(event => interval(event,date))
-      .sort((a,b) => a.top-b.top || a.start-b.start || b.end-a.end || a.event.title.localeCompare(b.event.title,'es'));
+      .sort((a,b) => a.start-b.start || b.end-a.end || a.event.title.localeCompare(b.event.title,'es'));
     let groupStart = 0;
     let groupEnd = 0;
     let laneEnds = [];
@@ -41,17 +36,33 @@
     }
     for (let i=0; i<items.length; i++) {
       const item = items[i];
-      if (item.top >= groupEnd) {
+      if (item.start >= groupEnd) {
         finish(i);
         groupStart = i;
         laneEnds = [];
       }
-      const available = laneEnds.findIndex(end => end <= item.top);
+      const available = laneEnds.findIndex(end => end <= item.start);
       item.column = available < 0 ? laneEnds.length : available;
-      laneEnds[item.column] = item.bottom;
-      groupEnd = Math.max(groupEnd,item.bottom);
+      // Dos inicios en el mismo minuto necesitan carriles distintos, incluso si uno no tiene fin.
+      const laneEnd = item.start === item.end ? item.start+1 : item.end;
+      laneEnds[item.column] = laneEnd;
+      groupEnd = Math.max(groupEnd,laneEnd);
     }
     finish(items.length);
+    for (const item of items) {
+      if (item.start !== item.end) continue;
+      // Amplía el área pulsable de la marca solo en el hueco libre de su carril.
+      let before = item.start, after = dayMinutes-item.start;
+      for (const other of items) {
+        if (item === other || item.column/item.columns >= (other.column+1)/other.columns ||
+          other.column/other.columns >= (item.column+1)/item.columns) continue;
+        const divisor = other.start === other.end ? 2 : 1;
+        if (other.end <= item.start) before = Math.min(before,(item.start-other.end)/divisor);
+        if (other.start >= item.start) after = Math.min(after,(other.start-item.start)/divisor);
+      }
+      item.pointBefore = before;
+      item.pointAfter = after;
+    }
     return items;
   }
 
@@ -77,9 +88,11 @@
     const title = '<strong>'+esc(event.title)+'</strong>';
     const meta = context || classification ? '<span class="wd-meta">'+esc(context || classification)+'</span>' : '';
     const details = duration>=60 && meta ? '<span class="wd-details">'+times+meta+'</span>' : times;
-    const position = 'top:'+item.top/dayMinutes*100+'%;height:'+((item.bottom-item.top)/dayMinutes)*100+'%;'+
+    const position = 'top:'+item.start/dayMinutes*100+'%;height:'+(duration/dayMinutes)*100+'%;'+
       'left:'+item.column/item.columns*100+'%;width:'+100/item.columns+'%;';
-    return '<div class="wd-block" style="'+position+color+'"><button'+common+' class="wd-event'+(duration<52?' wd-compact':'')+'">'+
+    const pointBounds = duration === 0 ? '--wd-point-before:calc(var(--wd-hour) * '+item.pointBefore/60+');'+
+      '--wd-point-after:calc(var(--wd-hour) * '+item.pointAfter/60+');' : '';
+    return '<div class="wd-block'+(duration===0?' wd-point':'')+'" style="'+position+pointBounds+color+'"><button'+common+' class="wd-event'+(duration<52?' wd-compact':'')+'">'+
       title+details+'</button></div>';
   }
 

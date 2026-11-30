@@ -21,7 +21,7 @@
 .wd-full-event {
   max-width:100%; border:0; border-left:3px solid var(--wd-color); border-radius:4px;
   padding:4px 8px; background:color-mix(in srgb,var(--wd-color) 13%,white);
-  color:var(--navy); font-size:.76rem; font-weight:700; text-align:left; overflow-wrap:anywhere;
+  color:var(--navy); font-size:var(--schedule-block-font-size); font-weight:700; text-align:left; overflow-wrap:anywhere;
 }
 .wd-scroll {
   position:relative; max-height:clamp(330px,64dvh,740px);
@@ -49,17 +49,21 @@
 .wd-slot:hover span,.wd-slot:focus-visible span { opacity:1; }
 .wd-slot:focus-visible { outline-offset:-2px; }
 .wd-events { position:absolute; inset:0 25px 0 3px; pointer-events:none; }
-.wd-block { position:absolute; min-width:0; padding-right:2px; }
+.wd-block {
+  position:absolute; min-width:0; padding-right:2px; overflow:clip;
+  container:calendar-slot / size; font-size:var(--schedule-block-font-size);
+}
 .wd-event {
   pointer-events:auto; display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start;
-  gap:2px; width:100%; height:100%; min-width:0; padding:3px 7px; overflow:hidden;
-  border:1px solid color-mix(in srgb,var(--wd-color) 33%,white); border-left:3px solid var(--wd-color);
+  gap:2px; width:100%; height:100%; min-width:0; min-height:0; padding:2px 7px; overflow:hidden;
+  border:0; border-left:3px solid var(--wd-color);
+  box-shadow:inset 0 -1px white, inset 0 0 0 1px color-mix(in srgb,var(--wd-color) 33%,white);
   border-radius:4px; background:color-mix(in srgb,var(--wd-color) 12%,white); color:var(--ink);
-  text-align:left; line-height:1.3;
+  text-align:left; line-height:1.2727;
 }
 .wd-event strong,.wd-event time,.wd-meta { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.wd-event strong { color:var(--navy); font-size:.79rem; font-weight:750; }
-.wd-event time,.wd-meta { font-size:.69rem; font-weight:600; color:#425962; }
+.wd-event strong { color:var(--navy); font-weight:750; }
+.wd-event time,.wd-meta { font-weight:600; color:#425962; }
 .wd-event time { font-variant-numeric:tabular-nums; }
 .wd-details { display:flex; align-items:baseline; gap:7px; max-width:100%; min-width:0; }
 .wd-details time { flex:none; }
@@ -69,6 +73,37 @@
 .wd-compact time { flex:0 1 auto; min-width:0; }
 .wd-event:hover,.wd-full-event:hover { background:color-mix(in srgb,var(--wd-color) 21%,white); }
 .wd-event:focus-visible { outline-offset:-2px; }
+
+@container calendar-slot (width < 12em) {
+  .wd-event.wd-compact { flex-direction:column; align-items:flex-start; gap:0; }
+}
+@container calendar-slot (height < 2.8em) {
+  .wd-event.wd-compact { flex-direction:row; align-items:center; padding-block:0; }
+}
+@container calendar-slot (height < 2.8em) and (width < 12em) {
+  .wd-compact time { display:none; }
+}
+/* En una cita de 15 minutos caben 11 px de texto incluso en la escala de 48 px/h. */
+@container calendar-slot (height < 1.4em) {
+  .wd-event { padding-block:0; border-radius:0; line-height:1; }
+}
+@container calendar-slot (height < 1em) {
+  .wd-event { box-shadow:none; background:color-mix(in srgb,var(--wd-color) 54%,white); }
+  .wd-event > :is(strong,time,.wd-details) { display:none; }
+}
+/* En un límite de fracción de píxel, la cita con duración recibe el clic. */
+.wd-block:not(.wd-point) { z-index:1; }
+.wd-block.wd-point { overflow:visible; }
+.wd-point::after {
+  content:''; position:absolute; top:0; left:0; right:2px; border-top:1px dashed var(--wd-color); pointer-events:none;
+}
+.wd-point .wd-event {
+  position:absolute; top:calc(0px - min(12px,var(--wd-point-before))); left:0; width:calc(100% - 2px);
+  height:max(1px,calc(min(12px,var(--wd-point-before)) + min(12px,var(--wd-point-after))));
+  padding:0; border:0; border-radius:0; box-shadow:none; background:transparent;
+}
+.wd-point .wd-event > * { display:none; }
+.wd-point .wd-event:hover,.wd-point .wd-event:focus-visible { background:color-mix(in srgb,var(--wd-color) 9%,transparent); }
 .wd-now { position:absolute; right:0; left:0; height:1px; z-index:2; background:#b45643; pointer-events:none; }
 .wd-now[hidden] { display:none; }
 .wd-now::before { content:""; display:block; width:7px; height:7px; border-radius:50%; background:#b45643; transform:translateY(-3px); }
@@ -79,5 +114,4 @@
   .wd-all-label { font-size:.61rem; }
   .wd-ruler span { padding-right:5px; }
   .wd-event { padding-inline:4px; }
-  .wd-event strong { font-size:.75rem; }
 }

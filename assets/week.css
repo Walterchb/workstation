@@ -1,6 +1,6 @@
 /* Una columna por fecha. El desplazamiento horizontal pertenece sólo al calendario. */
 .jd-week-host, .jw-week { min-width: 0; max-width: 100%; }
-.jw-week { --jw-rail: 43px; --jw-line: #d4dfe3; --jw-ink: #264654; --jw-muted: #506974; padding: 0 var(--jd-gutter,15px) 12px; color: var(--jw-ink); font-size: .6875rem; }
+.jw-week { --jw-rail: 43px; --jw-line: #d4dfe3; --jw-ink: #264654; --jw-muted: #506974; padding: 0 var(--jd-gutter,15px) 12px; color: var(--jw-ink); font-size: var(--schedule-block-font-size); }
 .jw-week :focus-visible { outline: 2px solid #167c78; outline-offset: -2px; }
 .jw-week button { font: inherit; }
 .jw-totals { display: flex; flex-wrap: wrap; gap: 5px 0; margin: 0 0 8px; }
@@ -56,13 +56,13 @@
 .jw-event { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; width: 100%; height: 100%; padding: 0; margin: 0; overflow: hidden; text-align: left; border: 0; border-radius: 0; color: #294751; background-color: #eef4f3; background-color: color-mix(in srgb,var(--event-accent,#527e80) 9%,white); box-shadow: inset 3px 0 var(--event-accent),inset 0 -1px white; cursor: pointer; }
 /* Cada incremento añade líneas completas, con un margen para el borde inferior. */
 .jw-slot-heading { display: flex; align-items: baseline; gap: 4px; flex: none; padding-inline: 6px 4px; background: var(--ribbon-color,#dcebe7); box-shadow: inset 3px 0 var(--event-accent); color: var(--ribbon-ink,#294952); }
-.jw-name, .jw-context { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; font-size: .6875rem; line-height: 14px; overflow-wrap: anywhere; }
+.jw-name, .jw-context { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--schedule-block-font-size); line-height: 14px; overflow-wrap: anywhere; }
 .jw-name { min-width: 0; -webkit-line-clamp: 1; font-weight: 750; }
-.jw-part, .jw-short-duration { flex: none; margin-inline-start: auto; font-size: .6875rem; line-height: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.jw-part, .jw-short-duration { flex: none; margin-inline-start: auto; font-size: var(--schedule-block-font-size); line-height: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .jw-part { display: none; }
 .jw-short-duration { font-weight: 680; }
 .jw-range, .jw-context { display: none; color: #435f67; }
-.jw-range { flex: none; margin-top: 2px; padding-inline: 6px 3px; overflow: hidden; font-size: .6875rem; line-height: 14px; white-space: nowrap; text-overflow: ellipsis; font-weight: 550; font-variant-numeric: tabular-nums; }
+.jw-range { flex: none; margin-top: 2px; padding-inline: 6px 3px; overflow: hidden; font-size: var(--schedule-block-font-size); line-height: 14px; white-space: nowrap; text-overflow: ellipsis; font-weight: 550; font-variant-numeric: tabular-nums; }
 .jw-time-separator { color: #7b8f97; }
 .jw-range strong { color: var(--jw-ink); font-weight: 740; }
 .jw-context { flex: none; padding-inline: 6px 4px; margin-top: 1px; -webkit-line-clamp: 1; }
