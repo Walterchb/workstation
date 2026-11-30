@@ -185,9 +185,40 @@
 }
 .jchat-compose textarea::placeholder { color: #61747b; }
 .jchat-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 5px; }
-.jchat-actions .btn { flex: none; min-height: 33px; margin-left: auto; padding: 5px 11px; font-size: .77rem; }
+.jchat-actions .btn { flex: none; min-height: 33px; padding: 5px 11px; font-size: .77rem; }
+.jchat-actions :is(.jchat-mic,[data-chat-stop]) { margin-inline-start: auto; }
 .jchat-actions .btn:disabled { box-shadow: none; opacity: .57; }
 .jchat-keyhint { color: #566c72; font-size: .69rem; line-height: 1.45; }
+.jchat-mic { width: 35px; height: 33px; padding: 0; color: var(--chat-green); border-color: var(--chat-rule); }
+.jchat-mic:hover { color: var(--chat-green); background: var(--chat-soft); }
+.jchat-compose.is-dictating { border-color: var(--chat-green); }
+.is-dictating .jchat-keyhint { display: none; }
+.jchat-dictating { display: flex; width: 100%; min-width: 0; gap: 7px; align-items: center; color: var(--chat-green); }
+.jchat-dictating .icon-btn { margin-inline-start: auto; flex: none; width: 34px; height: 33px; border-color: transparent; }
+.jchat-dictating .btn { color: var(--chat-green); background: var(--chat-soft); border-color: var(--chat-rule); }
+.jchat-voice-label { min-width: 0; color: var(--chat-green); font-size: .77rem; font-weight: 650; }
+.jchat-voice-feedback { margin: 5px 0 0; font-size: .77rem; line-height: 1.45; color: #6f4630; }
+.jchat-voice-feedback:empty { margin: 0; }
+.jchat-wave { height: 24px; display: flex; flex: none; align-items: center; gap: 2px; padding-inline: 2px; }
+.jchat-wave i { width: 2px; height: 3px; border-radius: 2px; background: currentColor; }
+.jchat-wave i:nth-child(4n+1) { --wave-duration: .55s; --wave-delay: -.14s; --wave-scale: 3.3; }
+.jchat-wave i:nth-child(4n+2) { --wave-duration: .73s; --wave-delay: -.24s; --wave-scale: 6; }
+.jchat-wave i:nth-child(4n+3) { --wave-duration: .48s; --wave-delay: -.35s; --wave-scale: 4.2; }
+.jchat-wave i:nth-child(4n) { --wave-duration: .64s; --wave-delay: -.5s; --wave-scale: 5; }
+.jchat-wave[data-signal="sound"] { opacity: .72; }
+@media (prefers-reduced-motion: no-preference) {
+  .jchat-wave:is([data-signal="sound"],[data-signal="speech"]) i {
+    animation: jchat-dictation-wave var(--wave-duration) ease-in-out var(--wave-delay) infinite alternate;
+  }
+  @keyframes jchat-dictation-wave { to { transform: scaleY(var(--wave-scale)); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jchat-wave:is([data-signal="sound"],[data-signal="speech"]) i { transform: scaleY(var(--wave-scale)); }
+}
+@media (pointer: coarse) {
+  .jchat-actions .jchat-mic, .jchat-dictating .icon-btn { width: 44px; height: 44px; }
+  .jchat-actions .btn { min-height: 44px; }
+}
 @supports (field-sizing: content) {
   .jchat-compose textarea { field-sizing: content; resize: none; }
 }

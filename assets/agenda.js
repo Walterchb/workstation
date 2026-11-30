@@ -96,7 +96,7 @@
   const scrollPositions = new Map();
   const headers = [
     ["comments","Comentarios"], ["start","Inicio"], ["end","Cierre"],
-    ["duration","Duración"], ["status","Estado"], ["done","¿Se hizo?"]
+    ["duration","Duración"], ["status","Estado"], ["done","Hecho"]
   ];
   let current = null;
   let detail = null;
@@ -178,7 +178,7 @@
     const disabled = fieldsDisabled();
     const status = '<select class="jd-status-input" data-jd-field="status" ' + attrs + ' aria-label="Estado de ' + taskName + '"' + (disabled ? ' disabled' : '') + '>' +
       model.statuses.map(value => '<option value="' + esc(value) + '"' + (value === task.status ? ' selected' : '') + '>' + esc(value) + '</option>').join("") + '</select>';
-    const done = `<label class="jd-done"><input type="checkbox" data-jd-field="done" ${attrs} aria-label="¿Se hizo? ${taskName}" ${task.done ? "checked" : ""} ${disabled ? "disabled" : ""}></label>`;
+    const done = `<label class="jd-done"><input type="checkbox" data-jd-field="done" ${attrs} aria-label="Hecho: ${taskName}" ${task.done ? "checked" : ""} ${disabled ? "disabled" : ""}></label>`;
     return '<div class="jd-event-fields">' + headers.map(([key,label]) => {
       const content = key === "status" ? status : key === "done" ? done :
         `<span class="jd-field-value" title="${esc(values[key])}">${esc(values[key])}</span>`;

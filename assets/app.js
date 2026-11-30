@@ -312,7 +312,8 @@
     if(view==='agenda') detail=root.querySelector('#work-modes [data-jd-mode][aria-pressed="true"]')?.textContent.trim();
     if(view==='analysis') detail=stage.querySelector('[data-period][aria-pressed="true"]')?.textContent.trim();
     if(view==='goals') detail=stage.querySelector('.ji-detail-head h1')?.textContent;
-    const name=titles[view];
+    const name=view==='categories'?titles.goals:titles[view];
+    if(view==='categories') detail=titles.categories;
     const path=root.querySelector('.work-context');
     const separator='<span class="crumb-separator" aria-hidden="true">/</span>';
     path.innerHTML='<span class="crumb-home">Workance</span>'+separator+
@@ -326,7 +327,7 @@
     mobileEdit.sync(render);
     const el=root.querySelector('.stage');
     root.querySelectorAll('[data-view]').forEach(btn=>{
-      if(btn.dataset.view===view)btn.setAttribute('aria-current','page');
+      if(btn.dataset.view===(view==='categories'?'goals':view))btn.setAttribute('aria-current','page');
       else btn.removeAttribute('aria-current');
     });
     el.onclick=null;el.onchange=null;
@@ -365,7 +366,7 @@
   function shell() {
     root.innerHTML='<div class="app-shell"><button type="button" class="backdrop" aria-label="Cerrar navegación"></button><aside id="side-menu" class="rail" aria-label="Menú de Workance">'+
       '<div class="brandbar">'+mark+'<span>Workance</span><button class="close-menu" aria-label="Cerrar menú">'+icon('x')+'</button></div>'+
-      '<nav class="rail-nav" aria-label="Vistas principales">'+[['agenda','clipboard'],['calendar','calendar'],['notes','notes-board'],['goals','target'],['analysis','bar-chart'],['chat','sparkles'],['categories','layers']].map(([v,i])=>'<button data-view="'+v+'">'+icon(i,19)+titles[v]+'</button>').join('')+'</nav>'+
+      '<nav class="rail-nav" aria-label="Vistas principales">'+[['agenda','clipboard'],['calendar','calendar'],['notes','notes-board'],['goals','target'],['analysis','bar-chart'],['chat','sparkles']].map(([v,i])=>'<button data-view="'+v+'">'+icon(i,19)+titles[v]+'</button>').join('')+'</nav>'+
       '<section class="cal-wrap" aria-label="Calendario de jornadas"></section>'+
       '<div class="rail-bottom"><div class="rail-user"><button class="profile-trigger" data-profile type="button" aria-label="Editar perfil" aria-haspopup="dialog"><span class="monogram" aria-hidden="true"></span><span class="usercopy"><b></b><span class="account-mode" role="status"></span></span>'+icon('pencil',13)+'</button>'+
       '<button data-logout aria-label="Cerrar sesión" title="Cerrar sesión">'+icon('logout',18)+'</button></div></div></aside>'+

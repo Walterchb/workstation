@@ -76,6 +76,7 @@
   }
 
   function reset() {
+    view?.voice.cancel();
     for (const t of threads.values()) cancel(t);
     threads.clear();
     scope = 'all';
@@ -419,12 +420,14 @@
     v.empty.hidden = !!(t.turns.length || reply);
     v.log.hidden = !v.empty.hidden;
     v.select.value = scope;
-    if (v.input.value !== t.draft) v.input.value = t.draft;
-    v.input.readOnly = !!t.pending;
-    v.send.hidden = !!t.pending;
-    v.send.disabled = !t.draft.trim() || !!t.pending;
+    const dictating = v.voice.active;
+    if (!dictating && v.input.value !== t.draft) v.input.value = t.draft;
+    v.input.readOnly = !!t.pending || dictating;
+    v.voice.sync(!!t.pending);
+    v.send.hidden = !!t.pending || dictating;
+    v.send.disabled = !t.draft.trim() || !!t.pending || dictating;
     v.stop.hidden = !t.pending;
-    v.followups.hidden = !!reply || !!t.error || !!t.draft || !t.turns.at(-1)?.sources.size;
+    v.followups.hidden = dictating || !!reply || !!t.error || !!t.draft || !t.turns.at(-1)?.sources.size;
     v.clear.disabled = !(t.turns.length || reply || t.draft || t.error);
     v.error.hidden = !t.error;
     if (t.error) {
@@ -450,7 +453,8 @@
 
   async function submit() {
     const t = thread(), question = t.draft.trim();
-    if (t.pending || !question || question.length > maxQuestion) return;
+    if (view?.voice.active || t.pending || !question || question.length > maxQuestion) return;
+    view?.voice.clearMessage();
     const viewContext = window.WorkStationChatContext?.get() || {};
     const history = contextHistory(t);
     const payload = {scope,message:question,history,viewContext,memory:conversationMemory(t,history)};
@@ -510,7 +514,10 @@
     if (view?.page.parentNode === el && view.compact === compact) {
       view.ctx = ctx; refreshContext(view); paint(); return;
     }
-    if (view) view.page.remove();
+    if (view) {
+      view.voice.cancel();
+      view.page.remove();
+    }
     const icon = ctx.icon, id = compact ? 'jchat-quick' : 'jchat';
     const header = compact ? '' : '<header class="jchat-head"><div class="jchat-heading">'+
       '<span class="jchat-brand-icon">'+icon('sparkles',20)+'</span><div><h1 id="'+id+'-title">Chat de Workance</h1>'+
@@ -535,8 +542,10 @@
       '<textarea id="'+id+'-question" name="message" rows="2" maxlength="'+maxQuestion+
       '" placeholder="Pregunta sobre tus registros…" enterkeyhint="send" required></textarea>'+
       '<div class="jchat-actions"><span class="jchat-keyhint">Enter para enviar · Mayús + Enter para otra línea</span>'+
+      window.JChatDictation.controls(icon)+
       '<button type="submit" class="btn primary" data-chat-send aria-label="Enviar consulta" disabled><span>Enviar</span> '+icon('arrow-right',16)+'</button>'+
-      '<button class="btn" type="button" data-chat-stop hidden>'+icon('x',15)+' Detener</button></div></form>'+
+      '<button class="btn" type="button" data-chat-stop hidden>'+icon('x',15)+' Detener</button></div>'+
+      '<p class="jchat-voice-feedback" role="status" aria-atomic="true" data-voice-feedback></p></form>'+
       '</div></div></section>';
     const page = el.querySelector('.jchat');
     const get = selector => page.querySelector(selector);
@@ -545,14 +554,19 @@
       send:get('[data-chat-send]'),stop:get('[data-chat-stop]'),
       followups:get('[data-chat-followups]'),thread:null,seen:0,interim:null};
     view = v;
+    v.voice = window.JChatDictation.mount(get('[data-chat-form]'),paint,value=>{ thread().draft = value; });
     refreshContext(v);
     v.select.addEventListener('change',()=>{
       if (!scopes.has(v.select.value) || scope === v.select.value) return;
+      v.voice.cancel();
+      v.voice.clearMessage();
       cancel(thread());
       scope = v.select.value;
       paint();
     });
     v.input.addEventListener('input',()=>{
+      if (v.voice.active) return;
+      v.voice.clearMessage();
       const t = thread(); t.draft = v.input.value;
       if (t.error) { t.error = null; v.error.hidden = true; }
       v.send.disabled = !t.draft.trim() || !!t.pending;
@@ -567,6 +581,8 @@
     });
     get('[data-chat-form]').addEventListener('submit',event=>{event.preventDefault(); submit();});
     v.clear.addEventListener('click',()=>{
+      v.voice.cancel();
+      v.voice.clearMessage();
       cancel(thread());
       threads.delete(scope);
       paint();
@@ -582,10 +598,10 @@
       if (!button) return;
       if (button.hasAttribute('data-chat-example')) {
         const item = v.examples[Number(button.dataset.chatExample)];
-        if (item && !thread().pending) { thread().draft = item[2]; submit(); v.input.focus({preventScroll:true}); }
+        if (item && !v.voice.active && !thread().pending) { thread().draft = item[2]; submit(); v.input.focus({preventScroll:true}); }
       } else if (button.hasAttribute('data-chat-followup')) {
         const item = followups[Number(button.dataset.chatFollowup)];
-        if (item && !thread().pending) {
+        if (item && !v.voice.active && !thread().pending) {
           thread().draft = item[1];
           paint();
           v.input.focus({preventScroll:true});
@@ -600,5 +616,12 @@
     });
     paint();
   }
-  window.JChat = Object.freeze({render,reset});
+  function detach(host) {
+    if (!view || (host ? !host.contains(view.page) : view.page.isConnected)) return;
+    view.voice.cancel();
+    view = null;
+  }
+  document.addEventListener('visibilitychange',()=>{ if (document.hidden) view?.voice.cancel(); });
+  window.addEventListener('pagehide',()=>view?.voice.cancel());
+  window.JChat = Object.freeze({render,reset,detach});
 })();

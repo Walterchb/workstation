@@ -515,14 +515,42 @@
     return luminance > 0.179 ? '#000000' : '#FFFFFF';
   }
 
-  function goalCard(g, tasks, ctx) {
-    const minutes = tasks.reduce((sum, t) => sum + model().minutes(t), 0);
-    const accent = color(g.color);
-    return `<button class="panel ji-goal-card" data-goal="${esc(g.id)}" style="--ji-accent:${accent};--ji-accent-ink:${goalIconInk(accent)}"><span class="ji-goal-cap"><i class="ji-goal-icon">${ctx.icon('target', 21)}</i><span class="ji-badge ${g.status === 'Alcanzado' ? 'is-achieved' : ''}">${esc(g.status)}</span></span><strong>${esc(g.title)}</strong>${g.description ? `<span class="ji-card-description">${esc(g.description)}</span>` : ''}<span class="ji-card-foot"><span>${ctx.icon('clock', 15)} ${esc(formatTime(minutes))}</span><span>${label(tasks.length, 'actividad', 'actividades')}</span></span></button>`;
+  // An older goal only has a category through its activities. Mixed histories keep one card.
+  function goalDirectory(state) {
+    const catalog = model().categoryList(state);
+    const byId = new Map(catalog.map(category => [category.id, category]));
+    const byName = new Map(catalog.map(category => [category.title, category]));
+    const mixed = {title:'Varias categorías', color:neutral};
+    const unassigned = {title:'Sin categoría', color:neutral};
+    const entries = new Map(state.goals.map(goal => [goal.id, {goal, tasks:[], taskCategories:new Set()}]));
+    for (const task of state.tasks) {
+      const entry = entries.get(task.goalId);
+      if (task.kind === 'space' || !entry) continue;
+      entry.tasks.push(task);
+      const category = byName.get(task.category);
+      if (category) entry.taskCategories.add(category);
+    }
+    const groups = new Map([...catalog, mixed, unassigned].map(group => [group, []]));
+    for (const entry of entries.values()) {
+      const inherited = entry.taskCategories.size === 1 ? [...entry.taskCategories][0] : null;
+      entry.category = byId.get(entry.goal.categoryId) || inherited;
+      entry.group = entry.category || (entry.taskCategories.size ? mixed : unassigned);
+      groups.get(entry.group).push(entry);
+    }
+    return {entries, groups};
   }
 
-  function goalDetail(el, ctx, goal) {
-    const tasks = ctx.state.tasks.filter(t => t.kind !== 'space' && t.goalId === goal.id).slice().reverse().sort((a,b) => b.date.localeCompare(a.date));
+  function goalCard(entry, ctx) {
+    const {goal:g, tasks} = entry;
+    const mixed = !entry.category && entry.taskCategories.size > 1;
+    const minutes = tasks.reduce((sum, t) => sum + model().minutes(t), 0);
+    const accent = color(g.color);
+    return `<button class="panel ji-goal-card" data-goal="${esc(g.id)}" style="--ji-accent:${accent};--ji-accent-ink:${goalIconInk(accent)}"><span class="ji-goal-cap"><i class="ji-goal-icon">${ctx.icon('target', 21)}</i><span class="ji-badge ${g.status === 'Alcanzado' ? 'is-achieved' : ''}">${esc(g.status)}</span></span><strong>${esc(g.title)}</strong>${mixed ? `<span class="ji-card-categories">${[...entry.taskCategories].map(c => esc(c.title)).join(' · ')}</span>` : ''}${g.description ? `<span class="ji-card-description">${esc(g.description)}</span>` : ''}<span class="ji-card-foot"><span>${ctx.icon('clock', 15)} ${esc(formatTime(minutes))}</span><span>${label(tasks.length, 'actividad', 'actividades')}</span></span></button>`;
+  }
+
+  function goalDetail(el, ctx, entry) {
+    const {goal, category, group} = entry;
+    const tasks = entry.tasks.slice().reverse().sort((a,b) => b.date.localeCompare(a.date));
     const minutes = tasks.reduce((sum, t) => sum + model().minutes(t), 0);
     const days = new Set(tasks.filter(t => model().minutes(t) > 0).map(t => t.date)).size;
     const groups = new Map();
@@ -531,28 +559,36 @@
       groups.get(t.date).push(t);
     }
     const editable = ctx.canEdit?.() !== false;
-    el.innerHTML = `<div class="ji-page"><button class="ji-back" data-goals-back>${ctx.icon('chevron-left', 16)} Todos los objetivos generales</button><header class="ji-head ji-detail-head"><div><span class="ji-goal-tag">${mark(goal.color)}Objetivo general · ${esc(goal.status)}</span><h1>${esc(goal.title)}</h1>${goal.description ? `<p>${esc(goal.description)}</p>` : ''}</div><div class="ji-actions"${editable ? '' : ' hidden'}><button class="btn ghost" data-edit-goal>${ctx.icon('pencil', 16)} Editar objetivo general</button><button class="btn primary" data-create-task>${ctx.icon('plus', 16)} Actividad vinculada</button></div></header><div class="ji-kpis compact">${metric('Tiempo invertido',formatTime(minutes),'Acumulado de tramos cerrados','clock','teal',ctx)}${metric('Actividades vinculadas',String(tasks.length),label(tasks.filter(t => t.done).length,'avance cumplido','avances cumplidos'),'layers','blue',ctx)}${metric('Días con dedicación',String(days),'Fechas con tiempo registrado','calendar','violet',ctx)}</div>
+    el.innerHTML = `<div class="ji-page"><button class="ji-back" data-goals-back>${ctx.icon('chevron-left', 16)} Todos los objetivos generales</button><header class="ji-head ji-detail-head"><div><span class="ji-goal-tag">${mark(group.color)}${esc(group.title)}${group.archived ? ' (archivada)' : ''} <span aria-hidden="true">/</span> ${mark(goal.color)}Objetivo general · ${esc(goal.status)}</span><h1>${esc(goal.title)}</h1>${goal.description ? `<p>${esc(goal.description)}</p>` : ''}</div><div class="ji-actions"${editable ? '' : ' hidden'}><button class="btn ghost" data-edit-goal>${ctx.icon('pencil', 16)} Editar objetivo general</button><button class="btn primary" data-create-task>${ctx.icon('plus', 16)} Actividad vinculada</button></div></header><div class="ji-kpis compact">${metric('Tiempo invertido',formatTime(minutes),'Acumulado de tramos cerrados','clock','teal',ctx)}${metric('Actividades vinculadas',String(tasks.length),label(tasks.filter(t => t.done).length,'avance cumplido','avances cumplidos'),'layers','blue',ctx)}${metric('Días con dedicación',String(days),'Fechas con tiempo registrado','calendar','violet',ctx)}</div>
     ${goal.status === 'Alcanzado' || goal.result ? `<section class="panel ji-panel ji-outcome"><div class="ji-panel-head"><div><h2>${goal.status === 'Alcanzado' ? 'Resultado alcanzado' : 'Avance del objetivo general'}</h2>${goal.achievedOn ? `<p>${esc(shortDate(goal.achievedOn, true))}</p>` : ''}</div></div><p>${esc(goal.result)}</p></section>` : ''}
-    <section class="panel ji-panel"><header class="ji-panel-head"><div><h2>Historial del objetivo general</h2><p>Actividades y evidencias de todos los días vinculados</p></div></header>${groups.size ? `<div class="ji-history">${[...groups].map(([date, entries]) => `<section><h3>${esc(shortDate(date, true))}</h3><ul>${entries.map(t => `<li><div class="ji-history-row"><button class="ji-textbtn" data-task="${esc(t.id)}">${esc(t.title)}</button><b>${esc(formatTime(model().minutes(t)))}</b></div>${t.comment ? `<p>${esc(t.comment)}</p>` : ''}<small>${esc(t.status)} · ${t.done ? 'Avance cumplido' : 'Avance sin marcar'}</small></li>`).join('')}</ul></section>`).join('')}</div>` : empty('Vincula la primera actividad para iniciar el historial de este objetivo general.')}</section></div>`;
+    <section class="panel ji-panel"><header class="ji-panel-head"><div><h2>Historial del objetivo general</h2><p>Actividades y evidencias de todos los días vinculados</p></div></header>${groups.size ? `<div class="ji-history">${[...groups].map(([date, entries]) => `<section><h3>${esc(shortDate(date, true))}</h3><ul>${entries.map(t => `<li><div class="ji-history-row"><button class="ji-textbtn" data-task="${esc(t.id)}">${esc(t.title)}</button><b>${esc(formatTime(model().minutes(t)))}</b></div>${t.comment ? `<p>${esc(t.comment)}</p>` : ''}<small>${esc(t.category)} · ${esc(t.status)} · ${t.done ? 'Avance cumplido' : 'Avance sin marcar'}</small></li>`).join('')}</ul></section>`).join('')}</div>` : empty('Vincula la primera actividad para iniciar el historial de este objetivo general.')}</section></div>`;
     el.querySelector('[data-goals-back]').addEventListener('click', () => { filters.goalId = ''; ctx.render(); });
     el.querySelector('[data-edit-goal]').addEventListener('click', () => goalForm(goal, ctx));
-    el.querySelector('[data-create-task]').addEventListener('click', () => ctx.openTask(null, { goalId: goal.id }));
+    el.querySelector('[data-create-task]').addEventListener('click', () => ctx.openTask(null, { goalId:goal.id, category:category?.archived ? undefined : category?.title }));
     el.querySelectorAll('[data-task]').forEach(b => b.addEventListener('click', () => ctx.openTask(b.dataset.task)));
   }
 
   function goalsView(el, ctx) {
-    const selected = ctx.state.goals.find(g => g.id === filters.goalId);
+    const directory = goalDirectory(ctx.state);
+    const selected = directory.entries.get(filters.goalId);
     if (selected) return goalDetail(el, ctx, selected);
     filters.goalId = '';
-    const goals = ctx.state.goals.filter(g => filters.scope === 'Todos' || filters.scope === g.status);
-    const byGoal = new Map();
-    for (const t of ctx.state.tasks) {
-      if (t.kind === 'space' || !t.goalId) continue;
-      if (!byGoal.has(t.goalId)) byGoal.set(t.goalId, []);
-      byGoal.get(t.goalId).push(t);
+    const sections = [];
+    let goalCount = 0;
+    for (const [group,entries] of directory.groups) {
+      const visible = entries.filter(({goal}) => filters.scope === 'Todos' || filters.scope === goal.status);
+      if (!visible.length) continue;
+      goalCount += visible.length;
+      sections.push(`<section class="ji-goal-section"><h2>${mark(group.color)}${esc(group.title)}${group.archived ? '<small>Archivada</small>' : ''}</h2>
+        <div class="ji-goals-grid">${visible.map(entry => goalCard(entry,ctx)).join('')}</div></section>`);
     }
     const editable = ctx.canEdit?.() !== false;
-    el.innerHTML = `<div class="ji-page"><header class="ji-head"><div><h1>Objetivos generales</h1><p>Reúne los avances diarios que contribuyen a un mismo resultado.</p></div><button class="btn primary" data-new-goal${editable ? '' : ' hidden'}>${ctx.icon('plus', 17)} Nuevo objetivo general</button></header><div class="ji-controls"><div class="ji-switch" aria-label="Estado del objetivo general">${[['Todos','Todos'],['En curso','En curso'],['Alcanzado','Alcanzados']].map(([key, text]) => `<button data-scope="${key}" aria-pressed="${filters.scope === key}">${text}</button>`).join('')}</div><span class="ji-count">${label(goals.length,'objetivo general','objetivos generales')}</span></div>${goals.length ? `<div class="ji-goals-grid">${goals.map(g => goalCard(g, byGoal.get(g.id) || [], ctx)).join('')}</div>` : `<section class="panel ji-no-goals"><i>${ctx.icon('target', 30)}</i><h2>${ctx.state.goals.length ? 'Sin objetivos generales en este estado' : '¿Qué resultado quieres conseguir?'}</h2><p>${ctx.state.goals.length ? 'Puedes consultar los demás estados con el filtro.' : 'Crea un objetivo general para reunir las actividades diarias que contribuyen a él.'}</p>${editable && !ctx.state.goals.length ? '<button class="btn ghost" data-first-goal>Crear un objetivo general</button>' : ''}</section>`}</div>`;
+    el.innerHTML = `<div class="ji-page"><header class="ji-head"><div><h1>Objetivos generales</h1><p>Explora los objetivos por categoría y abre uno para ver sus actividades.</p></div>
+      <div class="ji-actions"><button type="button" class="btn ghost" data-goal-categories>${ctx.icon('layers',16)} Categorías</button>
+      <button type="button" class="btn primary" data-new-goal${editable ? '' : ' hidden'}>${ctx.icon('plus', 17)} Nuevo objetivo general</button></div></header>
+      <div class="ji-controls"><div class="ji-switch" role="group" aria-label="Estado del objetivo general">${[['Todos','Todos'],['En curso','En curso'],['Alcanzado','Alcanzados']].map(([key, text]) => `<button data-scope="${key}" aria-pressed="${filters.scope === key}">${text}</button>`).join('')}</div><span class="ji-count">${label(goalCount,'objetivo general','objetivos generales')}</span></div>
+      ${sections.length ? sections.join('') : `<section class="panel ji-no-goals"><i>${ctx.icon('target', 30)}</i><h2>${ctx.state.goals.length ? 'Sin objetivos generales en este estado' : '¿Qué resultado quieres conseguir?'}</h2><p>${ctx.state.goals.length ? 'Puedes consultar los demás estados con el filtro.' : 'Crea un objetivo general para reunir las actividades diarias que contribuyen a él.'}</p>${editable && !ctx.state.goals.length ? '<button class="btn ghost" data-first-goal>Crear un objetivo general</button>' : ''}</section>`}</div>`;
+    el.querySelector('[data-goal-categories]').addEventListener('click', () => ctx.navigate('categories'));
     el.querySelectorAll('[data-new-goal],[data-first-goal]').forEach(b => b.addEventListener('click', () => goalForm(null, ctx)));
     el.querySelectorAll('[data-goal]').forEach(b => b.addEventListener('click', () => { filters.goalId = b.dataset.goal; ctx.render(); }));
     el.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', () => { filters.scope = b.dataset.scope; ctx.render(); }));
@@ -566,13 +602,16 @@
     const isReached = goal?.status === 'Alcanzado';
     const currentColor = color(goal?.color || palette[ctx.state.goals.length % palette.length]);
     const toneNames = ['Verde azulado', 'Azul', 'Violeta', 'Ocre', 'Rosado', 'Verde'];
+    const categories = model().categoryList(ctx.state).filter(c => !c.archived || c.id === goal?.categoryId);
+    const categoryControl = `<label>Categoría<select name="categoryId"><option value="">Según las actividades vinculadas</option>${categories.map(c =>
+      `<option value="${esc(c.id)}"${goal?.categoryId === c.id ? ' selected' : ''}>${esc(c.title)}${c.archived ? ' (archivada)' : ''}</option>`).join('')}</select></label>`;
     const colorControls = `<fieldset class="ji-colors"><legend>Color del objetivo general</legend>
       <div class="ji-color-row">
         <div class="ji-swatches">${palette.map((value,i) => `<button type="button" class="ji-swatch" data-swatch="${value}" style="--ji-color:${value}" aria-label="${toneNames[i]}" title="${toneNames[i]}" aria-pressed="${value.toUpperCase() === currentColor.toUpperCase()}"></button>`).join('')}</div>
         <label class="ji-color-field">Personalizar<input type="color" name="color" aria-label="Color personalizado" value="${currentColor}"></label>
         <label class="ji-color-field">Hexadecimal<input type="text" name="colorHex" aria-label="Código hexadecimal" required maxlength="7" size="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="#RRGGBB" value="${currentColor.toUpperCase()}"></label>
       </div></fieldset>`;
-    dlg.innerHTML = `<form class="ji-form"><header><h2 id="ji-form-title">${goal ? 'Editar objetivo general' : 'Nuevo objetivo general'}</h2><button type="button" class="icon-btn" data-cancel aria-label="Cerrar">${ctx.icon('x',18)}</button></header><div class="ji-form-body"><label>Nombre del objetivo general<input name="title" required autofocus value="${esc(goal?.title || '')}"></label><label>Descripción <small>(opcional)</small><textarea rows="2" name="description" placeholder="¿Qué esperas conseguir?">${esc(goal?.description || '')}</textarea></label>${colorControls}<div class="ji-form-row"><label>Estado<select name="status"><option${!isReached ? ' selected' : ''}>En curso</option><option${isReached ? ' selected' : ''}>Alcanzado</option></select></label><label data-date-wrap>Fecha del resultado<input type="date" name="date" max="${esc(model().today())}" value="${esc(goal?.achievedOn || model().today())}"></label></div><label><span data-result-label></span><textarea rows="3" name="result" placeholder="Describe el hito o entregable concreto">${esc(goal?.result || '')}</textarea></label><p class="ji-form-error" role="alert" hidden></p><div class="ji-delete-prompt" hidden><strong>¿Eliminar este objetivo general?</strong><p>Las actividades conservarán sus horas y comentarios y pasarán a figurar sin objetivo general asignado.</p><div><button type="button" class="btn ghost" data-keep>Conservar</button><button type="button" class="btn ji-danger" data-remove>Confirmar eliminación</button></div></div></div><footer>${goal ? `<button class="ji-delete" type="button" data-ask-remove>${ctx.icon('trash',16)} Eliminar</button>` : ''}<span></span><button class="btn ghost" type="button" data-cancel>Cancelar</button><button class="btn primary" type="submit">Guardar objetivo general</button></footer></form>`;
+    dlg.innerHTML = `<form class="ji-form"><header><h2 id="ji-form-title">${goal ? 'Editar objetivo general' : 'Nuevo objetivo general'}</h2><button type="button" class="icon-btn" data-cancel aria-label="Cerrar">${ctx.icon('x',18)}</button></header><div class="ji-form-body">${categoryControl}<label>Nombre del objetivo general<input name="title" required autofocus value="${esc(goal?.title || '')}"></label><label>Descripción <small>(opcional)</small><textarea rows="2" name="description" placeholder="¿Qué esperas conseguir?">${esc(goal?.description || '')}</textarea></label>${colorControls}<div class="ji-form-row"><label>Estado<select name="status"><option${!isReached ? ' selected' : ''}>En curso</option><option${isReached ? ' selected' : ''}>Alcanzado</option></select></label><label data-date-wrap>Fecha del resultado<input type="date" name="date" max="${esc(model().today())}" value="${esc(goal?.achievedOn || model().today())}"></label></div><label><span data-result-label></span><textarea rows="3" name="result" placeholder="Describe el hito o entregable concreto">${esc(goal?.result || '')}</textarea></label><p class="ji-form-error" role="alert" hidden></p><div class="ji-delete-prompt" hidden><strong>¿Eliminar este objetivo general?</strong><p>Las actividades conservarán sus horas y comentarios y pasarán a figurar sin objetivo general asignado.</p><div><button type="button" class="btn ghost" data-keep>Conservar</button><button type="button" class="btn ji-danger" data-remove>Confirmar eliminación</button></div></div></div><footer>${goal ? `<button class="ji-delete" type="button" data-ask-remove>${ctx.icon('trash',16)} Eliminar</button>` : ''}<span></span><button class="btn ghost" type="button" data-cancel>Cancelar</button><button class="btn primary" type="submit">Guardar objetivo general</button></footer></form>`;
     document.body.append(dlg);
     const form = dlg.querySelector('form'), fields = form.elements;
     const message = dlg.querySelector('.ji-form-error');
@@ -656,9 +695,16 @@
       setBusy(true); message.hidden = true;
       try {
         const ok = await ctx.mutate(state => {
+          const categoryId = fields.categoryId.value;
+          if (categoryId) {
+            const category = model().categoryList(state).find(item => item.id === categoryId);
+            if (!category || (category.archived && category.id !== goal?.categoryId)) throw new Error('La categoría ya no está disponible. Vuelve a abrir el objetivo.');
+            entry.categoryId = categoryId;
+          }
           if (goal) {
             const existing = state.goals.find(g => g.id === goal.id);
             if (!existing) throw new Error('Este objetivo general ya no existe.');
+            if (!categoryId) delete existing.categoryId;
             Object.assign(existing, entry);
           } else state.goals.push(entry);
         });

@@ -140,3 +140,16 @@
 :is(.ji-printing,.ji-pdf-stage) .ji-paper-scroll{overflow:visible}
 :is(.ji-printing,.ji-pdf-stage) .ji-paper table{min-width:0}
 :is(.ji-printing,.ji-pdf-stage) .ji-paper :is(th,td){font-size:inherit;padding:7px 9px}
+
+.ji-goal-section { min-width: 0; }
+.ji-goal-section > h2 {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 10px;
+  font-size: 1rem; font-weight: 750; overflow-wrap: anywhere;
+}
+.ji-goal-section > h2 small, .ji-card-categories {
+  color: var(--muted); font-size: .78rem; font-weight: 550; letter-spacing: 0;
+}
+.ji-goal-section .ji-goal-card { min-height: 135px; padding: 15px 17px; }
+.ji-goal-section .ji-goal-cap { margin-bottom: 9px; }
+.ji-card-categories { margin-top: 4px; overflow-wrap: anywhere; }
+.ji-goal-tag { flex-wrap: wrap; overflow-wrap: anywhere; }

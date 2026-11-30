@@ -107,7 +107,7 @@
       const token = label(text);
       if (['1', 'si', 'verdadero', 'true', 'x', '✓', '✔', '☑'].includes(token)) row.done = true;
       else if (['', '0', 'no', 'falso', 'false', '☐'].includes(token)) row.done = false;
-      else throw fieldError('Usa Sí o No en «¿Se hizo?».', rowIndex, field);
+      else throw fieldError('Usa Sí o No en «Hecho».', rowIndex, field);
     } else if (field === 'status') {
       const token = label(text);
       const status = {'':'Pendiente', pendiente:'Pendiente', 'en proceso':'En proceso', 'en progreso':'En proceso',

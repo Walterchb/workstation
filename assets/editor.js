@@ -79,7 +79,7 @@
             <p class="je-help">Deja la hora de fin vacía mientras el tramo siga abierto.</p>
             <div class="je-grid je-log-fields">
               <label class="je-field"><span>Estado</span><select name="status">${selectOptions(statuses,activity.status)}</select></label>
-              <label class="je-check"><input name="done" type="checkbox"${activity.done ? ' checked' : ''}><span>Cumplí lo previsto</span></label>
+              <label class="je-check"><input name="done" type="checkbox"${activity.done ? ' checked' : ''}><span>Hecho</span></label>
               <label class="je-field je-wide"><span>Comentarios y evidencia</span>
                 <textarea name="comment" rows="3" placeholder="Ej. Envié la consulta al área comercial y recibí su confirmación.">${esc(activity.comment)}</textarea>
               </label>

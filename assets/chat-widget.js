@@ -5,6 +5,7 @@
 
   function close() {
     if (!widget) return;
+    window.JChat.detach(widget.host);
     if (widget.dialog.open) widget.dialog.close();
     widget.launcher.setAttribute('aria-expanded','false');
     widget.host.replaceChildren();
@@ -67,6 +68,7 @@
     });
     dialog.addEventListener('close',()=>{
       if (dialog.open) return;
+      window.JChat.detach(host);
       launcher.setAttribute('aria-expanded','false');
       host.replaceChildren();
     });
@@ -100,6 +102,7 @@
   }
 
   function update(view,ctx) {
+    window.JChat.detach();
     window.WorkStationChatBudget?.setUser(ctx.user?.id || null);
     if (!ctx.user?.id) { reset(); return; }
     if (widget && widget.ctx.user?.id !== ctx.user.id) reset();

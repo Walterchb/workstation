@@ -2,7 +2,7 @@
 (() => {
   'use strict';
 
-  const columns = ['Estado', 'Actividades', 'Contexto', '¿Se hizo?', 'Hora de inicio', 'Hora de cierre', 'Duración', 'Comentarios'];
+  const columns = ['Estado', 'Actividades', 'Contexto', 'Hecho', 'Hora de inicio', 'Hora de cierre', 'Duración', 'Comentarios'];
   const fields = ['status', 'title', 'context', 'done', 'start', 'end', 'duration', 'comment'];
   const esc = value => window.JUI.esc(value);
   let currentDialog = null;
