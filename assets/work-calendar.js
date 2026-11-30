@@ -13,6 +13,8 @@
   const shortDate = new Intl.DateTimeFormat('es-PE',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
   const initiallyHidden = [C.activityCalendar.id];
   let currentUser, hidden = new Set(initiallyHidden), activeView = 'month', dialogNumber = 0;
+  const compactMonthLimit = 2;
+  let monthExpanded = false;
   const uncategorized = {id:'source:uncategorized', name:'Sin categoría', kind:'uncategorized'};
   let categoryFilter = '';
 
@@ -507,12 +509,18 @@
 
     const count=events.length+' '+(events.length===1?'evento':'eventos');
     return '<section class="wc-day wc-month-agenda panel" aria-label="Agenda del día"><header><div class="wc-agenda-heading"><span>Agenda del día</span>'+
-      (events.length?'<small>'+count+'</small>':'')+'</div><h2>'+esc(weekday)+'</h2></header>'+
+      (events.length?'<small>'+count+'</small>':'')+'</div><h2 tabindex="-1">'+esc(weekday)+'</h2></header>'+
       (events.length?group('Todo el día',allDay)+group('Con horario',scheduled):'<p class="wc-empty">Sin eventos visibles para este día.</p>')+'</section>';
   }
 
   function render(stage,ctx) {
-    if(currentUser!==ctx.user?.id){currentUser=ctx.user?.id;hidden=new Set(initiallyHidden);categoryFilter='';activeView='month';}
+    if(currentUser!==ctx.user?.id){
+      currentUser=ctx.user?.id;
+      hidden=new Set(initiallyHidden);
+      categoryFilter='';
+      activeView='month';
+      monthExpanded=false;
+    }
     const dayMode=activeView==='day', weekMode=activeView==='week';
     if(!weekMode) window.JCalendarWeek?.disconnect();
     const editable=ctx.canEdit?.()!==false;
@@ -543,13 +551,16 @@
       if(!date) return '<div class="wc-cell outside" aria-hidden="true"></div>';
       const events=onDay.get(date), other=date.slice(0,7)!==ctx.date.slice(0,7);
       const label=longDay.format(civilDate(date))+(events.length?', '+events.length+(events.length===1?' evento':' eventos'):'');
-      const chips=events.map(event=>{
+      const shown=monthExpanded ? events : events.slice(0,compactMonthLimit);
+      const remaining=events.length-shown.length;
+      const chips=shown.map(event=>{
         const clock=event.allDay || !event.startTime || date!==event.startDate ? '' : '<time>'+esc(event.startTime)+'</time> ';
         return '<button class="wc-chip" type="button" data-wc-event="'+esc(event.id)+'" aria-label="'+esc(event.title+', '+timeLabel(event,date))+'" style="--wc-color:'+esc(C.eventColor(ctx.state,event))+'">'+clock+'<span>'+esc(event.title)+'</span></button>';
       }).join('');
+      const more=remaining ? '<button type="button" class="wc-month-more" data-wc-more="'+date+'" aria-label="+'+remaining+' más. Ver la agenda completa del '+esc(label)+'">+'+remaining+' más</button>' : '';
       return '<div class="wc-cell'+(other?' outside':'')+(date===ctx.date?' selected':'')+(date===today?' today':'')+'" data-wc-day="'+date+'">'+
         '<button type="button" class="wc-number" data-wc-number="'+date+'" tabindex="'+(date===ctx.date?'0':'-1')+'" aria-label="'+esc(label)+'" aria-pressed="'+(date===ctx.date)+'"'+(date===today?' aria-current="date"':'')+'>'+Number(date.slice(8))+'</button>'+
-        '<div class="wc-chips">'+chips+'</div></div>';
+        '<div class="wc-chips">'+chips+more+'</div></div>';
     }
     const movePage=dayMode?shiftDay:weekMode?window.JCalendarWeek.shift:changeMonth;
     const label=dayMode?weekday:weekMode?shortDate.formatRange(civilDate(first),civilDate(last)):month;
@@ -557,6 +568,10 @@
       '<input type="month" data-wc-month aria-label="Elegir mes y año" min="0001-01" max="9999-12" value="'+ctx.date.slice(0,7)+'">';
     const modePicker='<div class="wc-modes" role="group" aria-label="Vista del calendario">'+[['month','Mes'],['week','Semana'],['day','Día']].map(([key,name])=>
       '<button type="button" data-wc-mode="'+key+'" aria-pressed="'+(activeView===key)+'">'+name+'</button>').join('')+'</div>';
+    const expansionLabel=monthExpanded ? 'Contraer' : 'Expandir';
+    const expansionButton=activeView==='month' ? '<button type="button" class="wc-month-expand" data-wc-month-expand aria-expanded="'+monthExpanded+
+      '" aria-controls="wc-month-grid" aria-label="'+expansionLabel+' los eventos del mes" title="'+expansionLabel+' los eventos del mes">'+
+      icon('chevron-down',14)+'<span>'+expansionLabel+'</span></button>' : '';
     let monthNote='';
     if (activeView==='month') {
       const calendar=calendars[0];
@@ -565,12 +580,12 @@
       monthNote='<p class="wc-month-scope">'+esc(label)+'</p>';
     }
     const body=dayMode?'<div data-wc-day-body></div>':weekMode?'<div data-wc-week-body></div>':
-      monthNote+'<div class="wc-weekdays" aria-hidden="true">'+weekdays.map((short,i)=>'<span title="'+weekNames[i]+'">'+short+'</span>').join('')+'</div><div class="wc-grid">'+dates.map(dayBox).join('')+'</div>';
+      monthNote+'<div class="wc-weekdays" aria-hidden="true">'+weekdays.map((short,i)=>'<span title="'+weekNames[i]+'">'+short+'</span>').join('')+'</div><div class="wc-grid" id="wc-month-grid">'+dates.map(dayBox).join('')+'</div>';
     const dayAgenda=activeView==='month'?monthAgenda(ctx,weekday,selected,byId):'';
     stage.innerHTML='<section class="wc-view" data-wc-view="'+activeView+'"><header class="wc-heading"><h1>Calendario</h1><div class="wc-actions"><button type="button" class="btn" data-wc-apple>'+icon('calendar',16)+'Calendario de Apple</button>'+
       (editable?'<button type="button" class="btn primary" data-wc-new>'+icon('plus',16)+'Nuevo evento</button>':'')+'</div></header>'+
       '<div class="wc-layout"><section class="wc-month panel" aria-label="'+(dayMode?'Vista de día':weekMode?'Vista semanal':'Vista mensual')+'"><header class="wc-month-head"><h2><label class="wc-month-picker"><span>'+esc(label)+'</span>'+icon('chevron-down',14)+picker+'</label></h2>'+
-      '<div class="wc-month-controls">'+modePicker+'<div class="wc-month-nav"><button type="button" class="wc-today" data-wc-today>Hoy</button>'+
+      '<div class="wc-month-controls">'+expansionButton+modePicker+'<div class="wc-month-nav"><button type="button" class="wc-today" data-wc-today>Hoy</button>'+
       '<button class="wc-icon" type="button" data-wc-step="-1" aria-label="'+(dayMode?'Día anterior':weekMode?'Semana anterior':'Mes anterior')+'"'+(!movePage(ctx.date,-1)?' disabled':'')+'>'+icon('chevron-left',16)+'</button><button class="wc-icon" type="button" data-wc-step="1" aria-label="'+(dayMode?'Día siguiente':weekMode?'Semana siguiente':'Mes siguiente')+'"'+(!movePage(ctx.date,1)?' disabled':'')+'>'+icon('chevron-right',16)+'</button></div></div></header>'+body+'</section>'+
       '<aside class="wc-right">'+dayAgenda+'<section class="wc-calendars panel" aria-label="Mis calendarios"><header><h2>Mis calendarios</h2>'+(editable?'<button type="button" class="wc-icon" data-wc-cal-new aria-label="Agregar calendario" title="Agregar calendario">'+icon('plus',17)+'</button>':'')+'</header><ul>'+calendarList+'</ul></section>'+
       '<section class="wc-calendars wc-categories panel" aria-label="Categorías"><header><h2>Categorías</h2>'+(editable?'<button type="button" class="wc-icon" data-wc-category-new aria-label="Agregar categoría" title="Agregar categoría">'+icon('plus',17)+'</button>':'')+'</header><div role="radiogroup" aria-label="Filtrar por categoría"><ul>'+categoriesList+'</ul>'+
@@ -629,7 +644,16 @@
     view.onclick=event=>{
       const button=event.target.closest('button');
       const day=event.target.closest('[data-wc-day]')?.dataset.wcDay;
-      if(button?.hasAttribute('data-wc-event')){
+      if(button?.hasAttribute('data-wc-month-expand')){
+        monthExpanded=!monthExpanded;
+        ctx.render();
+        focusControl(stage,'[data-wc-month-expand]');
+      } else if(button?.hasAttribute('data-wc-more')){
+        goTo(button.dataset.wcMore);
+        const heading=stage.querySelector('.wc-month-agenda h2');
+        heading.focus({preventScroll:true});
+        heading.scrollIntoView({block:'center',inline:'nearest'});
+      } else if(button?.hasAttribute('data-wc-event')){
         const item=items.find(e=>e.id===button.dataset.wcEvent);
         if(item) {
           if(day && day!==ctx.date){ctx.setDate(day);eventEditor({...ctx,date:day},item,button);}
