@@ -545,7 +545,11 @@
   }
 
   function accept(opened) {
-    if(!opened.user || opened.user.id!==session?.user?.id) {resetChat();mobileEdit.reset();}
+    if(!opened.user || opened.user.id!==session?.user?.id) {
+      resetChat();
+      mobileEdit.reset();
+      window.JInsights.reset();
+    }
     session=opened;
     if(session.mode==='auth'){state=null;auth();return;}
     if(session.mode==='recovery'||session.mode==='recovery-error'){

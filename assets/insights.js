@@ -4,7 +4,7 @@
   const palette = ['#087F79', '#3067B6', '#8759A4', '#B16B32', '#BB5266', '#528048'];
   const neutral = '#687D89';
   const unassignedGoal = 'Sin objetivo general asignado';
-  const filters = { period: 'day', anchor: '', lastDate: '', from: '', to: '', scope: 'Todos', goalId: '', grouping: 'goals' };
+  const filters = { period: 'day', anchor: '', lastDate: '', from: '', to: '', scope: 'Todos', goalCategory: '', goalId: '', grouping: 'goals' };
   const esc = value => window.JUI.esc(String(value ?? ''));
   const model = () => window.JModel;
   const label = (n, singular, plural) => `${n} ${n === 1 ? singular : plural}`;
@@ -252,7 +252,7 @@
         return;
       }
       const goal = event.target.closest('[data-show-goal]');
-      if (goal) { filters.scope = 'Todos'; filters.goalId = goal.dataset.showGoal; ctx.navigate('goals'); }
+      if (goal) { filters.scope = 'Todos'; filters.goalCategory = ''; filters.goalId = goal.dataset.showGoal; ctx.navigate('goals'); }
     });
   }
 
@@ -506,22 +506,14 @@
     dialog.showModal(); dialog.querySelector('[data-close-report]').focus();
   }
 
-  function goalIconInk(background) {
-    const linear = [1,3,5].map(start => {
-      const channel = parseInt(background.slice(start,start + 2),16) / 255;
-      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
-    });
-    const luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
-    return luminance > 0.179 ? '#000000' : '#FFFFFF';
-  }
+  const goalTitleOrder = new Intl.Collator('es-PE', {sensitivity:'base', numeric:true});
 
-  // An older goal only has a category through its activities. Mixed histories keep one card.
   function goalDirectory(state) {
     const catalog = model().categoryList(state);
-    const byId = new Map(catalog.map(category => [category.id, category]));
-    const byName = new Map(catalog.map(category => [category.title, category]));
-    const mixed = {title:'Varias categorías', color:neutral};
-    const unassigned = {title:'Sin categoría', color:neutral};
+    const byId = new Map(catalog.map(c => [c.id, c]));
+    const byName = new Map(catalog.map(c => [c.title, c]));
+    const mixed = {key:'mixed', title:'Varias categorías', color:neutral};
+    const unassigned = {key:'unassigned', title:'Sin categoría', color:neutral};
     const entries = new Map(state.goals.map(goal => [goal.id, {goal, tasks:[], taskCategories:new Set()}]));
     for (const task of state.tasks) {
       const entry = entries.get(task.goalId);
@@ -530,22 +522,42 @@
       const category = byName.get(task.category);
       if (category) entry.taskCategories.add(category);
     }
-    const groups = new Map([...catalog, mixed, unassigned].map(group => [group, []]));
+
+    // Sin clasificación explícita, un historial mixto también se encuentra por sus categorías reales.
+    const used = new Set();
     for (const entry of entries.values()) {
       const inherited = entry.taskCategories.size === 1 ? [...entry.taskCategories][0] : null;
       entry.category = byId.get(entry.goal.categoryId) || inherited;
       entry.group = entry.category || (entry.taskCategories.size ? mixed : unassigned);
-      groups.get(entry.group).push(entry);
+      used.add(entry.group);
+      if (entry.group === mixed) for (const category of entry.taskCategories) used.add(category);
     }
+    const groups = [...catalog, mixed, unassigned].filter(group => used.has(group));
     return {entries, groups};
   }
 
-  function goalCard(entry, ctx) {
-    const {goal:g, tasks} = entry;
-    const mixed = !entry.category && entry.taskCategories.size > 1;
-    const minutes = tasks.reduce((sum, t) => sum + model().minutes(t), 0);
-    const accent = color(g.color);
-    return `<button class="panel ji-goal-card" data-goal="${esc(g.id)}" style="--ji-accent:${accent};--ji-accent-ink:${goalIconInk(accent)}"><span class="ji-goal-cap"><i class="ji-goal-icon">${ctx.icon('target', 21)}</i><span class="ji-badge ${g.status === 'Alcanzado' ? 'is-achieved' : ''}">${esc(g.status)}</span></span><strong>${esc(g.title)}</strong>${mixed ? `<span class="ji-card-categories">${[...entry.taskCategories].map(c => esc(c.title)).join(' · ')}</span>` : ''}${g.description ? `<span class="ji-card-description">${esc(g.description)}</span>` : ''}<span class="ji-card-foot"><span>${ctx.icon('clock', 15)} ${esc(formatTime(minutes))}</span><span>${label(tasks.length, 'actividad', 'actividades')}</span></span></button>`;
+  function categoryKey(group) {
+    return group.id ? 'category:' + group.id : group.key;
+  }
+
+  function categoryName(category) {
+    return category.title + (category.archived ? ' (archivada)' : '');
+  }
+
+  function goalRow(entry, ctx) {
+    const {goal, tasks, category, group} = entry;
+    const names = !category && entry.taskCategories.size > 1
+      ? [...entry.taskCategories].map(categoryName).sort(goalTitleOrder.compare).join(' · ')
+      : categoryName(group);
+    const minutes = tasks.reduce((sum, task) => sum + model().minutes(task), 0);
+    return `<tr data-goal-row="${esc(goal.id)}">
+      <th scope="row" class="ji-goal-name"><button type="button" class="ji-goal-link" data-goal="${esc(goal.id)}">${mark(goal.color)}<span>${esc(goal.title)}</span></button></th>
+      <td class="ji-goal-category"><span class="ji-category-value">${mark(group.color)}<span>${esc(names)}</span></span></td>
+      <td class="ji-goal-status"><span class="ji-badge${goal.status === 'Alcanzado' ? ' is-achieved' : ''}">${esc(goal.status)}</span></td>
+      <td class="ji-goal-time"><span>${esc(formatTime(minutes))}</span></td>
+      <td class="ji-goal-count"><span>${tasks.length}</span><span class="ji-mobile-unit"> ${tasks.length === 1 ? 'actividad' : 'actividades'}</span></td>
+      <td class="ji-goal-arrow" aria-hidden="true">${ctx.icon('chevron-right',15)}</td>
+    </tr>`;
   }
 
   function goalDetail(el, ctx, entry) {
@@ -559,10 +571,15 @@
       groups.get(t.date).push(t);
     }
     const editable = ctx.canEdit?.() !== false;
-    el.innerHTML = `<div class="ji-page"><button class="ji-back" data-goals-back>${ctx.icon('chevron-left', 16)} Todos los objetivos generales</button><header class="ji-head ji-detail-head"><div><span class="ji-goal-tag">${mark(group.color)}${esc(group.title)}${group.archived ? ' (archivada)' : ''} <span aria-hidden="true">/</span> ${mark(goal.color)}Objetivo general · ${esc(goal.status)}</span><h1>${esc(goal.title)}</h1>${goal.description ? `<p>${esc(goal.description)}</p>` : ''}</div><div class="ji-actions"${editable ? '' : ' hidden'}><button class="btn ghost" data-edit-goal>${ctx.icon('pencil', 16)} Editar objetivo general</button><button class="btn primary" data-create-task>${ctx.icon('plus', 16)} Actividad vinculada</button></div></header><div class="ji-kpis compact">${metric('Tiempo invertido',formatTime(minutes),'Acumulado de tramos cerrados','clock','teal',ctx)}${metric('Actividades vinculadas',String(tasks.length),label(tasks.filter(t => t.done).length,'avance cumplido','avances cumplidos'),'layers','blue',ctx)}${metric('Días con dedicación',String(days),'Fechas con tiempo registrado','calendar','violet',ctx)}</div>
+    el.innerHTML = `<div class="ji-page"><button class="ji-back" data-goals-back>${ctx.icon('chevron-left', 16)} Volver a objetivos</button><header class="ji-head ji-detail-head"><div><span class="ji-goal-tag">${mark(group.color)}${esc(group.title)}${group.archived ? ' (archivada)' : ''} <span aria-hidden="true">/</span> ${mark(goal.color)}Objetivo general · ${esc(goal.status)}</span><h1>${esc(goal.title)}</h1>${goal.description ? `<p>${esc(goal.description)}</p>` : ''}</div><div class="ji-actions"${editable ? '' : ' hidden'}><button class="btn ghost" data-edit-goal>${ctx.icon('pencil', 16)} Editar objetivo general</button><button class="btn primary" data-create-task>${ctx.icon('plus', 16)} Actividad vinculada</button></div></header><div class="ji-kpis compact">${metric('Tiempo invertido',formatTime(minutes),'Acumulado de tramos cerrados','clock','teal',ctx)}${metric('Actividades vinculadas',String(tasks.length),label(tasks.filter(t => t.done).length,'avance cumplido','avances cumplidos'),'layers','blue',ctx)}${metric('Días con dedicación',String(days),'Fechas con tiempo registrado','calendar','violet',ctx)}</div>
     ${goal.status === 'Alcanzado' || goal.result ? `<section class="panel ji-panel ji-outcome"><div class="ji-panel-head"><div><h2>${goal.status === 'Alcanzado' ? 'Resultado alcanzado' : 'Avance del objetivo general'}</h2>${goal.achievedOn ? `<p>${esc(shortDate(goal.achievedOn, true))}</p>` : ''}</div></div><p>${esc(goal.result)}</p></section>` : ''}
     <section class="panel ji-panel"><header class="ji-panel-head"><div><h2>Historial del objetivo general</h2><p>Actividades y evidencias de todos los días vinculados</p></div></header>${groups.size ? `<div class="ji-history">${[...groups].map(([date, entries]) => `<section><h3>${esc(shortDate(date, true))}</h3><ul>${entries.map(t => `<li><div class="ji-history-row"><button class="ji-textbtn" data-task="${esc(t.id)}">${esc(t.title)}</button><b>${esc(formatTime(model().minutes(t)))}</b></div>${t.comment ? `<p>${esc(t.comment)}</p>` : ''}<small>${esc(t.category)} · ${esc(t.status)} · ${t.done ? 'Avance cumplido' : 'Avance sin marcar'}</small></li>`).join('')}</ul></section>`).join('')}</div>` : empty('Vincula la primera actividad para iniciar el historial de este objetivo general.')}</section></div>`;
-    el.querySelector('[data-goals-back]').addEventListener('click', () => { filters.goalId = ''; ctx.render(); });
+    el.querySelector('[data-goals-back]').addEventListener('click', () => {
+      filters.goalId = '';
+      ctx.render();
+      const trigger = [...el.querySelectorAll('[data-goal]')].find(button => button.dataset.goal === goal.id);
+      (trigger || el.querySelector('[data-goal-category]'))?.focus({preventScroll:true});
+    });
     el.querySelector('[data-edit-goal]').addEventListener('click', () => goalForm(goal, ctx));
     el.querySelector('[data-create-task]').addEventListener('click', () => ctx.openTask(null, { goalId:goal.id, category:category?.archived ? undefined : category?.title }));
     el.querySelectorAll('[data-task]').forEach(b => b.addEventListener('click', () => ctx.openTask(b.dataset.task)));
@@ -573,25 +590,59 @@
     const selected = directory.entries.get(filters.goalId);
     if (selected) return goalDetail(el, ctx, selected);
     filters.goalId = '';
-    const sections = [];
-    let goalCount = 0;
-    for (const [group,entries] of directory.groups) {
-      const visible = entries.filter(({goal}) => filters.scope === 'Todos' || filters.scope === goal.status);
-      if (!visible.length) continue;
-      goalCount += visible.length;
-      sections.push(`<section class="ji-goal-section"><h2>${mark(group.color)}${esc(group.title)}${group.archived ? '<small>Archivada</small>' : ''}</h2>
-        <div class="ji-goals-grid">${visible.map(entry => goalCard(entry,ctx)).join('')}</div></section>`);
-    }
+    const groups = directory.groups;
+    const selectedCategory = groups.find(group => categoryKey(group) === filters.goalCategory);
+    if (!selectedCategory) filters.goalCategory = '';
+    const visible = [...directory.entries.values()].filter(entry => {
+      const matchesCategory = !selectedCategory || entry.group === selectedCategory ||
+        (!entry.category && entry.taskCategories.has(selectedCategory));
+      return matchesCategory && (filters.scope === 'Todos' || filters.scope === entry.goal.status);
+    }).sort((left, right) => goalTitleOrder.compare(left.goal.title, right.goal.title));
     const editable = ctx.canEdit?.() !== false;
-    el.innerHTML = `<div class="ji-page"><header class="ji-head"><div><h1>Objetivos generales</h1><p>Explora los objetivos por categoría y abre uno para ver sus actividades.</p></div>
+    const count = label(visible.length, 'objetivo', 'objetivos');
+    const statusOptions = [['Todos','Todos'],['En curso','En curso'],['Alcanzado','Alcanzados']];
+    const toolbar = `<div class="ji-directory-toolbar"><label class="ji-category-filter"><span>Categoría</span>
+      <select data-goal-category><option value="">Todas las categorías</option>${groups.map(group =>
+        `<option value="${esc(categoryKey(group))}"${group === selectedCategory ? ' selected' : ''}>${esc(categoryName(group))}</option>`).join('')}</select></label>
+      <div class="ji-switch" role="group" aria-label="Estado del objetivo general">${statusOptions.map(([key, text]) =>
+        `<button type="button" data-scope="${key}" aria-pressed="${filters.scope === key}">${text}</button>`).join('')}</div>
+      <span class="ji-count" role="status">${count}</span></div>`;
+    const table = `<table class="ji-directory-table" aria-label="Objetivos generales"><thead><tr>
+      <th scope="col">Objetivo</th><th scope="col">Categoría</th><th scope="col">Estado</th>
+      <th scope="col">Tiempo registrado</th><th scope="col">Actividades</th><th aria-hidden="true"></th>
+      </tr></thead><tbody>${visible.map(entry => goalRow(entry,ctx)).join('')}</tbody></table>`;
+    const panel = ctx.state.goals.length
+      ? toolbar + (visible.length ? table : '<div class="ji-no-goals"><h2>Sin objetivos con estos filtros</h2><button type="button" class="btn ghost" data-clear-goal-filters>Quitar filtros</button></div>')
+      : `<div class="ji-no-goals"><h2>Todavía no hay objetivos generales</h2>${editable ? '<p>Crea un objetivo para vincular sus actividades.</p>' : ''}</div>`;
+    el.innerHTML = `<div class="ji-page ji-goal-directory"><header class="ji-head"><h1>Objetivos generales</h1>
       <div class="ji-actions"><button type="button" class="btn ghost" data-goal-categories>${ctx.icon('layers',16)} Categorías</button>
-      <button type="button" class="btn primary" data-new-goal${editable ? '' : ' hidden'}>${ctx.icon('plus', 17)} Nuevo objetivo general</button></div></header>
-      <div class="ji-controls"><div class="ji-switch" role="group" aria-label="Estado del objetivo general">${[['Todos','Todos'],['En curso','En curso'],['Alcanzado','Alcanzados']].map(([key, text]) => `<button data-scope="${key}" aria-pressed="${filters.scope === key}">${text}</button>`).join('')}</div><span class="ji-count">${label(goalCount,'objetivo general','objetivos generales')}</span></div>
-      ${sections.length ? sections.join('') : `<section class="panel ji-no-goals"><i>${ctx.icon('target', 30)}</i><h2>${ctx.state.goals.length ? 'Sin objetivos generales en este estado' : '¿Qué resultado quieres conseguir?'}</h2><p>${ctx.state.goals.length ? 'Puedes consultar los demás estados con el filtro.' : 'Crea un objetivo general para reunir las actividades diarias que contribuyen a él.'}</p>${editable && !ctx.state.goals.length ? '<button class="btn ghost" data-first-goal>Crear un objetivo general</button>' : ''}</section>`}</div>`;
+      <button type="button" class="btn primary" data-new-goal${editable ? '' : ' hidden'}>${ctx.icon('plus',17)} Nuevo objetivo general</button></div></header>
+      <section class="panel ji-directory-panel">${panel}</section></div>`;
     el.querySelector('[data-goal-categories]').addEventListener('click', () => ctx.navigate('categories'));
-    el.querySelectorAll('[data-new-goal],[data-first-goal]').forEach(b => b.addEventListener('click', () => goalForm(null, ctx)));
-    el.querySelectorAll('[data-goal]').forEach(b => b.addEventListener('click', () => { filters.goalId = b.dataset.goal; ctx.render(); }));
-    el.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', () => { filters.scope = b.dataset.scope; ctx.render(); }));
+    el.querySelector('[data-new-goal]').addEventListener('click', () => goalForm(null, ctx));
+    el.querySelector('.ji-directory-table')?.addEventListener('click', event => {
+      const row = event.target.closest('[data-goal-row]');
+      if (!row) return;
+      filters.goalId = row.dataset.goalRow;
+      ctx.render();
+      el.querySelector('[data-goals-back]')?.focus({preventScroll:true});
+    });
+    el.querySelector('[data-goal-category]')?.addEventListener('change', event => {
+      filters.goalCategory = event.currentTarget.value;
+      ctx.render();
+      el.querySelector('[data-goal-category]')?.focus({preventScroll:true});
+    });
+    el.querySelectorAll('[data-scope]').forEach(button => button.addEventListener('click', () => {
+      filters.scope = button.dataset.scope;
+      ctx.render();
+      el.querySelector('[data-scope][aria-pressed="true"]')?.focus({preventScroll:true});
+    }));
+    el.querySelector('[data-clear-goal-filters]')?.addEventListener('click', () => {
+      filters.goalCategory = '';
+      filters.scope = 'Todos';
+      ctx.render();
+      el.querySelector('[data-goal-category]')?.focus({preventScroll:true});
+    });
   }
 
   function goalForm(goal, ctx) {
@@ -708,7 +759,7 @@
             Object.assign(existing, entry);
           } else state.goals.push(entry);
         });
-        if (ok) { filters.goalId = entry.id; filters.scope = 'Todos'; close(); ctx.render(); ctx.toast(goal ? 'Objetivo actualizado.' : 'Objetivo creado.'); }
+        if (ok) { filters.goalId = entry.id; close(); ctx.render(); ctx.toast(goal ? 'Objetivo actualizado.' : 'Objetivo creado.'); }
         else showError('No se pudo guardar el objetivo. Tu edición sigue aquí.');
       } catch (e) { showError(e.message || 'No se pudo guardar el objetivo.'); }
       finally { setBusy(false); }
@@ -724,11 +775,11 @@
       template.innerHTML=reportHTML(report);
       return template.content.firstElementChild;
     },
-    openGoal(id,ctx) { filters.goalId=id; filters.scope='Todos'; ctx.navigate('goals'); },
+    openGoal(id,ctx) { filters.goalId=id; filters.scope='Todos'; filters.goalCategory=''; ctx.navigate('goals'); },
     makeReport(state, range, period, user, fullHistory = false) {
       return managementReport(summarize(state, range), period, window.JProfile?.display(state, user), fullHistory);
     },
     render(el, ctx, view) { if (view === 'goals') goalsView(el, ctx); else analysisView(el, ctx); },
-    reset() { Object.assign(filters, { period: 'day', anchor: '', lastDate: '', from: '', to: '', scope: 'Todos', goalId: '', grouping: 'goals' }); }
+    reset() { Object.assign(filters, { period: 'day', anchor: '', lastDate: '', from: '', to: '', scope: 'Todos', goalCategory: '', goalId: '', grouping: 'goals' }); }
   };
 })();

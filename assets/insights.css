@@ -6,7 +6,7 @@
 .ji-actions{display:flex;flex-wrap:wrap;gap:8px;flex-shrink:0}
 .ji-page button,.ji-dialog button{font-family:inherit;cursor:pointer}
 .ji-page button:focus-visible,.ji-page summary:focus-visible,.ji-dialog button:focus-visible{outline:3px solid #177BAE;outline-offset:3px}
-.ji-controls,.ji-range,.ji-custom,.ji-switch,.ji-metric-label,.ji-goal-cap,.ji-card-foot,.ji-goal-tag,.ji-history-row{display:flex;align-items:center}
+.ji-controls,.ji-range,.ji-custom,.ji-switch,.ji-metric-label,.ji-goal-tag,.ji-history-row{display:flex;align-items:center}
 .ji-controls{justify-content:space-between;gap:12px;flex-wrap:wrap}
 .ji-switch,.ji-range{border:1px solid var(--line,#dbe4e9);border-radius:5px;background:#fff;max-width:100%}
 .ji-switch{background:#eaf0f3;padding:3px;gap:2px;width:fit-content}
@@ -15,19 +15,19 @@
 .ji-range{padding:3px;gap:3px}.ji-range>span{display:flex;align-items:center;justify-content:center;gap:8px;padding:0 4px;font-size:.86rem;font-weight:650}.ji-range svg{color:var(--muted)}
 .ji-custom{gap:8px;flex-wrap:wrap}.ji-custom label{display:flex;align-items:center;gap:5px;font-size:.81rem;color:var(--muted)}
 .ji-custom input,.ji-form input:not([type=radio]),.ji-form select,.ji-form textarea{border:1px solid #ccd9df;border-radius:5px;background:#fff;color:var(--navy);font:inherit}
-.ji-custom input{padding:5px 7px;min-height:34px}.ji-kpis,.ji-charts,.ji-bottom,.ji-goals-grid{display:grid;gap:14px;min-width:0}
+.ji-custom input{padding:5px 7px;min-height:34px}.ji-kpis,.ji-charts,.ji-bottom{display:grid;gap:14px;min-width:0}
 .ji-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}.ji-kpis.compact{grid-template-columns:repeat(3,minmax(0,1fr))}.ji-charts,.ji-bottom{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
-.ji-metric,.ji-panel,.ji-goal-card,.ji-no-goals{background:white;border:1px solid var(--line,#dbe4e9);border-radius:5px;box-shadow:0 2px 5px #152b3705;min-width:0;overflow:hidden}
+.ji-metric,.ji-panel,.ji-no-goals{background:white;border:1px solid var(--line,#dbe4e9);border-radius:5px;box-shadow:0 2px 5px #152b3705;min-width:0;overflow:hidden}
 .ji-metric{padding:17px 18px 16px;display:flex;flex-direction:column;align-items:stretch;gap:8px}.ji-metric-label{justify-content:space-between;gap:5px;color:#405967;font-size:.82rem;font-weight:700;line-height:1.35}
-.ji-tint,.ji-goal-icon{display:inline-grid;place-items:center;flex:none;width:32px;height:32px;border-radius:5px;font-style:normal}.ji-tint.teal{background:#e1f2ed;color:#007c6b}.ji-tint.blue{background:#eaf0fb;color:#305eab}.ji-tint.amber{background:#f9eddf;color:#945228}.ji-tint.violet{background:#f0ebf7;color:#785b9e}
-.ji-metric>strong,.ji-total strong{font-size:clamp(1.45rem,2.2vw,2rem);line-height:1.06;letter-spacing:-.055em;font-weight:780}.ji-metric>small,.ji-count,.ji-card-foot,.ji-history small,.ji-evidence small,.ji-achieved small{font-size:.8rem;color:var(--muted,#586b79);line-height:1.45}
+.ji-tint{display:inline-grid;place-items:center;flex:none;width:32px;height:32px;border-radius:5px;font-style:normal}.ji-tint.teal{background:#e1f2ed;color:#007c6b}.ji-tint.blue{background:#eaf0fb;color:#305eab}.ji-tint.amber{background:#f9eddf;color:#945228}.ji-tint.violet{background:#f0ebf7;color:#785b9e}
+.ji-metric>strong,.ji-total strong{font-size:clamp(1.45rem,2.2vw,2rem);line-height:1.06;letter-spacing:-.055em;font-weight:780}.ji-metric>small,.ji-count,.ji-history small,.ji-evidence small,.ji-achieved small{font-size:.8rem;color:var(--muted,#586b79);line-height:1.45}
 .ji-panel-head{padding:20px 21px 15px;display:flex;align-items:center;justify-content:space-between;gap:8px}.ji-panel-head h2,.ji-no-goals h2{font-size:1.1rem;line-height:1.35;font-weight:750}.ji-panel-head p{font-size:.81rem;margin-top:4px}.ji-empty{color:var(--muted,#586b79);margin:0;padding:12px 21px 26px;font-size:.88rem;line-height:1.6}
 .ji-chart-scroll{overflow-x:auto;padding:7px 20px 21px}.ji-bars{display:grid;grid-template-columns:repeat(var(--ji-cols),minmax(32px,1fr));gap:5px;min-width:290px}.ji-col{display:grid;grid-template-rows:83px auto auto;text-align:center;min-width:0;align-items:end}.ji-bar-track{height:100%;display:flex;align-items:flex-end;justify-content:center;background:repeating-linear-gradient(to top,transparent 0 26px,#edf2f4 26px 27px);border-bottom:1px solid var(--line)}
 .ji-bar{min-width:6px;width:43%;max-width:32px;background:#218984;border-radius:4px 4px 0 0}.ji-col small{margin-top:7px;font-size:.76rem;color:var(--muted);white-space:nowrap}.ji-col b{margin-top:3px;font-size:.74rem;font-weight:700;white-space:nowrap;color:var(--navy)}
 .ji-composition{padding:3px 21px 21px}.ji-total{display:flex;align-items:baseline;gap:8px}.ji-total strong{font-size:1.55rem}.ji-total small,.ji-breakdown small{font-size:.79rem;color:var(--muted);font-weight:500}.ji-split{display:flex;height:12px;background:#bb713c;border-radius:5px;overflow:hidden;margin:15px 0}.ji-split span{display:block;height:100%;background:#087f79}.ji-split.is-empty{background:#e9eff1}.ji-breakdown{display:grid;gap:9px}.ji-breakdown>div,.ji-breakdown>div>span,.ji-breakdown b,.ji-table-title,.ji-share{display:flex;align-items:center;gap:7px}.ji-breakdown>div{justify-content:space-between;font-size:.85rem}.ji-breakdown>div>span small{margin-left:1px}.ji-breakdown b{font-size:.85rem;white-space:nowrap}.ji-dot{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--ji-color);flex:none}
 .ji-table-scroll{overflow-x:auto}.ji-table{width:100%;text-align:left;border-collapse:collapse;font-size:.85rem}.ji-table th,.ji-table td{padding:12px 14px;border-top:1px solid var(--line);vertical-align:middle}.ji-table th:first-child,.ji-table td:first-child{padding-left:21px}.ji-table th:last-child,.ji-table td:last-child{padding-right:21px}.ji-table th{color:#56707c;background:#f6f9fa;font-size:.77rem;font-weight:700}.ji-share{white-space:nowrap;font-variant-numeric:tabular-nums}.ji-meter{display:inline-flex;width:65px;height:5px;border-radius:5px;overflow:hidden;background:#eaf0f2}.ji-meter i{height:100%;border-radius:5px}.ji-table-title{min-width:120px}.ji-textbtn{padding:0;text-align:left;border:0;background:transparent;font:inherit;font-weight:650;line-height:1.45;color:var(--navy)}.ji-textbtn:hover{color:#00706c;text-decoration:underline;text-underline-offset:3px}
 .ji-evidence,.ji-achieved{list-style:none;padding:0 21px 8px;margin:0}.ji-evidence li,.ji-achieved li{display:flex;align-items:baseline;gap:13px;border-top:1px solid #e6edef;padding:13px 0}.ji-achieved li{align-items:flex-start}.ji-achieved li .ji-dot{margin-top:6px}.ji-evidence time{min-width:46px;font-size:.78rem;font-weight:650;color:#55717e}.ji-evidence li div,.ji-achieved li div{min-width:0;overflow-wrap:anywhere}.ji-achieved b,.ji-evidence b,.ji-evidence .ji-textbtn{font-size:.9rem}.ji-evidence p,.ji-history p,.ji-achieved p,.ji-outcome>p{font-size:.87rem;line-height:1.55;margin:4px 0;color:#3f5360;white-space:pre-wrap;overflow-wrap:anywhere}
-.ji-goals-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.ji-goal-card{position:relative;padding:20px;text-align:left;display:flex;flex-direction:column;align-items:stretch;min-height:190px;transition:border-color .15s,box-shadow .15s;color:var(--navy)}.ji-goal-card:hover{border-color:#8bafb2;box-shadow:0 4px 12px #243b4a0d}.ji-goal-cap{justify-content:space-between;gap:5px;margin-bottom:16px}.ji-goal-icon{width:37px;height:37px;background:#eff5f6;color:var(--ji-accent);background:color-mix(in srgb,var(--ji-accent) 10%,white)}.ji-badge{font-size:.75rem;border-radius:5px;background:#edf2f6;color:#4c6574;padding:4px 8px;font-weight:650}.ji-badge.is-achieved{background:#e1f3e9;color:#206745}.ji-goal-card>strong{font-size:1.04rem;line-height:1.4;font-weight:750;overflow-wrap:anywhere}.ji-card-description{font-size:.85rem;color:var(--muted);line-height:1.55;margin:6px 0 0;overflow-wrap:anywhere}.ji-card-foot{margin-top:auto;padding-top:17px;gap:12px;justify-content:space-between}.ji-card-foot>span:first-child,.ji-back{display:inline-flex;align-items:center;gap:5px}.ji-card-foot>span:first-child{font-weight:650}.ji-back{padding:0;justify-self:start;background:transparent;border:0;color:var(--teal);font-size:.85rem;font-weight:700}.ji-no-goals{text-align:center;padding:37px 18px}.ji-no-goals>i{display:inline-grid;place-items:center;width:53px;height:53px;margin-bottom:11px;border-radius:5px;background:#e2f1ee;color:var(--teal)}.ji-no-goals p{font-size:.92rem;line-height:1.6;color:var(--muted);max-width:490px;margin:8px auto 15px}.ji-goal-tag{font-size:.78rem;font-weight:700;color:var(--muted);gap:7px;margin-bottom:8px}.ji-detail-head{align-items:end}.ji-detail-head h1{font-size:clamp(1.65rem,2.75vw,2.2rem);overflow-wrap:anywhere}.ji-outcome>p{padding:0 21px 18px;margin:0}.ji-history{padding:0 21px 15px}.ji-history section{display:grid;grid-template-columns:110px 1fr;border-top:1px solid #e3ebed;gap:10px;padding:16px 0}.ji-history h3{font-size:.81rem;letter-spacing:0;color:var(--muted);margin:2px 0 0}.ji-history ul{list-style:none;padding:0;margin:0;display:grid;gap:13px}.ji-history-row{justify-content:space-between;gap:8px;font-size:.9rem}.ji-history-row b{white-space:nowrap;font-size:.85rem}
+.ji-back{display:inline-flex;align-items:center;gap:5px}.ji-back{padding:0;justify-self:start;background:transparent;border:0;color:var(--teal);font-size:.85rem;font-weight:700}.ji-no-goals{text-align:center;padding:37px 18px}.ji-no-goals>i{display:inline-grid;place-items:center;width:53px;height:53px;margin-bottom:11px;border-radius:5px;background:#e2f1ee;color:var(--teal)}.ji-no-goals p{font-size:.92rem;line-height:1.6;color:var(--muted);max-width:490px;margin:8px auto 15px}.ji-goal-tag{font-size:.78rem;font-weight:700;color:var(--muted);gap:7px;margin-bottom:8px}.ji-detail-head{align-items:end}.ji-detail-head h1{font-size:clamp(1.65rem,2.75vw,2.2rem);overflow-wrap:anywhere}.ji-outcome>p{padding:0 21px 18px;margin:0}.ji-history{padding:0 21px 15px}.ji-history section{display:grid;grid-template-columns:110px 1fr;border-top:1px solid #e3ebed;gap:10px;padding:16px 0}.ji-history h3{font-size:.81rem;letter-spacing:0;color:var(--muted);margin:2px 0 0}.ji-history ul{list-style:none;padding:0;margin:0;display:grid;gap:13px}.ji-history-row{justify-content:space-between;gap:8px;font-size:.9rem}.ji-history-row b{white-space:nowrap;font-size:.85rem}
 .ji-dialog{width:min(520px,calc(100vw - 26px));max-height:90dvh;border:1px solid var(--line);border-radius:5px;padding:0;margin:auto;background:white;color:var(--navy);box-shadow:0 14px 70px #142c3c34}.ji-dialog::backdrop{background:#08263562}.ji-form{margin:0}.ji-form header,.ji-form footer{padding:16px 21px;display:flex;align-items:center;gap:8px;justify-content:space-between}.ji-form header{border-bottom:1px solid var(--line)}.ji-form h2{font-size:1.23rem}.ji-form-body{display:grid;gap:16px;padding:18px 21px}.ji-form-body>label,.ji-form-row>label{display:block;font-size:.85rem;font-weight:700}.ji-form label small{color:var(--muted);font-weight:500}.ji-form input:not([type=radio]),.ji-form select,.ji-form textarea{display:block;margin-top:6px;width:100%;padding:9px 10px;font-size:.9rem;font-weight:500}.ji-form textarea{resize:vertical}.ji-form-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.ji-form [hidden]{display:none!important}.ji-form input:focus-visible,.ji-form textarea:focus-visible,.ji-form select:focus-visible,.ji-custom input:focus-visible{outline:2px solid #087f79;outline-offset:1px}.ji-form fieldset{border:0;margin:0;padding:0}.ji-form legend{font-size:.85rem;font-weight:700;padding:0;margin-bottom:5px}.ji-form footer{border-top:1px solid var(--line);flex-wrap:wrap}.ji-form footer>span{flex:1}.ji-form footer button:disabled,.ji-delete-prompt button:disabled{opacity:.6;cursor:wait}.ji-delete{display:flex;gap:5px;align-items:center;border:0;background:transparent;color:#a83640;font-weight:650}.ji-delete-prompt,.ji-form-error{background:#fff2f2;border:1px solid #efcdd0;padding:12px;border-radius:5px;color:#8d2a38;font-size:.85rem;line-height:1.5;margin:0}.ji-delete-prompt p{margin:5px 0 12px}.ji-delete-prompt>div{display:flex;gap:7px;flex-wrap:wrap}.ji-danger{background:#a23240!important;color:white!important}
 
 /* El color pertenece al objetivo. El contorno y foco se conservan incluso para el blanco. */
@@ -41,12 +41,11 @@
 .ji-form .ji-colors input[type=color]{width:34px;height:29px;cursor:pointer;margin:0;padding:2px;border-color:var(--line)}
 .ji-form .ji-colors input[name=colorHex]{width:8.5ch;padding:5px 6px;margin:0;box-sizing:content-box;font-family:ui-monospace,monospace;font-size:.85rem;line-height:1.35}
 .ji-form .ji-colors input[aria-invalid=true]{border-color:#963139}
-.ji-goal-card .ji-goal-icon{background:var(--ji-accent);color:var(--ji-accent-ink);box-shadow:inset 0 0 0 1px #0002}
 .ji-dot{box-shadow:inset 0 0 0 1px #0003}
 
-@media(max-width:1150px){.ji-goals-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ji-metric{padding:14px}.ji-kpis{gap:10px}.ji-breakdown>div>span small{display:none}.ji-head{flex-wrap:wrap}.ji-head>.ji-actions{flex-shrink:1}}
+@media(max-width:1150px){.ji-metric{padding:14px}.ji-kpis{gap:10px}.ji-breakdown>div>span small{display:none}.ji-head{flex-wrap:wrap}.ji-head>.ji-actions{flex-shrink:1}}
 @media(max-width:850px){.ji-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ji-bottom{grid-template-columns:1fr}.ji-charts{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}.ji-meter{display:none}.ji-detail-head>.ji-actions{width:100%}}
-@media(max-width:650px){.ji-head{align-items:flex-start;gap:12px}.ji-page{gap:15px}.ji-charts,.ji-goals-grid{grid-template-columns:1fr}.ji-controls{gap:9px}.ji-count{margin-left:auto}.ji-range{margin-right:auto}.ji-page .ji-panel-head{padding:16px 15px 12px}.ji-goal-card{min-height:140px}.ji-kpis.compact{grid-template-columns:repeat(2,minmax(0,1fr))}.ji-metric{padding:12px}.ji-metric-label{font-size:.79rem}.ji-metric small{font-size:.75rem}.ji-tint{width:25px;height:25px;border-radius:5px}.ji-history{padding:0 15px 12px}.ji-history section{grid-template-columns:1fr;gap:8px}.ji-kpis.compact>.ji-metric:last-child{grid-column:1 / -1}.ji-panel-head h2{font-size:1.04rem}.ji-table th,.ji-table td{padding:10px 8px}.ji-table th:first-child,.ji-table td:first-child{padding-left:15px}.ji-evidence,.ji-achieved{padding-left:15px;padding-right:15px}.ji-form-body{padding:15px}.ji-form header,.ji-form footer{padding:13px 15px}.ji-form footer{gap:5px}.ji-chart-scroll{padding-left:13px;padding-right:13px}.ji-metric>strong{font-size:1.55rem}.ji-actions .btn{font-size:.84rem}.ji-custom{gap:6px}}
+@media(max-width:650px){.ji-head{align-items:flex-start;gap:12px}.ji-page{gap:15px}.ji-charts{grid-template-columns:1fr}.ji-controls{gap:9px}.ji-count{margin-left:auto}.ji-range{margin-right:auto}.ji-page .ji-panel-head{padding:16px 15px 12px}.ji-kpis.compact{grid-template-columns:repeat(2,minmax(0,1fr))}.ji-metric{padding:12px}.ji-metric-label{font-size:.79rem}.ji-metric small{font-size:.75rem}.ji-tint{width:25px;height:25px;border-radius:5px}.ji-history{padding:0 15px 12px}.ji-history section{grid-template-columns:1fr;gap:8px}.ji-kpis.compact>.ji-metric:last-child{grid-column:1 / -1}.ji-panel-head h2{font-size:1.04rem}.ji-table th,.ji-table td{padding:10px 8px}.ji-table th:first-child,.ji-table td:first-child{padding-left:15px}.ji-evidence,.ji-achieved{padding-left:15px;padding-right:15px}.ji-form-body{padding:15px}.ji-form header,.ji-form footer{padding:13px 15px}.ji-form footer{gap:5px}.ji-chart-scroll{padding-left:13px;padding-right:13px}.ji-metric>strong{font-size:1.55rem}.ji-actions .btn{font-size:.84rem}.ji-custom{gap:6px}}
 .ji-distribution-head{flex-wrap:wrap}.ji-distribution-head .ji-switch button{white-space:nowrap}
 .ji-date-control{display:flex;align-items:center;gap:6px;min-height:32px;padding:0 7px;color:var(--muted)}
 .ji-date-control input{font:inherit;font-size:.87rem;font-weight:650;line-height:1.5;color:var(--navy);background:white;border:0;width:9.4em;cursor:pointer}
@@ -141,15 +140,172 @@
 :is(.ji-printing,.ji-pdf-stage) .ji-paper table{min-width:0}
 :is(.ji-printing,.ji-pdf-stage) .ji-paper :is(th,td){font-size:inherit;padding:7px 9px}
 
-.ji-goal-section { min-width: 0; }
-.ji-goal-section > h2 {
-  display: flex; align-items: center; gap: 8px; margin: 0 0 10px;
-  font-size: 1rem; font-weight: 750; overflow-wrap: anywhere;
-}
-.ji-goal-section > h2 small, .ji-card-categories {
-  color: var(--muted); font-size: .78rem; font-weight: 550; letter-spacing: 0;
-}
-.ji-goal-section .ji-goal-card { min-height: 135px; padding: 15px 17px; }
-.ji-goal-section .ji-goal-cap { margin-bottom: 9px; }
-.ji-card-categories { margin-top: 4px; overflow-wrap: anywhere; }
 .ji-goal-tag { flex-wrap: wrap; overflow-wrap: anywhere; }
+
+.ji-goal-directory { container: goals / inline-size; gap: 15px; }
+.ji-directory-panel { min-width: 0; }
+.ji-directory-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 12px 16px;
+}
+.ji-directory-toolbar .ji-count { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.ji-category-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--muted);
+  font-size: .81rem;
+  font-weight: 600;
+}
+.ji-category-filter select {
+  width: 12rem;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 35px;
+  padding: 4px 8px;
+  padding-inline-end: 1.85rem;
+  border: 1px solid #cbd7df;
+  border-radius: 5px;
+  font: inherit;
+  color: var(--ink);
+  background-color: white;
+  cursor: pointer;
+}
+.ji-category-filter select:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.ji-directory-toolbar .ji-switch button { padding: 5px 11px; font-size: .81rem; }
+
+.ji-directory-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  line-height: 1.45;
+  text-align: start;
+}
+.ji-directory-table :is(th, td) {
+  padding: 9px 10px;
+  border-top: 1px solid var(--line);
+  vertical-align: middle;
+  text-align: start;
+}
+.ji-directory-table tr > :first-child { padding-inline-start: 16px; }
+.ji-directory-table tr > :last-child { padding-inline-end: 14px; }
+.ji-directory-table thead th {
+  padding-block: 8px;
+  background: #f5f8fa;
+  color: #51636e;
+  font-size: .75rem;
+  font-weight: 650;
+}
+.ji-directory-table thead th:nth-child(2) { width: 23%; }
+.ji-directory-table thead th:nth-child(3) { width: 7.5rem; }
+.ji-directory-table thead th:nth-child(4) { width: 8.25rem; }
+.ji-directory-table thead th:nth-child(5) { width: 6.5rem; }
+.ji-directory-table thead th:last-child { width: 2.35rem; }
+.ji-directory-table tbody tr { cursor: pointer; }
+.ji-directory-table tbody :is(th, td) { height: 48px; }
+.ji-directory-table .ji-goal-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--navy);
+  font-size: .89rem;
+  font-weight: 730;
+  line-height: 1.45;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.ji-goal-link .ji-dot { width: 4px; height: 19px; border-radius: 2px; }
+.ji-category-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  font-size: .8rem;
+  color: #435764;
+  overflow-wrap: anywhere;
+}
+.ji-category-value .ji-dot { align-self: baseline; width: 7px; height: 7px; border-radius: 2px; }
+.ji-goal-status .ji-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid #d8e2e9;
+  border-radius: 4px;
+  color: #455c6c;
+  background: #f5f8fa;
+  font-size: .73rem;
+  font-weight: 650;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.ji-goal-status .ji-badge.is-achieved { color: #226047; background: #edf6f0; border-color: #cadfd2; }
+.ji-directory-table :is(.ji-goal-time,.ji-goal-count), .ji-directory-table thead :is(:nth-child(4),:nth-child(5)) { text-align: end; }
+.ji-goal-time, .ji-goal-count { font-size: .83rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ji-goal-time { font-weight: 650; }
+.ji-goal-count, .ji-goal-arrow { color: var(--muted); }
+.ji-goal-arrow svg { vertical-align: middle; }
+.ji-mobile-unit { display: none; }
+.ji-directory-panel > .ji-no-goals { border: 0; box-shadow: none; }
+.ji-directory-toolbar + .ji-no-goals { border-top: 1px solid var(--line); }
+.ji-directory-panel .ji-no-goals .btn { margin-top: 6px; }
+.ji-directory-table tbody tr:focus-within { background: #f1f8f7; }
+@media (hover: hover) {
+  .ji-directory-table tbody tr:hover { background: #f3f8f7; }
+  .ji-directory-table tbody tr:hover .ji-goal-link { color: var(--teal-deep); }
+}
+@container goals (min-width: 661px) and (max-width: 900px) {
+  .ji-directory-table thead th:nth-child(3) { width: 6.25rem; }
+  .ji-directory-table thead th:nth-child(4) { width: 7.5rem; }
+  .ji-directory-table thead th:nth-child(5) { width: 5.5rem; }
+}
+
+/* En un panel estrecho la segunda línea reúne categoría, tiempo y actividades. */
+@container goals (max-width: 660px) {
+  .ji-directory-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 10px 12px;
+    gap: 9px 12px;
+  }
+  .ji-directory-toolbar .ji-count { grid-area: 1 / 2; font-size: .74rem; }
+  .ji-directory-toolbar .ji-switch { grid-row: 2; grid-column: 1 / -1; width: 100%; }
+  .ji-directory-toolbar .ji-switch button { flex: 1; min-height: 34px; }
+  .ji-category-filter select { flex: 1; min-height: 38px; width: auto; }
+  .ji-directory-table, .ji-directory-table tbody { display: block; }
+  .ji-directory-table thead {
+    position: absolute;
+    overflow: hidden;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    white-space: nowrap;
+  }
+  .ji-directory-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 5px 10px;
+    align-items: baseline;
+    padding: 11px 12px;
+    border-top: 1px solid var(--line);
+  }
+  .ji-directory-table tbody tr > :is(th, td) { min-width: 0; height: auto; border: 0; padding: 0; }
+  .ji-goal-name { grid-area: 1 / 1 / auto / 3; }
+  .ji-goal-name .ji-goal-link { font-size: .86rem; gap: 8px; }
+  .ji-goal-status { grid-area: 1 / 3; justify-self: end; }
+  .ji-goal-category { grid-area: 2 / 1; }
+  .ji-category-value { font-size: .75rem; }
+  .ji-goal-time { grid-area: 2 / 2; }
+  .ji-goal-count { grid-area: 2 / 3; }
+  .ji-goal-time, .ji-goal-count { font-size: .75rem; }
+  .ji-mobile-unit { display: inline; }
+  .ji-goal-arrow { display: none; }
+}
