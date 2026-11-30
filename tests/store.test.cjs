@@ -15,18 +15,19 @@ function sessionCache() {
   const entries = new Map();
   return {entries, getItem:key => entries.get(key) ?? null, setItem:(key,val) => entries.set(key,val), removeItem:key => entries.delete(key)};
 }
-function openTab(fetch, settings = config, credentials = sessionCache()) {
+function openTab(fetch, settings = config, credentials = sessionCache(), href = 'https://pages.example/work/index.html') {
   const legacy = {value:'<datos locales previos>',reads:0,writes:0,removals:0};
+  const location = new URL(href);
   const sandbox = {
-    JORNADA_CONFIG:settings, fetch, URL, Date, Intl, crypto:webcrypto, setTimeout, clearTimeout, AbortController, atob,
-    location:{pathname:'/work/index.html'}, sessionStorage:credentials,
+    JORNADA_CONFIG:settings, fetch, URL, URLSearchParams, Date, Intl, crypto:webcrypto, setTimeout, clearTimeout, AbortController, atob,
+    location, history:{replaceState(_state, _title, url) { location.href = new URL(url, location).href; }}, sessionStorage:credentials,
     localStorage:{getItem(){legacy.reads++;return legacy.value},setItem(){legacy.writes++},removeItem(){legacy.removals++}}
   };
   sandbox.window = sandbox;
   const ctx = vm.createContext(sandbox);
   vm.runInContext(modelSource,ctx);
   vm.runInContext(storeSource,ctx);
-  return {store:ctx.JStore, model:ctx.JModel, credentials, legacy};
+  return {store:ctx.JStore, model:ctx.JModel, location, credentials, legacy};
 }
 
 // Las solicitudes se resuelven en memoria y nunca salen del proceso de prueba.
@@ -233,4 +234,133 @@ test('El saldo se solicita con la sesión de su titular y no se reintenta para o
   assert.deepEqual(bodies.at(-1),['Bearer jwt:ana',{p_reference:{usd:6,at:10,changedAt:11},p_entries:[]}]);
   mode='ok';
   assert.deepEqual(copy(await app.store.syncChatBudget('id-otra')),summary);
+});
+
+const recoveryHref = 'https://pages.example/work/?theme=light#access_token=from-email&refresh_token=private-refresh&type=recovery&expires_in=3600';
+const authReply = (status, value) => ({status, ok:status >= 200 && status < 300, text:async () => JSON.stringify(value)});
+
+test('Solicitar recuperación respeta la subruta del sitio y responde de forma neutra a correos desconocidos', async () => {
+  const calls = [];
+  const tab = openTab(async (url, options) => {
+    calls.push({url:new URL(url), options});
+    if (calls.length === 2) return authReply(400,{error_code:'user_not_found'});
+    if (calls.length === 3) return authReply(429,{});
+    return authReply(200,{});
+  });
+  assert.equal((await tab.store.boot()).mode, 'auth');
+  await tab.store.requestPasswordReset('  registrada@example.test  ');
+  await tab.store.requestPasswordReset('otra@example.test');
+  await assert.rejects(tab.store.requestPasswordReset('otra@example.test'),matchesCode('RATE_LIMIT'));
+  assert.equal(calls[0].url.origin, config.supabaseUrl);
+  assert.equal(calls[0].url.pathname, '/auth/v1/recover');
+  assert.equal(calls[0].url.searchParams.get('redirect_to'), 'https://pages.example/work/');
+  assert.equal(calls[0].options.method, 'POST');
+  assert.equal(calls[0].options.headers.apikey, config.supabasePublishableKey);
+  assert.equal(calls[0].options.headers.Authorization, undefined);
+  assert.deepEqual(JSON.parse(calls[0].options.body), {email:'registrada@example.test'});
+  assert.equal(tab.credentials.entries.size, 0);
+});
+
+test('El enlace funciona en otro navegador y cambia sólo la cuenta del correo aunque haya otra sesión', async () => {
+  const credentials = sessionCache();
+  await openTab(service().fetch, config, credentials).store.signIn('sesion-anterior', 'pass');
+  const calls = [];
+  const tab = openTab(async (url, options) => {
+    const parsed = new URL(url);
+    assert.equal(parsed.origin, config.supabaseUrl);
+    assert.equal(options.headers.Authorization, 'Bearer from-email');
+    assert.equal(options.credentials, 'omit');
+    calls.push([options.method, parsed.pathname + parsed.search, options.body && JSON.parse(options.body)]);
+    if (parsed.pathname === '/auth/v1/user') return authReply(200,{id:'cuenta-del-enlace', email:'titular@example.test'});
+    return authReply(204, null);
+  }, config, credentials, recoveryHref);
+  // La URL deja de contener credenciales antes de ejecutar boot, incluso con otros parámetros.
+  assert.equal(tab.location.href, 'https://pages.example/work/?theme=light');
+  const result = await tab.store.boot();
+  assert.equal(result.mode, 'recovery');
+  assert.equal(result.email, 'titular@example.test');
+  assert.equal(result.user, null);
+  assert.equal(result.state, null);
+  assert.equal(credentials.entries.size, 0);
+  await assert.rejects(tab.store.save(tab.model.empty()), matchesCode('AUTH'));
+  await tab.store.updateRecoveredPassword('Mi nueva clave 45!');
+  assert.deepEqual(calls, [
+    ['GET', '/auth/v1/user', undefined],
+    ['PUT', '/auth/v1/user', {password:'Mi nueva clave 45!'}],
+    ['POST', '/auth/v1/logout?scope=local', {}]
+  ]);
+  assert.equal((await tab.store.boot()).mode, 'auth');
+  await assert.rejects(tab.store.updateRecoveredPassword('otra'), matchesCode('RECOVERY_EXPIRED'));
+  assert.equal(credentials.entries.size, 0);
+});
+
+test('El enlace vencido o incompleto se limpia y ofrece recuperación sin cargar otra cuenta', async () => {
+  for (const suffix of ['#type=recovery', '#type=recovery&error_code=otp_expired',
+      '?error=access_denied&error_code=otp_expired&error_description=privado', '#error=access_denied&error_description=privado']) {
+    const credentials = sessionCache();
+    await openTab(service().fetch, config, credentials).store.signIn('sesion-anterior','pass');
+    const tab = openTab(() => assert.fail('No debe consultar agenda ni usar otro token'), config, credentials, 'https://pages.example/work/' + suffix);
+    const result = await tab.store.boot();
+    assert.equal(result.mode, 'recovery-error');
+    assert.doesNotMatch(result.message, /privado/);
+    assert.equal(tab.location.href, 'https://pages.example/work/');
+    assert.equal(credentials.entries.size, 0);
+    await assert.rejects(tab.store.updateRecoveredPassword('otra'), matchesCode('RECOVERY_EXPIRED'));
+    tab.store.cancelPasswordRecovery();
+    assert.equal((await tab.store.boot()).mode, 'auth');
+  }
+});
+
+test('Una clave rechazada se puede corregir y un token rechazado jamás actualiza la cuenta guardada', async () => {
+  let updates = 0;
+  const tab = openTab(async (_url, options) => {
+    if (options.method === 'GET') return authReply(200,{id:'cuenta-del-enlace'});
+    assert.equal(options.method, 'PUT');
+    updates++;
+    if (updates === 1) return authReply(422,{error_code:'same_password'});
+    return authReply(401,{error_code:'bad_jwt'});
+  }, config, sessionCache(), recoveryHref);
+  assert.equal((await tab.store.boot()).mode, 'recovery');
+  await assert.rejects(tab.store.updateRecoveredPassword('anterior'), matchesCode('PASSWORD'));
+  await assert.rejects(tab.store.updateRecoveredPassword('nueva'), matchesCode('RECOVERY_EXPIRED'));
+  await assert.rejects(tab.store.updateRecoveredPassword('otra'), matchesCode('RECOVERY_EXPIRED'));
+  assert.equal(updates, 2);
+  assert.equal((await tab.store.boot()).mode, 'recovery-error');
+});
+
+test('Salir del restablecimiento descarta la credencial y las anclas normales no abren el formulario', async () => {
+  const calls = [];
+  const tab = openTab(async (url, options) => {
+    calls.push(options.method);
+    return authReply(200, {id:'cuenta-del-enlace'});
+  }, config, sessionCache(), recoveryHref);
+  assert.equal((await tab.store.boot()).mode, 'recovery');
+  tab.store.cancelPasswordRecovery();
+  assert.equal((await tab.store.boot()).mode, 'auth');
+  await assert.rejects(tab.store.updateRecoveredPassword('otra'), matchesCode('RECOVERY_EXPIRED'));
+  assert.deepEqual(calls, ['GET', 'POST']);
+  const normal = openTab(() => assert.fail('Sin red'), config, sessionCache(), 'https://pages.example/work/#agenda');
+  assert.equal((await normal.store.boot()).mode, 'auth');
+  assert.equal(normal.location.hash, '#agenda');
+});
+
+test('Una desconexión permite revalidar el mismo enlace y un token inválido se descarta', async () => {
+  let attempts = 0;
+  const tab = openTab(async (_url, options) => {
+    assert.equal(options.method, 'GET');
+    assert.equal(options.headers.Authorization, 'Bearer from-email');
+    attempts++;
+    if (attempts === 1) throw new TypeError('Sin conexión');
+    return authReply(200,{id:'titular'});
+  }, config, sessionCache(), recoveryHref);
+  const interrupted = await tab.store.boot();
+  assert.equal(interrupted.mode, 'recovery-error');
+  assert.equal(interrupted.retryable, true);
+  assert.equal((await tab.store.boot()).mode, 'recovery');
+  assert.equal(attempts, 2);
+  const invalid = openTab(async () => authReply(401,{error_code:'bad_jwt'}), config, sessionCache(), recoveryHref);
+  const rejected = await invalid.store.boot();
+  assert.equal(rejected.mode, 'recovery-error');
+  assert.equal(rejected.retryable, false);
+  await assert.rejects(invalid.store.updateRecoveredPassword('una clave nueva'), matchesCode('RECOVERY_EXPIRED'));
 });

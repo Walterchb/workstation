@@ -414,25 +414,130 @@
     clockHandle=setTimeout(tick,60000-Date.now()%60000);
   }
 
-  function auth() {
+  const authScreens={
+    login:{title:'Iniciar sesión',copy:'Ingresa a tu estación de trabajo.',icon:'lock',action:'Ingresar',busy:'Ingresando…'},
+    forgot:{title:'Recuperar contraseña',copy:'Ingresa el correo que usas en Work Hub para recibir un enlace de recuperación.',icon:'mail',action:'Enviar enlace',busy:'Enviando enlace…'},
+    sent:{title:'Revisa tu correo',copy:'Si hay una cuenta asociada al correo indicado, recibirás un enlace para crear una nueva contraseña. Revisa también tu carpeta de correo no deseado.',icon:'mail'},
+    recovery:{title:'Crea una nueva contraseña',copy:'Escribe tu nueva contraseña y confírmala para volver a ingresar.',icon:'lock',action:'Guardar contraseña',busy:'Guardando…'},
+    'recovery-error':{title:'Enlace no disponible',copy:'Solicita un nuevo enlace para recuperar el acceso a tu cuenta.',icon:'info'},
+    'recovery-retry':{title:'No se pudo verificar el enlace',copy:'Intenta volver a verificar tu enlace de recuperación.',icon:'info'}
+  };
+
+  function authPassword(name,label,autocomplete) {
+    const id='auth-'+name;
+    const description=name==='confirmPassword'?'confirmación de contraseña':label.toLowerCase();
+    return '<div class="auth-field"><label for="'+id+'">'+label+'</label><span class="pass-field">'+
+      '<input id="'+id+'" name="'+name+'" type="password" autocomplete="'+autocomplete+'" required>'+
+      '<button class="icon-btn" type="button" data-auth-toggle="'+description+'" aria-controls="'+id+'" aria-label="Mostrar '+description+'">'+icon('eye',18)+'</button></span></div>';
+  }
+
+  function auth(screen='login',email='',notice='') {
+    const page=authScreens[screen];
+    const login=screen==='login', recovery=screen==='recovery';
+    const forgot=screen==='forgot', expired=screen==='recovery-error';
+    const retry=screen==='recovery-retry', linkProblem=expired||retry;
+    const back='<button class="auth-link" type="button" data-auth-back>Volver a iniciar sesión</button>';
+    let description=page.copy;
+    if(linkProblem&&notice)description=notice;
+    if(recovery&&email)description='Elige una nueva contraseña para '+email+'.';
+    let controls='';
+    if(page.action) {
+      controls='<form>'+
+        (login||forgot?'<label>Correo electrónico<input name="email" type="email" autocomplete="'+(login?'username':'email')+'" required placeholder="tu@correo.com"></label>':'')+
+        (login?authPassword('password','Contraseña','current-password')+'<button class="auth-link" type="button" data-auth-forgot>Olvidé mi contraseña</button>':'')+
+        (recovery?authPassword('password','Nueva contraseña','new-password')+authPassword('confirmPassword','Confirmar contraseña','new-password'):'')+
+        '<p id="auth-error" class="auth-err" role="alert" hidden></p><button class="btn primary" type="submit">'+page.action+'</button></form>'+
+        (login?'':back);
+    } else {
+      controls='<div class="auth-actions">'+(retry?'<button class="btn primary" type="button" data-auth-retry>Reintentar</button>':'')+
+        '<button class="'+(retry?'auth-link':'btn primary')+'" type="button" data-auth-forgot>Solicitar otro enlace</button>'+back+'</div>';
+    }
     root.innerHTML='<main id="main" class="auth-screen"><div class="auth-banner">'+brand+
-      '<div class="banner-body"><p>Agenda personal</p><h2>Mercado de Capitales y Control de Gestión</h2></div><div class="banner-chart" aria-hidden="true"><div class="auth-hours"><span>08:00</span><span>12:00</span><span>16:00</span></div><div class="auth-bars"><i></i><i></i><i></i><i></i></div></div></div>'+
-      '<section class="auth-main"><div class="auth-card"><span class="auth-ico">'+icon('lock',24)+'</span><h1>Iniciar sesión</h1><p>Ingresa a tu agenda personal.</p>'+
-      '<form><label>Correo electrónico<input name="email" type="email" autocomplete="username" required placeholder="tu@correo.com"></label><label>Contraseña<span class="pass-field"><input name="password" type="password" autocomplete="current-password" required><button class="icon-btn" type="button" aria-label="Mostrar contraseña">'+icon('eye',18)+'</button></span></label>'+
-      '<p class="auth-err" role="alert" hidden></p><button class="btn primary" type="submit">Ingresar</button></form></div></section></main>';
-    document.title='Work Hub · Iniciar sesión';
-    const form=root.querySelector('form');
-    const password=form.elements.password;
-    const toggle=form.querySelector('.pass-field button');
-    toggle.onclick=()=>{password.type=password.type==='password'?'text':'password';toggle.setAttribute('aria-label',password.type==='password'?'Mostrar contraseña':'Ocultar contraseña');};
+      '<div class="banner-body"><h2>Mercado de Capitales <span>y Control de Gestión</span></h2></div><div class="banner-chart" aria-hidden="true"><div class="auth-hours"><span>08:00</span><span>12:00</span><span>16:00</span></div><div class="auth-bars"><i></i><i></i><i></i><i></i></div></div></div>'+
+      '<section class="auth-main" aria-labelledby="auth-title"><div class="auth-card" data-auth-screen="'+screen+'"><span class="auth-ico">'+icon(page.icon,24)+'</span>'+
+      '<h1 id="auth-title" tabindex="-1" aria-describedby="'+(notice&&!linkProblem?'auth-feedback':'auth-copy')+'">'+page.title+'</h1><p id="auth-copy">'+esc(description)+'</p>'+
+      (notice&&!linkProblem?'<p id="auth-feedback" class="auth-notice" role="status">'+esc(notice)+'</p>':'')+controls+'</div></section></main>';
+    document.title='Work Hub · '+page.title;
+    const card=root.querySelector('.auth-card');
+    const form=card.querySelector('form');
+    const emailField=form?.elements.email;
+    if(emailField)emailField.value=email;
+    card.querySelector('h1').focus({preventScroll:true});
+
+    const go=destination=>{
+      if(recovery||linkProblem)store.cancelPasswordRecovery();
+      auth(destination,emailField?.value.trim()??email);
+    };
+    const toForgot=card.querySelector('[data-auth-forgot]');
+    if(toForgot)toForgot.onclick=()=>go('forgot');
+    const toLogin=card.querySelector('[data-auth-back]');
+    if(toLogin)toLogin.onclick=()=>go('login');
+    const retryLink=card.querySelector('[data-auth-retry]');
+    if(retryLink)retryLink.onclick=async()=>{
+      if(retryLink.disabled)return;
+      card.querySelectorAll('button').forEach(button=>button.disabled=true);
+      retryLink.textContent='Verificando…';
+      try {accept(await store.boot());}
+      catch(error){auth('recovery-retry','',error.message);}
+    };
+    if(!form)return;
+    for(const toggle of form.querySelectorAll('[data-auth-toggle]')) {
+      const input=document.getElementById(toggle.getAttribute('aria-controls'));
+      const label=toggle.dataset.authToggle;
+      toggle.onclick=()=>{
+        input.type=input.type==='password'?'text':'password';
+        toggle.setAttribute('aria-label',(input.type==='password'?'Mostrar ':'Ocultar ')+label);
+      };
+    }
+    const errorMessage=form.querySelector('.auth-err');
+    const confirm=form.elements.confirmPassword;
+    if(confirm)form.oninput=()=>{
+      if(confirm.hasAttribute('aria-invalid')){
+        confirm.removeAttribute('aria-invalid');
+        confirm.removeAttribute('aria-describedby');
+        errorMessage.hidden=true;
+      }
+    };
     form.onsubmit=async event=>{
       event.preventDefault();
       const submit=form.querySelector('[type=submit]');
       if(submit.disabled)return;
-      const msg=form.querySelector('.auth-err');
-      submit.disabled=true;submit.textContent='Ingresando…';msg.hidden=true;
-      try {accept(await store.signIn(form.elements.email.value,password.value));}
-      catch(error){msg.hidden=false;msg.textContent=error.message;submit.disabled=false;submit.textContent='Ingresar';}
+      const password=form.elements.password?.value;
+      if(confirm&&confirm.value!==password) {
+        errorMessage.textContent='Las contraseñas deben coincidir.';
+        errorMessage.hidden=false;
+        confirm.setAttribute('aria-invalid','true');
+        confirm.setAttribute('aria-describedby','auth-error');
+        confirm.focus();
+        return;
+      }
+      const buttons=card.querySelectorAll('button');
+      buttons.forEach(button=>button.disabled=true);
+      submit.textContent=page.busy;
+      form.setAttribute('aria-busy','true');
+      errorMessage.hidden=true;
+      try {
+        if(login) {
+          accept(await store.signIn(emailField.value.trim(),password));
+        } else if(forgot) {
+          const address=emailField.value.trim();
+          await store.requestPasswordReset(address);
+          auth('sent',address);
+        } else {
+          await store.updateRecoveredPassword(password);
+          auth('login',email,'Contraseña actualizada. Ya puedes ingresar con tu nueva contraseña.');
+        }
+      } catch(error) {
+        if(recovery&&error.code==='RECOVERY_EXPIRED') {
+          auth('recovery-error',email,error.message);
+          return;
+        }
+        buttons.forEach(button=>button.disabled=false);
+        submit.textContent=page.action;
+        form.removeAttribute('aria-busy');
+        errorMessage.textContent=error.message;
+        errorMessage.hidden=false;
+      }
     };
   }
 
@@ -440,6 +545,11 @@
     if(!opened.user || opened.user.id!==session?.user?.id) {resetChat();mobileEdit.reset();}
     session=opened;
     if(session.mode==='auth'){state=null;auth();return;}
+    if(session.mode==='recovery'||session.mode==='recovery-error'){
+      state=null;
+      auth(session.retryable?'recovery-retry':session.mode,session.email,session.message);
+      return;
+    }
     model.validate(session.state);state=session.state;shell();
   }
   async function boot(){

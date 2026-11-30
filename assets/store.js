@@ -4,12 +4,14 @@
 
   const conflictMessage = "La agenda cambió en otra pestaña o dispositivo. Recarga la página y vuelve a aplicar tu cambio.";
   const authMessage = "Tu sesión venció. Vuelve a iniciar sesión para guardar.";
+  const expiredRecoveryMessage = "Este enlace venció o ya se utilizó. Solicita uno nuevo para cambiar tu contraseña.";
   // GitHub Pages puede alojar varias aplicaciones en el mismo dominio.
   const appPath = location.pathname.replace(/index\.html$/i, "").replace(/\/$/, "");
   let config;
   let mode = "auth";
   let user = null;
   let session = null;
+  let recovery = readRecoveryLink();
   let revision = null;
   let pendingWrite = null;
   let busy = false;
@@ -78,23 +80,23 @@
     catch { /* Sigue en memoria si el navegador impide guardar la sesión. */ }
   }
 
-  function post(path, body, token, signal, accept) {
+  function sendRequest(path, body, token, signal, method, accept) {
     const headers = { "Content-Type": "application/json", apikey: config.key };
     if (token) headers.Authorization = "Bearer " + token;
     if (accept) headers.Accept = accept;
     return fetch(config.url + path, {
-      method: "POST", headers, body: JSON.stringify(body), signal,
+      method, headers, body: JSON.stringify(body), signal,
       cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer"
     });
   }
 
-  async function request(path, body, token) {
+  async function request(path, body, token, method = "POST") {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     let response;
     let raw;
     try {
-      response = await post(path, body, token, controller.signal);
+      response = await sendRequest(path, body, token, controller.signal, method);
       raw = await response.text();
     } catch {
       throw failure("NETWORK", "No se pudo confirmar la operación. Revisa tu conexión y vuelve a intentarlo.");
@@ -111,6 +113,16 @@
       if (status === 409 || data?.code === "PT409") throw failure("CONFLICT", conflictMessage, status);
       if (status === 429) throw failure("RATE_LIMIT", "Demasiados intentos. Espera un momento y vuelve a ingresar.", status);
       if (status >= 500 || status === 408) throw failure("NETWORK", "Supabase no pudo confirmar la operación. Intenta nuevamente.", status);
+      const authCode = data?.error_code || data?.code;
+      if (path.startsWith("/auth/v1/recover?") && authCode === "user_not_found") return null;
+      if (path === "/auth/v1/user") {
+        if (authCode === "weak_password") throw failure("PASSWORD", "Elige una contraseña más larga que combine letras, números y símbolos.", status);
+        if (authCode === "same_password") throw failure("PASSWORD", "La contraseña debe ser diferente de la anterior.", status);
+        if (status === 401 || ["bad_jwt", "user_not_found", "session_not_found", "session_expired", "reauthentication_needed"].includes(authCode)) {
+          throw failure("RECOVERY_EXPIRED", expiredRecoveryMessage, status);
+        }
+        if (status === 403) throw failure("ACCESS", "Tu cuenta requiere una verificación adicional para cambiar la contraseña.", status);
+      }
       if (path.startsWith("/rest/") && (data?.code === "PGRST202" || status === 404)) {
         if (path.endsWith("/workhub_chat_budget_sync")) {
           throw failure("CONFIG", "Para sincronizar el saldo, ejecuta supabase/chat-budget.sql en el SQL Editor de tu proyecto.", status);
@@ -218,8 +230,82 @@
     return view(document);
   }
 
+  function readRecoveryLink() {
+    if (!location.hash && !location.search) return null;
+    const url = new URL(location.href);
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    const type = fragment.get("type") || url.searchParams.get("type");
+    const errorCode = fragment.get("error_code") || url.searchParams.get("error_code");
+    const error = fragment.get("error") || url.searchParams.get("error");
+    if (type !== "recovery" && errorCode !== "otp_expired" && error !== "access_denied") return null;
+
+    // El correo estándar devuelve la credencial en el fragmento. Nunca se guarda en la sesión de la agenda.
+    const token = type === "recovery" && !errorCode && !error ? fragment.get("access_token") : null;
+    url.hash = "";
+    for (const key of ["type", "error", "error_code", "error_description", "access_token", "refresh_token", "token_hash", "code"]) {
+      url.searchParams.delete(key);
+    }
+    window.history.replaceState(window.history.state, "", url.pathname + url.search);
+    return {token, id: null, message: token ? "" : expiredRecoveryMessage};
+  }
+
+  async function openRecovery() {
+    forgetSession();
+    const link = recovery;
+    if (link.token && !link.id) {
+      try {
+        const account = await request("/auth/v1/user", undefined, link.token, "GET");
+        if (!account?.id) throw failure("RECOVERY_EXPIRED", expiredRecoveryMessage);
+        link.id = account.id;
+        link.email = account.email || "";
+      } catch (error) {
+        if (error.code !== "NETWORK" && error.code !== "RATE_LIMIT") link.token = null;
+        link.message = error.message;
+      }
+    }
+    if (recovery !== link) return view();
+    mode = link.id ? "recovery" : "recovery-error";
+    return { ...view(), email: link.id ? link.email : "", message: link.id ? "" : link.message, retryable: Boolean(link.token && !link.id) };
+  }
+
+  async function requestPasswordReset(email) {
+    config = readConfig();
+    // Se conserva la subruta de GitHub Pages incluso al abrir index.html directamente.
+    const redirect = new URL(appPath + "/", location.origin);
+    await request("/auth/v1/recover?redirect_to=" + encodeURIComponent(redirect.href), {email: String(email).trim()});
+  }
+
+  function cancelPasswordRecovery() {
+    const link = recovery;
+    if (!link) return;
+    recovery = null;
+    mode = "auth";
+    if (link.id && link.token) {
+      void request("/auth/v1/logout?scope=local", {}, link.token).catch(() => {});
+    }
+  }
+
+  async function updateRecoveredPassword(password) {
+    const link = recovery;
+    if (mode !== "recovery" || !link?.id) throw failure("RECOVERY_EXPIRED", expiredRecoveryMessage);
+    try {
+      const account = await request("/auth/v1/user", {password}, link.token, "PUT");
+      if (account?.id !== link.id) throw failure("RECOVERY_EXPIRED", expiredRecoveryMessage);
+    } catch (error) {
+      if (error.code === "RECOVERY_EXPIRED" && recovery === link) {
+        link.token = null;
+        link.id = null;
+        link.message = expiredRecoveryMessage;
+        mode = "recovery-error";
+      }
+      throw error;
+    }
+    if (recovery === link) cancelPasswordRecovery();
+  }
+
   async function boot() {
     config = readConfig();
+    if (recovery) return openRecovery();
     if (!session) {
       let stored;
       try { stored = JSON.parse(sessionStorage.getItem(config.sessionKey) || "null"); } catch { /* Abrir acceso. */ }
@@ -238,6 +324,7 @@
 
   async function signIn(email, password) {
     config = readConfig();
+    cancelPasswordRecovery();
     const data = await request("/auth/v1/token?grant_type=password", { email: String(email).trim(), password });
     chatRequest?.abort();
     setSession(data);
@@ -417,7 +504,7 @@
           updateLedger("beginAttempt");
         }
         dispatched = true;
-        const response = await post("/functions/v1/workhub-chat", payload, token, controller.signal, callback ? streamType : undefined);
+        const response = await sendRequest("/functions/v1/workhub-chat", payload, token, controller.signal, "POST", callback ? streamType : undefined);
         checkSession();
         const chunks = chatChunks(response, controller.signal);
         const mediaType = response.headers?.get?.("Content-Type")?.split(";")[0].trim().toLowerCase();
@@ -489,6 +576,7 @@
   }
 
   window.JStore = Object.freeze({
-    boot: exclusive(boot), signIn: exclusive(signIn), signOut: exclusive(signOut), save: exclusive(save), askChat, syncChatBudget
+    boot: exclusive(boot), signIn: exclusive(signIn), signOut: exclusive(signOut), save: exclusive(save), askChat, syncChatBudget,
+    requestPasswordReset: exclusive(requestPasswordReset), updateRecoveredPassword: exclusive(updateRecoveredPassword), cancelPasswordRecovery
   });
 })();
