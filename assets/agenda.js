@@ -58,7 +58,24 @@
       });
       entries.push(...taskEntries);
     }
-    return entries.sort((a,b) => a.start - b.start);
+    entries.sort((a,b) => a.start-b.start);
+    if (entries.some(entry=>entry.task.workspaceAuthor)) {
+      let group=[], ends=[];
+      function finish() {
+        for (const entry of group) entry.laneStyle=ends.length>1 ?
+          'left:'+100*entry.lane/ends.length+'%;right:'+100*(ends.length-1-entry.lane)/ends.length+'%;' : '';
+        group=[]; ends=[];
+      }
+      for (const entry of entries) {
+        if (ends.length && ends.every(end=>end<=entry.start)) finish();
+        const free=ends.findIndex(end=>end<=entry.start);
+        entry.lane=free<0 ? ends.length : free;
+        ends[entry.lane]=Math.max(entry.end,entry.start+1);
+        group.push(entry);
+      }
+      finish();
+    }
+    return entries;
   }
 
   function entryRange(entry) {
@@ -176,7 +193,7 @@
       end:entry ? entry.segment.end || (entry.live ? "En curso" : "Sin cierre") : "—",
       duration:entry && (entry.segment.end || entry.live) ? durationLabel(entry.end-entry.start) : "—"
     };
-    const disabled = fieldsDisabled();
+    const disabled = fieldsDisabled() || !!task.workspaceAuthor;
     const status = '<select class="jd-status-input" data-jd-field="status" ' + attrs + ' aria-label="Estado de ' + taskName + '"' + (disabled ? ' disabled' : '') + '>' +
       model.statuses.map(value => '<option value="' + esc(value) + '"' + (value === task.status ? ' selected' : '') + '>' + esc(value) + '</option>').join("") + '</select>';
     const done = `<label class="jd-done"><input type="checkbox" data-jd-field="done" ${attrs} aria-label="Hecho: ${taskName}" ${task.done ? "checked" : ""} ${disabled ? "disabled" : ""}></label>`;
@@ -189,7 +206,7 @@
 
   function eventHead(task,entry,place) {
     const name = entry ? task.title + ", " + entryRange(entry) : task.title;
-    return `<div class="jd-event-head"><button type="button" class="jd-event-title" data-jd-detail ${identity(task,entry,place)} aria-label="Ver detalle de ${esc(name)}" title="${esc(task.title)}">${task.kind === "space" ? '<span class="jd-space-label">Espacio</span>' : ""}${esc(task.title)}</button>
+    return `<div class="jd-event-head"><button type="button" class="jd-event-title" data-jd-detail ${identity(task,entry,place)} aria-label="Ver detalle de ${esc(name)}" title="${esc(task.title)}">${task.kind === "space" ? '<span class="jd-space-label">Espacio</span>' : ""}${esc(task.title)}${task.workspaceAuthor ? ' <small class="wsa-author">'+esc(task.workspaceAuthor)+'</small>' : ''}</button>
       ${task.context ? `<p class="jd-event-context" title="${esc(task.context)}"><span>${window.JMentions.render(task,"context")}</span></p>` : ""}</div>`;
   }
 
@@ -216,7 +233,7 @@
     const from = scale.at(entry.start), height = scale.at(entry.end)-from;
     const fit = lineBudget(height,content,entry);
     const goal = entry.goal && entry.task.kind !== "space" ? `<div class="jd-event-goal">${ctx.icon("target",11)}<span>Objetivo · ${esc(entry.goal.title)}</span></div>` : "";
-    return `<li class="jd-slot-track${height === 0 ? " jd-instant" : ""}" data-start-minute="${entry.start}" data-end-minute="${entry.end}" data-room-for-goal="${fit.goal}" data-context-lines="${fit.context}" data-comment-lines="${fit.comment}" style="top:${from}px;height:${height}px;--jd-measured-band:${content.band}px;--jd-title-lines:${fit.title};--jd-context-lines:${fit.context};--jd-comment-lines:${fit.comment};${paint(entry.goal)}">
+    return `<li class="jd-slot-track${height === 0 ? " jd-instant" : ""}" data-start-minute="${entry.start}" data-end-minute="${entry.end}" data-room-for-goal="${fit.goal}" data-context-lines="${fit.context}" data-comment-lines="${fit.comment}" style="${entry.laneStyle || ''}top:${from}px;height:${height}px;--jd-measured-band:${content.band}px;--jd-title-lines:${fit.title};--jd-context-lines:${fit.context};--jd-comment-lines:${fit.comment};${paint(entry.goal)}">
       <article data-has-comment="${!!entry.task.comment}" class="jd-event${entry.segment.end ? "" : " jd-event-open"}" aria-label="${esc(entry.task.title)}, ${esc(entryRange(entry))}">
         ${eventHead(entry.task,entry,"grid")}${taskFields(entry.task,entry,"grid")}${goal}</article></li>`;
   }
@@ -426,6 +443,10 @@
   }
 
   function openDetail(trigger,explicitKey) {
+    if (current?.ctx.openSharedRecord) {
+      current.ctx.openSharedRecord(explicitKey?.id || trigger.dataset.id);
+      return;
+    }
     if (detail) return;
     const dialog = document.createElement("dialog");
     dialog.className = "jd-detail";
@@ -530,7 +551,7 @@
   function render(el,ctx) {
     if (observer) { observer.disconnect(); observer=null; }
     liveScale=null;
-    if (current && (current.el !== el || current.ctx.user?.id !== ctx.user?.id)) {
+    if (current && (current.ctx.user?.id !== ctx.user?.id || current.ctx.space?.id !== ctx.space?.id)) {
       statusFilter = goalFilter = "";
       unplannedOnly = false;
     }
@@ -547,7 +568,7 @@
     const stableFocus = [".jw-scroller",".jd-cal-scroll",".jd-list-scroll",
       "[data-jd-scale]","[data-jd-unplanned]","[data-jd-filter-toggle]","[data-jd-jump-plan]","[data-jd-status-filter]","[data-jd-goal-filter]","[data-jd-clear-filters]","[data-edit-day]:not(:disabled)"].find(selector=>active?.matches(selector));
     const week = mode === "week";
-    const dayUnplanned = !week && unplannedOnly;
+    const dayUnplanned = unplannedOnly;
     const period = week ? window.JWeek.range(ctx.date) : {start:ctx.date,end:ctx.date};
     const periodTasks = ctx.state.tasks.filter(task=>task.date >= period.start && task.date <= period.end);
     const goals = new Map(ctx.state.goals.map(goal=>[goal.id,goal]));
@@ -579,7 +600,7 @@
         ${week ? "" : meta}</div>
         <div class="jd-actions">
           ${mode === "calendar" ? scalePicker(ctx.icon) : ""}
-          ${week ? "" : `<button type="button" class="jd-unplanned" data-jd-unplanned aria-pressed="${unplannedOnly}" aria-describedby="jd-filter-count" title="Filtrar actividades imprevistas">${ctx.icon("zap",15)}Imprevistas</button>`}
+          <button type="button" class="jd-unplanned" data-jd-unplanned aria-pressed="${unplannedOnly}" aria-describedby="jd-filter-count" title="Filtrar actividades imprevistas">${ctx.icon("zap",15)}Imprevistas</button>
           ${filterBar(goals,ctx.icon,filtersOpen,dayUnplanned)}
           ${week ? "" : `<button type="button" class="btn primary jd-edit-day" data-edit-day aria-label="Editar actividades" title="Editar actividades" ${fieldsDisabled() ? "disabled" : ""}>${ctx.icon("pencil",17)}</button>`}
         </div></header>
@@ -648,12 +669,12 @@
       }
       if (btn.matches("[data-jd-clear-filters]")) {
         statusFilter = goalFilter = "";
-        if (!week) unplannedOnly = false;
+        unplannedOnly = false;
         applyFilters("[data-jd-status-filter]");
         return;
       }
       if (btn.matches("[data-edit-day]")) {
-        if (!fieldsDisabled()) window.JSheet.open(current.ctx);
+        if (!fieldsDisabled()) { if (current.ctx.editSharedDay) current.ctx.editSharedDay(); else window.JSheet.open(current.ctx); }
         return;
       }
       if (btn.matches("[data-jd-detail]")) { openDetail(btn); return; }

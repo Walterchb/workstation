@@ -55,6 +55,13 @@ export function teamEvidence(team,teamId,memberId,viewerId) {
         parentType:item.kind,authorId:update.authorId,author:str(update.authorName)||members.get(update.authorId)||'Integrante anterior',text:update.text});
     }
   }
+  for (const event of Array.isArray(team.events)?team.events:[]) {
+    if (!event.id || !event.title || !isoDay.test(event.startDate) || event.teamId!==teamId) continue;
+    add({id:event.id,type:'event',title:str(event.title),date:event.startDate,endDate:str(event.endDate)||event.startDate,
+      time:str(event.startTime),endTime:str(event.endTime),allDay:event.allDay===true,eventKind:str(event.kind),
+      authorId:event.authorId,author:str(event.authorName)||members.get(event.authorId)||'Integrante anterior',
+      category:str(event.categoryName),description:str(event.description),location:str(event.location)});
+  }
   // Contributions remain attributed to their historical author after a departure.
   const represented=rows.some(row=>row.authorId===memberId);
   if (memberId && !members.has(memberId) && !represented) throw new Error('member');
@@ -84,7 +91,7 @@ function compact(row,detail) {
 }
 export function teamReference(evidence,ref,limits,detail=true) {
   const row=evidence.rows.find(r=>r.type===ref.type && r.id===ref.id);
-  if (!row || (limits?.from && (!row.date || row.date<limits.from)) ||
+  if (!row || (limits?.from && (!row.date || (row.endDate || row.date)<limits.from)) ||
       (limits?.to && (!row.date || row.date>limits.to))) return null;
   return compact(row,detail);
 }
@@ -105,16 +112,16 @@ export function searchTeamEvidence(evidence,q) {
   const rows=evidence.rows.filter(r=>{
     if (q.type!=='all' && q.type!==r.type || member.id && member.id!==r.authorId ||
         goal.id && goal.id!==r.goalId || q.thread && q.thread!==r.threadId ||
-        q.from && (!r.date || r.date<q.from) || q.to && (!r.date || r.date>q.to) ||
+        q.from && (!r.date || (r.endDate || r.date)<q.from) || q.to && (!r.date || r.date>q.to) ||
         status && norm(r.status)!==status) return false;
     if (!terms.length) return true;
-    const hay=norm([r.title,r.author,r.goal,r.text,r.body,r.topic,r.context,r.comment,r.assignee].filter(Boolean).join(' '));
+    const hay=norm([r.title,r.author,r.goal,r.text,r.body,r.topic,r.context,r.comment,r.assignee,r.category,r.description,r.location].filter(Boolean).join(' '));
     return terms.every(t=>hay.includes(t));
   }).sort((a,b)=>{
     const seq=byText(a.date,b.date) || byText(a.time||a.segments?.[0]?.start||'',b.time||b.segments?.[0]?.start||'');
     return (q.order==='desc'?-seq:seq)||byText(a.id,b.id);
   });
-  const counts={task:0,space:0,note:0,goal:0,update:0};
+  const counts={task:0,space:0,note:0,goal:0,update:0,event:0};
   const people=new Map(), objective=new Map();
   for (const r of rows) {
     counts[r.type]++;

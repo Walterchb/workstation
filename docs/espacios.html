@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es-PE">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Actualizar los espacios de trabajo · Workance</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f7;color:#263845;font:16px/1.55 system-ui,sans-serif}main{max-width:760px;background:white;margin:28px auto;padding:clamp(20px,5vw,48px);border:1px solid #dbe3e6;border-radius:5px}h1{line-height:1.15;font-size:1.85rem;margin-top:0}h2{font-size:1.15rem;margin:1.7rem 0 .4rem}li{margin-bottom:.6rem}a{color:#086861}code{font-size:.9em;overflow-wrap:anywhere}ol,ul{padding-left:1.4rem}@media(max-width:600px){main{margin:0}}
+</style></head>
+<body><main>
+<h1>Actualizar los espacios de Workance</h1>
+<p>Estos pasos corresponden a una instalación que ya utiliza Mis equipos. Descomprime el ZIP antes de abrir sus archivos.</p>
+<h2>1. Actualiza la base</h2>
+<p>En el proyecto de Workance, abre <b>Supabase → SQL Editor → New query</b>. Copia el contenido completo de <a href="../instalacion/espacios.sql"><code>instalacion/espacios.sql</code></a> y pulsa <b>Run</b>. El archivo instala las consultas por espacio, el calendario compartido y el seguimiento del correo en una transacción. Puedes ejecutarlo nuevamente. En una instalación anterior a Mis equipos, instala primero <code>supabase/teams.sql</code> después del esquema personal.</p>
+<h2>2. Actualiza las funciones</h2>
+<ol>
+<li>En <b>Edge Functions → workhub-chat</b>, abre el editor y reemplaza su <code>index.ts</code> con <a href="../instalacion/workhub-chat/index.ts"><code>instalacion/workhub-chat/index.ts</code></a>. Pulsa <b>Deploy</b>. Se mantienen la clave de OpenAI y el modelo que ya configuraste.</li>
+<li>Configura un remitente verificado en Resend. En los secretos del proyecto guarda <code>RESEND_API_KEY</code>, <code>WORKANCE_INVITE_FROM</code> con la dirección remitente y <code>WORKANCE_APP_URL</code> con la dirección HTTPS de Workance. Por ejemplo, si utilizas el dominio principal, <code>https://workance.app/</code>. <a href="./invitaciones.html">Guía de correo y dominio</a>.</li>
+<li>Crea una Edge Function llamada <b>workance-invite</b>. Pega en su <code>index.ts</code> el contenido de <a href="../instalacion/workance-invite/index.ts"><code>instalacion/workance-invite/index.ts</code></a> y pulsa <b>Deploy</b>. Todas las credenciales del proveedor permanecen en los secretos de Supabase.</li>
+</ol>
+<h2>3. Publica desde GitHub Desktop</h2>
+<p>Copia el contenido del ZIP en la carpeta del repositorio donde se encuentra <code>index.html</code>. En GitHub Desktop, revisa <b>Changes</b>, crea el commit y pulsa <b>Push origin</b>. Cuando GitHub Pages termine, recarga Workance.</p>
+<h2>Primera prueba con tu equipo</h2>
+<ol>
+<li>En <b>Personal → Objetivos</b>, abre un objetivo y pulsa <b>Compartir</b>. Selecciona un equipo y el objetivo de destino. Revisa los días y las filas que compartirás. Puedes hacer lo mismo desde una actividad concreta para compartir solo su historial.</li>
+<li>Cambia al equipo desde el selector debajo de Workance. Abre la misma semana y filtra por integrante o por <b>Imprevistas</b>. Las nuevas actividades se registran desde el editor.</li>
+<li>En <b>Calendario</b> crea una reunión. Activa la capa <b>Actividades</b> si además quieres ver el trabajo con horario. En <b>Notas</b>, crea una tarjeta y muévela entre columnas. Pide a otro integrante que abra ese espacio con su cuenta para comprobar ambos cambios.</li>
+<li>En <b>Análisis</b> elige el período y abre el informe. En <b>Chat</b> pregunta por el mismo objetivo. Ambas vistas y el widget consultan el espacio seleccionado.</li>
+<li>Si ya existe una invitación pendiente, abre <b>Gestionar equipos → Integrantes</b> y pulsa <b>Enviar correo</b> o <b>Reenviar</b>, según su estado. Cada persona acepta con el correo verificado al que se envió la invitación.</li>
+</ol>
+</main></body></html>

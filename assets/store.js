@@ -92,7 +92,7 @@
 
   async function request(path, body, token, method = "POST") {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12000);
+    const timeout = setTimeout(() => controller.abort(), path.endsWith("/functions/v1/workance-invite") ? 40000 : 12000);
     let response;
     let raw;
     try {
@@ -110,7 +110,16 @@
     }
     if (!response.ok) {
       const status = response.status;
-      const teams = path.endsWith("/workance_teams");
+      const teams = /\/(workance_teams|workance_space|workance_calendar_space)$/.test(path);
+      if (path.endsWith("/functions/v1/workance-invite") && status !== 401) {
+        const error = failure(status === 404 && !data?.code ? "INVITE_SETUP" : String(data?.code || "INVITE_DELIVERY"),
+          String(data?.message || (status === 404 ? "Despliega la función workance-invite en Supabase." : "No se pudo confirmar el envío de la invitación.")).slice(0,350), status);
+        if (typeof data?.invitationId === "string") error.invitationId = data.invitationId;
+        throw error;
+      }
+      if (teams && data?.code === "PGRST202" && !path.endsWith("/workance_teams")) {
+        throw failure("TEAMS_SETUP", "Instala la actualización de espacios en Supabase. Consulta docs/espacios.html.", status);
+      }
       if (teams && data?.code === "PGRST202") {
         throw failure("TEAMS_SETUP", "Para habilitar Mis equipos, ejecuta supabase/teams.sql en el SQL Editor del proyecto.", status);
       }
@@ -250,12 +259,35 @@
     return mode === "cloud" && session?.user.id === user?.id && revision !== null ? user.id : null;
   }
 
-  async function teamsRequest(action,args) {
+  async function scopedRequest(name,action,args,readOnly) {
     const owner=activeOwner(), currentUser=user;
     if (!owner) throw failure("AUTH",authMessage);
-    const isRead=action === "index" || action === "team";
-    const result=await rpc("workance_teams",{p_action:action,p_args:args},owner,isRead);
+    const result=await rpc(name,{p_action:action,p_args:args},owner,readOnly);
     if (activeOwner() !== owner || user !== currentUser) throw failure("AUTH",authMessage);
+    return result;
+  }
+
+  const teamsRequest=(action,args)=>scopedRequest("workance_teams",action,args,action === "index" || action === "team");
+  const spaceRequest=(action,args)=>scopedRequest("workance_space",action,args,
+    ["catalog","meta","revision","agenda","notes","analysis","goals","record","threads","chat","search","reminders","updates"].includes(action));
+  const calendarSpaceRequest=(action,args)=>scopedRequest("workance_calendar_space",action,args,
+    ["range","search","event","detail","categories"].includes(action));
+
+  async function sendTeamInvitation(args) {
+    const owner=activeOwner(), currentUser=user;
+    if (!owner) throw failure("AUTH",authMessage);
+    const send=async()=>{
+      if (activeOwner()!==owner || user!==currentUser) throw failure("AUTH",authMessage);
+      return request("/functions/v1/workance-invite",args,session.access_token);
+    };
+    if (Date.now()/1000+45>=session.expires_at) await refreshSession();
+    let result;
+    try {result=await send();}
+    catch(error) {
+      if (error.status!==401 || activeOwner()!==owner || user!==currentUser) throw error;
+      await refreshSession(); result=await send();
+    }
+    if (activeOwner()!==owner || user!==currentUser) throw failure("AUTH",authMessage);
     return result;
   }
 
@@ -618,6 +650,6 @@
   window.JStore = Object.freeze({
     boot: exclusive(boot), signIn: exclusive(signIn), signOut: exclusive(signOut), save: exclusive(save), askChat, syncChatBudget,
     requestPasswordReset: exclusive(requestPasswordReset), updateRecoveredPassword: exclusive(updateRecoveredPassword), cancelPasswordRecovery,
-    activeOwner, teamsRequest, refreshAgenda
+    activeOwner, teamsRequest, spaceRequest, calendarSpaceRequest, sendTeamInvitation, refreshAgenda
   });
 })();

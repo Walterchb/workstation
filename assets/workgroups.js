@@ -4,7 +4,7 @@
   const {esc, icon} = window.JUI;
   const lanes = window.JModel.noteLanes;
   const roles = {admin:'Administrador',member:'Miembro'};
-  const tabs = {activities:'Actividades',notes:'Notas',goals:'Objetivos',members:'Integrantes'};
+  const tabs = {members:'Integrantes',goals:'Objetivos'};
   const compare = new Intl.Collator('es-PE',{sensitivity:'base',numeric:true}).compare;
   const when = new Intl.DateTimeFormat('es-PE',{timeZone:'America/Lima',dateStyle:'medium',timeStyle:'short'});
   const watchers=new Set();
@@ -24,11 +24,6 @@
     return value && /^\d{4}-\d{2}-\d{2}$/.test(value)
       ? window.JModel.formatDate(value,{day:'numeric', month:'short',year:'numeric'}) : '';
   }
-  function participants(team) {
-    const names = new Map(team.records.map(row=>[row.authorId,row.authorName]));
-    for (const member of team.members) names.set(member.id,member.name);
-    return [...names].sort((a,b)=>compare(a[1],b[1]));
-  }
   function title(row) {return row.data?.title || (row.kind==='note'?'Nota':'Actividad');}
   function recordDate(row) {return row.data.date || row.data.reviewDate || '';}
   function sortRecords(a,b) {
@@ -42,33 +37,18 @@
         '<small>'+esc(meta.join(' · '))+'</small></span>'+(data.status?'<span class="wg-status">'+esc(data.status)+'</span>':'')+icon('chevron-right',15)+'</button>';
     }).join('')+'</div>';
   }
-  function noteCard(team,row,editable) {
-    const d=row.data;
-    const owner=row.assigneeId && team.members.find(m=>m.id===row.assigneeId);
-    return '<article class="wg-note" data-wg-note="'+esc(row.id)+'"'+(editable?' draggable="true"':'')+'>'+
-      '<button type="button" data-wg-action="record" class="wg-note-open" value="'+esc(row.id)+'"><strong>'+esc(title(row))+'</strong>'+
-      (d.body?'<span class="wg-excerpt">'+esc(d.body)+'</span>':'')+'</button><small>'+esc(row.authorName)+'</small>'+
-      (owner?'<small>Responsable · '+esc(owner.name)+'</small>':'')+(d.reviewDate?'<small>Revisión · '+esc(day(d.reviewDate))+'</small>':'')+
-      (editable?'<label class="wg-move">Mover a<select data-wg-move="'+esc(row.id)+'">'+Object.entries(lanes).map(([id,label])=>option(id,label,d.lane)).join('')+'</select></label>':'')+'</article>';
-  }
-  function board(team,rows,editable) {
-    return '<div class="wg-board">'+Object.entries(lanes).map(([id,label])=>{
-      const cards=rows.filter(row=>row.data.lane===id);
-      return '<section class="wg-lane" data-wg-lane="'+id+'" aria-label="'+esc(label)+'"><h3>'+esc(label)+' <small>'+cards.length+'</small></h3>'+
-        cards.map(row=>noteCard(team,row,editable)).join('')+'</section>';
-    }).join('')+'</div>';
-  }
   function inviteUrl() {
     const url = new URL(location.href);
     url.search=''; url.hash='equipos'; return url.href;
   }
-  function inviteMessage(team) {
-    return 'Te invito a '+team.name+' en Workance. Ingresa con la cuenta de este correo y acepta la invitación en Equipo → Mis equipos.\n\n'+inviteUrl();
-  }
   function invitationItem(team,inv) {
-    const href='mailto:'+encodeURIComponent(inv.email)+'?subject='+encodeURIComponent('Invitación a '+team.name+' en Workance')+'&body='+encodeURIComponent(inviteMessage(team));
-    return '<li><div class="wg-person"><strong>'+esc(inv.displayName || inv.email)+'</strong><small>'+esc([inv.displayName?inv.email:'',roles[inv.role]].filter(Boolean).join(' · '))+'</small></div>'+
-      '<div class="wg-actions"><a class="wg-link" href="'+esc(href)+'">Abrir correo</a>'+button('copy','Copiar enlace',inv.id)+button('revoke','Revocar',inv.id)+'</div></li>';
+    const states={unsent:'Correo pendiente de envío',sending:'Envío en curso',sent:'Correo enviado',failed:'Falló el envío',unconfirmed:'Envío sin confirmar'};
+    const state=inv.mailStatus || 'unsent';
+    const status=states[state] || states.unsent;
+    const send=state==='sending'?'':button('send-invite',state==='sent'||state==='unconfirmed'?'Reenviar correo':state==='failed'?'Reintentar envío':'Enviar correo',inv.id);
+    return '<li><div class="wg-person"><strong>'+esc(inv.displayName || inv.email)+'</strong><small>'+esc([inv.displayName?inv.email:'',roles[inv.role]].filter(Boolean).join(' · '))+'</small>'+
+      '<small>'+esc(status+(state==='sent'&&inv.sentAt?' · '+stamp(inv.sentAt):''))+'</small></div>'+
+      '<div class="wg-actions">'+send+button('copy','Copiar enlace',inv.id)+button('revoke','Revocar',inv.id)+'</div></li>';
   }
   function memberPanel(team,ctx,userId) {
     const admin=team.role==='admin' && canEdit(ctx);
@@ -88,7 +68,7 @@
     return '<section class="panel wg-panel"><div class="wg-panel-head"><h2>Objetivos del equipo</h2>'+
       (editable && team.role==='admin'?button('goal','Nuevo objetivo','',true):'')+'</div>'+
       (team.goals.length?'<div class="wg-records">'+team.goals.slice().sort((a,b)=>compare(a.title,b.title)).map(g=>{
-        const count=team.records.filter(r=>r.goalId===g.id).length;
+        const count=Number(g.count) || 0;
         return '<button type="button" class="wg-record" data-wg-action="show-goal" value="'+esc(g.id)+'"><span class="wg-goal-icon">'+icon('target',20)+'</span><span class="wg-record-copy"><strong>'+esc(g.title)+'</strong><small>'+plural(count,'aporte compartido','aportes compartidos')+'</small></span>'+icon('chevron-right',15)+'</button>';
       }).join('')+'</div>':empty('El equipo todavía no tiene objetivos.'))+'</section>';
   }
@@ -97,19 +77,7 @@
     const tab=ui.tab, editable=canEdit(ctx);
     const tabBar='<div class="wg-tabs" role="group" aria-label="Vista del equipo">'+Object.entries(tabs).map(([id,label])=>
       '<button type="button" data-wg-action="tab" value="'+id+'" aria-pressed="'+(tab===id)+'">'+label+'</button>').join('')+'</div>';
-    let contents;
-    if (tab==='members') contents=memberPanel(team,ctx,userId);
-    else if (tab==='goals') contents=goalPanel(team,editable);
-    else {
-      const people=participants(team),goals=team.goals;
-      if (!people.some(([id])=>id===ui.member)) ui.member='';
-      if (!goals.some(g=>g.id===ui.goal)) ui.goal='';
-      const filters='<div class="wg-filters">'+field('Integrante','<select data-wg-filter="member">'+option('','Todos los integrantes',ui.member)+people.map(([id,name])=>option(id,name,ui.member)).join('')+'</select>')+
-        field('Objetivo','<select data-wg-filter="goal">'+option('','Todos los objetivos',ui.goal)+goals.map(g=>option(g.id,g.title,ui.goal)).join('')+'</select>')+'</div>';
-      const rows=team.records.filter(row=>row.kind===(tab==='notes'?'note':'activity')&&(!ui.member||row.authorId===ui.member)&&(!ui.goal||row.goalId===ui.goal));
-      if (tab==='notes') contents=filters+(!rows.length?empty(ui.member||ui.goal?'Ninguna nota coincide con los filtros.':'Comparte una nota desde tu tablero para verla aquí.'):'')+board(team,rows,editable);
-      else contents=filters+'<section class="panel wg-panel">'+(rows.length?activities(rows):empty(ui.member||ui.goal?'Ninguna actividad coincide con los filtros.':'Comparte una actividad desde Detalle de fila para iniciar el historial del equipo.'))+'</section>';
-    }
+    const contents=tab==='members'?memberPanel(team,ctx,userId):goalPanel(team,editable);
     return back('Mis equipos','list')+'<header class="jt-head jt-directory-head"><div><h1>'+esc(team.name)+'</h1><small class="wg-sub">'+esc(roles[team.role])+' · '+plural(team.members.length,'integrante','integrantes')+'</small></div>'+button('refresh','Actualizar')+'</header>'+tabBar+contents;
   }
   function teamsList(idx,ctx) {
@@ -165,7 +133,7 @@
     const select=field('Contacto de Áreas','<select name="contact">'+option('','Ingresar correo directamente','')+contacts.map(p=>option(p.id,[p.name,p.areaName,p.subareaName].filter(Boolean).join(' · '),'')).join('')+'</select>');
     const mail=field('Correo de la cuenta Workance','<input type="email" name="email" required maxlength="254" autocomplete="off" placeholder="nombre@empresa.com">');
     const role=field('Rol','<select name="role">'+option('member','Miembro','member')+option('admin','Administrador','member')+'</select>');
-    formDialog(ctx,'Invitar persona',select+mail+role+'<p class="wg-help">La invitación aparecerá en Mis equipos cuando la persona ingrese con este correo verificado. Después podrás compartirle el enlace.</p>','Crear invitación',values=>save({
+    formDialog(ctx,'Invitar persona',select+mail+role+'<p class="wg-help">Workance enviará la invitación a este correo. La persona podrá aceptarla en Mis equipos con su cuenta verificada.</p>','Invitar',values=>save({
       email:values.email.trim(),role:values.role,displayName:names.get(values.contact)?.name || ''
     }),form=>{form.elements.contact.onchange=()=>{
       const contact=names.get(form.elements.contact.value);
@@ -178,15 +146,21 @@
     document.querySelectorAll('dialog[data-wg-dialog]').forEach(box=>{if(box.open)box.close();box.remove();});
     document.querySelectorAll('.wg-view').forEach(node=>node.remove());
   }
-  function observeVisibility(node,refresh) {
+  function observeVisibility(node,refresh,teamId,revision) {
     const tick=()=>{if(!node.isConnected){stop();return;}if(!document.hidden) refresh();};
-    const interval=window.setInterval(tick,30000);
+    const detach=typeof MutationObserver==='function' ? new MutationObserver(()=>{if(!node.isConnected)stop();}) : null;
+    const unsubscribe=teamId ? group().watchRevision(teamId,tick,tick,revision) : null;
+    const interval=teamId ? null : window.setInterval(tick,35000);
     function stop() {
-      watchers.delete(stop);window.clearInterval(interval);window.removeEventListener('focus',tick);
-      document.removeEventListener('visibilitychange',tick);window.removeEventListener('workance:teams-changed',tick);
+      watchers.delete(stop);detach?.disconnect();unsubscribe?.();window.clearInterval(interval);
+      window.removeEventListener('focus',tick);document.removeEventListener('visibilitychange',tick);
+      window.removeEventListener('workance:teams-changed',tick);
     }
-    window.addEventListener('focus',tick);
-    document.addEventListener('visibilitychange',tick);window.addEventListener('workance:teams-changed',tick);
+    if(!teamId){
+      window.addEventListener('focus',tick);document.addEventListener('visibilitychange',tick);
+      window.addEventListener('workance:teams-changed',tick);
+    }
+    if(detach && document.body) detach.observe(document.body,{subtree:true,childList:true});
     watchers.add(stop);return stop;
   }
   function readFields(pairs,data) {
@@ -204,7 +178,7 @@
       meta.push(['Fecha',day(d.date)],['Horario',(d.segments || []).map(s=>s.start+(s.end?'–'+s.end:' (sin cierre)')).join(' · ')],
         ['Estado',d.status],['Hecho',typeof d.done==='boolean'?(d.done?'Sí':'No'):''],['Origen',d.origin],['Prioridad',d.priority],['Categoría',d.category],['Reunión',d.meeting?'Sí':''],['Contexto',d.context,'context'],['Comentario',d.comment,'comment']);
     }
-    const related=row.kind==='activity'?team.records.filter(r=>r.kind==='activity' && r.id!==row.id && (r.threadId||r.id)===(row.threadId||row.id)):[];
+    const related=team.related || [];
     const comments=(row.updates || []).slice().sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
     return readFields(meta,d)+(related.length?'<section class="wg-related"><h3>Actividades vinculadas</h3>'+activities(related)+'</section>':'')+
       '<section class="wg-updates"><h3>Actualizaciones</h3>'+(comments.length?'<ol>'+comments.map(c=>
@@ -227,7 +201,7 @@
     async function refresh() {
       const request=++reading;
       try {
-        const team=await group().loadTeam(teamId);
+        const team=await group().readView(teamId,isGoal?'goals':'record',isGoal?{goalId:id}:{recordId:id});
         if(!active || !box.isConnected || request!==reading) return false;
         const entry=isGoal?team.goals.find(g=>g.id===id):team.records.find(r=>r.id===id);
         if(!entry) throw new Error('Este registro ya no está disponible para tu cuenta.');
@@ -268,27 +242,25 @@
         active=false;box.close();ctx.toast(err.message || 'No se pudo abrir el registro del equipo.');return false;
       }
     }
-    stop=observeVisibility(box,()=>{if(!posting)refresh();});
-    return refresh();
+    return refresh().then(ok=>{if(ok && box.isConnected) stop=observeVisibility(box,()=>{if(!posting)refresh();},teamId,lastTeam.revision);return ok;});
   }
   function openRecord(ctx,teamId,recordId) {return accessDetail(ctx,teamId,recordId,false);}
   function openGoal(ctx,teamId,goalId) {return accessDetail(ctx,teamId,goalId,true);}
 
-  function render(stage,ctx) {
+  function render(stage,ctx,selectedTeamId) {
     const previous=stage.querySelector('.wg-view');
     const user=ctx.user?.id||'';
-    const ui=previous && previous.dataset.user===user?{...previous.dataset}:{id:'',tab:'activities',member:'',goal:''};
-    if(!Object.hasOwn(tabs,ui.tab))ui.tab='activities';
+    const ui=previous && previous.dataset.user===user && previous.dataset.entry===(selectedTeamId || '')?{...previous.dataset}:{id:selectedTeamId || '',tab:'members'};
+    if(!Object.hasOwn(tabs,ui.tab))ui.tab='members';
     stage.innerHTML='<div class="jt-view wg-view" aria-live="off"><p class="wg-empty" role="status">Cargando equipos…</p></div>';
-    const host=stage.querySelector('.wg-view'); host.dataset.user=user;
-    let idx=null,team=null,reading=0,working=false,signature='',drag=null;
+    const host=stage.querySelector('.wg-view'); host.dataset.user=user;host.dataset.entry=selectedTeamId || '';
+    let idx=null,team=null,reading=0,working=false,signature='',unwatch=()=>{},observing=null;
     function active(){return host.isConnected;}
-    function persistView(){for(const name of ['id','tab','member','goal'])host.dataset[name]=ui[name]||'';}
+    function persistView(){for(const name of ['id','tab'])host.dataset[name]=ui[name]||'';}
     function paint(){
       if(!active()||!idx)return;
       const old=document.activeElement;
-      const keys=['wgAction','wgFilter','wgMove'];
-      const key=old && host.contains?.(old) && keys.find(k=>old.dataset[k]);
+      const key=old && host.contains?.(old) && old.dataset.wgAction && 'wgAction';
       const target=key && old.dataset[key], value=old?.value;
       host.innerHTML=team?teamContent(team,ui,ctx,idx.userId):teamsList(idx,ctx);
       persistView();
@@ -302,17 +274,20 @@
     async function refresh(force=false) {
       const seq=++reading,id=ui.id;
       try {
-        const next=await group().loadIndex();
+        const next=(!id || !idx || force)?await group().loadIndex({refresh:force || !id}):idx;
         if(seq!==reading||!active())return;
         const allowed=id && next.teams.some(t=>t.id===id);
-        const data=allowed?await group().loadTeam(id):null;
+        const data=allowed?await group().readView(id,ui.tab==='goals'?'goals':'meta',ui.tab==='members'?{invitations:true}:{}):null;
         if(seq!==reading||!active())return;
-        if(id && !allowed){ui.id='';ui.member='';ui.goal='';ui.tab='activities';}
+        if(id && !allowed){ui.id='';ui.tab='members';}
         idx=next;team=data;
+        const target=data?.id || '';
+        if(observing!==target){unwatch();observing=target;unwatch=observeVisibility(host,()=>{if(!working)refresh();},target,data?.revision);}
         const stamp=JSON.stringify([next,data,ui,canEdit(ctx)]);
         if(force||signature!==stamp){signature=stamp;paint();}
       } catch(err) {
         if(seq!==reading||!active())return;
+        if(id && err.code==='ACCESS'){ui.id='';idx=null;team=null;return refresh(true);}
         idx=null;team=null;signature='';
         host.innerHTML=back('Equipo','home')+'<header class="jt-head"><h1>Mis equipos</h1></header><section class="panel wg-panel"><p class="wg-empty" role="status">'+
           esc(err.message || 'No se pudieron cargar tus equipos.')+'</p><div class="wg-retry">'+button('refresh','Reintentar')+'</div></section>';
@@ -323,46 +298,33 @@
       working=true;host.setAttribute('aria-busy','true');
       try {
         const res=await group().run(action,args);
-        if(action==='create' && res?.id) {ui.id=res.id;ui.tab='members';ui.member='';ui.goal='';}
-        if(action==='accept' && idx) {ui.id=idx.invitations.find(i=>i.id===args.id)?.teamId || '';ui.tab='activities';}
-        if(action==='leave') {ui.id='';ui.member='';ui.goal='';}
+        if(action==='create' && res?.id) {ui.id=res.id;ui.tab='members';}
+        if(action==='accept' && idx) {ui.id=idx.invitations.find(i=>i.id===args.id)?.teamId || '';ui.tab='members';}
+        if(action==='leave') {ui.id='';}
         if(message)ctx.toast(message);
         await refresh(true);return res;
       } catch(err){await refresh(true);throw err;}
       finally{working=false;host.removeAttribute('aria-busy');}
     }
+    async function sendInvitation(args) {
+      if(working || !canEdit(ctx) || !active()) throw new Error('La edición no está disponible.');
+      working=true;host.setAttribute('aria-busy','true');
+      try {
+        const result=await window.JStore.sendTeamInvitation(args);
+        if(!active())return;
+        ctx.toast(result.status==='sent' ? result.reused?'El correo ya se había enviado.':'Correo enviado. La invitación está pendiente de aceptación.' : 'Envío en curso. Puedes consultar el estado en Invitaciones pendientes.');
+      } catch(error) {
+        if(!active())return;
+        if(!error.invitationId)throw error;
+        ctx.toast('Invitación pendiente de aceptación. '+error.message);
+      } finally {
+        working=false;host.removeAttribute('aria-busy');
+        if(active())await refresh(true);
+      }
+    }
     function confirm(title,description,label,handler) {
       formDialog(ctx,title,'<p class="wg-help">'+esc(description)+'</p>',label,handler);
     }
-    async function move(recordId,status) {
-      const row=team?.records.find(r=>r.id===recordId && r.kind==='note');
-      if(!row || !Object.hasOwn(lanes,status) || status===row.data.lane || !canEdit(ctx))return;
-      await change('move_note',{teamId:team.id,recordId:row.id,status,version:row.version},'Nota movida.');
-    }
-    host.addEventListener('change',async e=>{
-      const part=e.target.dataset.wgFilter;
-      if(part==='member'||part==='goal'){ui[part]=e.target.value;paint();return;}
-      if(e.target.dataset.wgMove)try{await move(e.target.dataset.wgMove,e.target.value);}catch(err){ctx.toast(err.message);}
-    });
-    host.addEventListener('dragstart',e=>{
-      const note=e.target.closest('[data-wg-note]');
-      if(!note||!canEdit(ctx))return;
-      drag=note.dataset.wgNote;
-      e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',drag);
-    });
-    const clearDrag=()=>{drag=null;host.querySelectorAll('.wg-drag-over').forEach(el=>el.classList.remove('wg-drag-over'));};
-    host.addEventListener('dragover',e=>{
-      const lane=e.target.closest('[data-wg-lane]');
-      if(!drag || !lane || !canEdit(ctx))return;
-      e.preventDefault();e.dataTransfer.dropEffect='move';
-      host.querySelectorAll('.wg-drag-over').forEach(el=>el.classList.remove('wg-drag-over'));lane.classList.add('wg-drag-over');
-    });
-    host.addEventListener('drop',async e=>{
-      const lane=e.target.closest('[data-wg-lane]'),id=drag;clearDrag();
-      if(!lane||!id)return;
-      e.preventDefault();try{await move(id,lane.dataset.wgLane);}catch(err){ctx.toast(err.message);}
-    });
-    host.addEventListener('dragend',clearDrag);
     host.addEventListener('click',async event=>{
       const pressed=event.target.closest('[data-wg-action]');
       if(!pressed || working)return;
@@ -370,11 +332,11 @@
       try {
         if(action==='home'){ctx.navigate('team');return;}
         if(action==='list'||action==='team'){
-          ui.id=action==='team'?id:'';ui.tab='activities';ui.member='';ui.goal='';
+          ui.id=action==='team'?id:'';ui.tab='members';
           await refresh(true);return;
         }
         if(action==='refresh'){await refresh(true);return;}
-        if(action==='tab'&&team&&Object.hasOwn(tabs,id)){ui.tab=id;paint();return;}
+        if(action==='tab'&&team&&Object.hasOwn(tabs,id)){ui.tab=id;await refresh();return;}
         if(action==='record'&&team){await openRecord(ctx,team.id,id);return;}
         if(action==='show-goal'&&team){await openGoal(ctx,team.id,id);return;}
         if(!canEdit(ctx)||!idx)return;
@@ -390,7 +352,8 @@
             return;
           }
           if(team.role!=='admin')return;
-          if(action==='invite') contactPicker(ctx,values=>change('invite',{teamId,...values},'Invitación creada. Puedes compartir el enlace desde Invitaciones pendientes.'));
+          if(action==='invite') contactPicker(ctx,values=>sendInvitation({teamId,...values}));
+          else if(action==='send-invite' && team.invitations.some(inv=>inv.id===id)) await sendInvitation({teamId,invitationId:id,resend:true});
           else if(action==='rename') formDialog(ctx,'Renombrar equipo',field('Nombre del equipo','<input name="name" value="'+esc(team.name)+'" required maxlength="120">'),'Guardar nombre',
             ({name})=>change('rename',{teamId,name:name.trim()},'Nombre actualizado.'));
           else if(action==='goal') formDialog(ctx,'Nuevo objetivo',field('Nombre del objetivo','<input name="title" maxlength="120" required autocomplete="off">'),'Crear objetivo',
@@ -410,7 +373,6 @@
         }
       } catch(err){ctx.toast(err.message || 'No se pudo completar la acción.');}
     });
-    observeVisibility(host,()=>{if(!working && !drag)refresh();});
     return refresh(true);
   }
   window.JWorkgroups={render,openRecord,openGoal,reset};

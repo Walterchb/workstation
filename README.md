@@ -8,6 +8,8 @@ Agenda personal para planificar antes de las 08:00, registrar el tiempo efectivo
 
 Extrae el contenido del ZIP de actualización sobre la carpeta del repositorio que contiene `index.html`. En GitHub Desktop revisa **Changes**, crea el commit y pulsa **Push origin**. El ZIP incluye los archivos de la actualización. Tu instalación sigue usando los valores de conexión de su propio `config.js`.
 
+Para actualizar una instalación con Mis equipos al selector global, sigue la [guía de espacios](./docs/espacios.html).
+
 Para activar las funciones colaborativas, instala primero la migración y actualiza la función del chat. [Guía de Mis equipos](./docs/mis-equipos.html)
 
 ## Acceder a la agenda

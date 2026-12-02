@@ -10,11 +10,16 @@
         if (!index) index = window.JCollab.loadIndex().catch(error => { index = null; throw error; });
         return index;
       },
-      team(id) {
-        if (!teams.has(id)) {
-          teams.set(id,window.JCollab.loadTeam(id).catch(error => { teams.delete(id); throw error; }));
+      team(id,sourceId='',kind='activity') {
+        const key=JSON.stringify([id,sourceId,kind]);
+        if (!teams.has(key)) {
+          const action=kind==='activity'?'threads':'meta';
+          teams.set(key,window.JCollab.readView(id,action,{sourceId,kind}).catch(error => { teams.delete(key); throw error; }));
         }
-        return teams.get(id);
+        return teams.get(key);
+      },
+      record(id,sourceId,kind) {
+        return window.JCollab.readView(id,'record',{sourceId,kind});
       }
     };
   }
@@ -39,11 +44,11 @@
   }
 
   function ownRecord(team, userId, kind, sourceId) {
-    return team.records.find(record => record.sourceId === sourceId && record.kind === kind && record.authorId === userId);
+    return (team.self ? [team.self] : team.records).find(record => record.sourceId === sourceId && record.kind === kind && record.authorId === userId);
   }
 
   function foreignUpdates(row, userId) {
-    return row?.linked !== false && row?.updates?.some(update => update.authorId !== userId);
+    return row?.linked !== false && (row?.foreignUpdates || row?.updates?.some(update => update.authorId !== userId));
   }
 
   const protectedText = 'El registro tiene actualizaciones firmadas por otros integrantes. Puedes corregir su contenido y conservar el historial en ese equipo.';
@@ -55,12 +60,12 @@
     const index = await session.index();
     for (const row of removed) {
       if (!index.teams.some(team => team.id === row.share.teamId)) continue;
-      const team = await session.team(row.share.teamId);
+      const team = await session.record(row.share.teamId,row.id,kind);
       if (foreignUpdates(ownRecord(team,index.userId,kind,row.id),index.userId)) throw new Error('«'+row.title+'». '+protectedText);
     }
   }
 
-  function bind(host, {kind, sourceId, share, originalTeamId, onChange, session = createSession()}) {
+  function bind(host, {kind, sourceId, share, originalTeamId, onChange, suggestions, session = createSession()}) {
     if (!host) return;
     let value = share && {...share}, index, generation = 0, frozen = false;
     const activity = kind === 'activity';
@@ -112,6 +117,14 @@
       more.replaceChildren();
       if (!id) {
         explain(index.teams.length ? '' : 'Puedes crear o aceptar un equipo en Equipo → Mis equipos.');
+        const links=suggestions?.();
+        for (const team of index.teams.filter(team=>links?.[team.id])) {
+          const suggest=document.createElement('button');
+          suggest.type='button'; suggest.textContent='Compartir con '+team.name;
+          suggest.title='Tu objetivo está vinculado con este equipo';
+          suggest.onclick=()=>switchTeam(team.id);
+          help.append(suggest);
+        }
         return;
       }
       if (!index.teams.some(team => team.id === id)) {
@@ -122,7 +135,7 @@
         'El equipo verá el título, el detalle, el tema, la fecha de revisión y la columna de esta tarjeta.';
       explain(message);
       try {
-        const team = await session.team(id);
+        const team = await session.team(id,sourceId,kind);
         if (token !== generation || !host.isConnected) return;
         if (id === originalTeamId && ownRecord(team,index.userId,kind,sourceId)?.linked === false) {
           frozen = true;
@@ -158,6 +171,8 @@
     function switchTeam(id) {
       picker.value = id;
       value = id ? {teamId:id} : undefined;
+      const target=suggestions?.()?.[id];
+      if (value && target) value.goalId=target;
       onChange(value && {...value}); choose();
     }
 
@@ -169,7 +184,7 @@
       const previous = index.teams.find(team => team.id === old);
       if (previous) {
         try {
-          const team = await session.team(old);
+          const team = await session.record(old,sourceId,kind);
           if (!host.isConnected || token !== generation) return;
           if (foreignUpdates(ownRecord(team,index.userId,kind,sourceId),index.userId)) { explain(protectedText); return; }
         } catch {

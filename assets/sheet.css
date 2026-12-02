@@ -313,3 +313,11 @@ html:has(dialog.jsheet[open]) { overflow: hidden; }
 .activity-suggestions strong, .activity-suggestions small {display:block; line-height:1.35;}
 .activity-suggestions strong {font-size:.84rem; font-weight:650;}
 .activity-suggestions small {margin-top:2px; font-size:.72rem; color:#49616f;}
+
+.jsheet-head-actions {display:flex;align-items:center;gap:8px;flex:none}
+@media (max-width:520px) {
+  .jsheet-head {gap:5px;align-items:center}
+  .jsheet-head-actions {gap:3px}
+  .jsheet-head-actions .jsheet-modes button {padding-inline:4px;font-size:.71rem}
+  .jsheet-head-actions .icon-btn {width:28px;min-width:28px}
+}

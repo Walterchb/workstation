@@ -357,3 +357,6 @@
   .wc-view:is([data-wc-view="day"],[data-wc-view="week"]) { gap:6px; }
   .wc-view:is([data-wc-view="day"],[data-wc-view="week"]) .wc-month-head { padding-block:5px; }
 }
+
+.wso-content { display:contents; }
+.wso-loading,.wso-error { margin:12px 0; padding:12px; color:var(--muted); }

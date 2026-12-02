@@ -238,7 +238,7 @@
     const s = summarize(ctx.state, range);
     const pct = s.planned ? `${Math.round(100 * s.fulfilled / s.planned)}%` : '—';
     el.innerHTML = `<div class="ji-page"><header class="ji-head"><div><h1>Análisis</h1><p>Tiempo invertido, avances y resultados por período.</p></div><div class="ji-actions"><button class="btn ghost" data-csv>${ctx.icon('download', 16)} Exportar CSV</button><button class="btn primary" data-print>${ctx.icon('file-text', 16)} Informe gerencial</button></div></header>
-      <div data-analysis-scope></div>${rangeControls(ctx, range)}<div class="ji-kpis${s.achieved.length ? '' : ' compact'}">${metric('Tiempo registrado', formatTime(s.total), s.spaces.length ? `${formatTime(s.activityMinutes)} de actividades · ${formatTime(s.spaceMinutes)} de espacios` : 'Suma de tramos cerrados', 'clock', 'teal', ctx)}${metric('Cumplimiento del plan', pct, s.planned ? `${s.fulfilled} de ${s.planned} planificadas cumplidas` : 'Sin actividades planificadas', 'check-circle', 'blue', ctx)}${metric('Trabajo imprevisto', formatTime(s.unplannedMinutes), label(s.unplanned, 'actividad imprevista', 'actividades imprevistas'), 'layers', 'amber', ctx)}${s.achieved.length ? metric('Objetivos alcanzados', String(s.achieved.length), 'Con resultado fechado en el período', 'flag', 'violet', ctx) : ''}</div>
+      ${rangeControls(ctx, range)}<div class="ji-kpis${s.achieved.length ? '' : ' compact'}">${metric('Tiempo registrado', formatTime(s.total), s.spaces.length ? `${formatTime(s.activityMinutes)} de actividades · ${formatTime(s.spaceMinutes)} de espacios` : 'Suma de tramos cerrados', 'clock', 'teal', ctx)}${metric('Cumplimiento del plan', pct, s.planned ? `${s.fulfilled} de ${s.planned} planificadas cumplidas` : 'Sin actividades planificadas', 'check-circle', 'blue', ctx)}${metric('Trabajo imprevisto', formatTime(s.unplannedMinutes), label(s.unplanned, 'actividad imprevista', 'actividades imprevistas'), 'layers', 'amber', ctx)}${s.achieved.length ? metric('Objetivos alcanzados', String(s.achieved.length), 'Con resultado fechado en el período', 'flag', 'violet', ctx) : ''}</div>
       <div class="ji-charts">${filters.period === 'day' ? dayChart(s) : chart(s)}${composition(s)}</div>
       <section class="panel ji-panel" data-distribution><header class="ji-panel-head ji-distribution-head"><div><h2 data-distribution-title>Tiempo por ${filters.grouping === 'categories' ? 'categoría' : 'objetivo general'}</h2><p>Participación sobre el tiempo registrado en actividades</p></div><div class="ji-switch" role="group" aria-label="Agrupar el tiempo por">${[['goals','Por objetivo general'],['categories','Por categoría']].map(([id, text]) => `<button type="button" data-grouping="${id}" aria-pressed="${filters.grouping === id}" aria-controls="ji-distribution-table">${text}</button>`).join('')}</div></header><div id="ji-distribution-table">${distributionTable(s, filters.grouping, true)}</div></section>
       <div class="ji-bottom"><section class="panel ji-panel"><header class="ji-panel-head"><div><h2>Comentarios de las actividades</h2><p>Detalle y estado de ejecución en el período</p></div></header>${s.evidence.length ? evidenceList(s, s.evidence, true) : empty('Los comentarios de tus actividades aparecerán aquí.')}</section>${s.achieved.length ? `<section class="panel ji-panel"><header class="ji-panel-head"><div><h2>Resultados alcanzados</h2><p>Resultados que confirmaste en tus objetivos generales</p></div></header>${achievedList(s.achieved)}</section>` : ''}</div></div>`;
@@ -277,16 +277,10 @@
       busy=true;
       try {await check();} finally {busy=false;}
     }
-    const interval=window.setInterval(refresh,35000);
-    document.addEventListener('visibilitychange',refresh);
-    window.addEventListener('focus',refresh);
-    window.addEventListener('workance:teams-changed',refresh);
+    window.addEventListener('workance:space-data-changed',refresh);
     function stop() {
       active=false;
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange',refresh);
-      window.removeEventListener('focus',refresh);
-      window.removeEventListener('workance:teams-changed',refresh);
+      window.removeEventListener('workance:space-data-changed',refresh);
     }
     return stop;
   }
@@ -298,21 +292,15 @@
     if (sharedReport?.open) sharedReport.close();
   }
 
-  function scopeControls(host,teams,team,ctx) {
+  function scopeControls(host,team,ctx) {
     const option=(id,title,current)=>`<option value="${esc(id)}"${id===current?' selected':''}>${esc(title)}</option>`;
-    const people=team ? window.JTeamInsights.members(team) : [];
-    host.innerHTML='<div class="ji-scope-controls"><label>Perspectiva<select data-analysis-team>'+
-      option('','Mi trabajo',perspective.teamId)+(teams.length ? '<optgroup label="Mis equipos">'+teams.map(t=>option(t.id,t.name,perspective.teamId)).join('')+'</optgroup>' : '')+'</select></label>'+
-      (team ? '<label>Integrante<select data-analysis-member>'+option('','Todo el equipo',perspective.memberId)+
-        people.map(p=>option(p.id,p.name,perspective.memberId)).join('')+'</select></label>'+
-        '<label>Objetivo de equipo<select data-analysis-goal>'+option('','Todos los objetivos',perspective.goalId)+team.goals.map(g=>option(g.id,g.title,perspective.goalId)).join('')+'</select></label>' : '')+'</div>';
-    host.querySelector('[data-analysis-team]').onchange=e=>{
-      Object.assign(perspective,{teamId:e.target.value,memberId:'',goalId:''});ctx.render();
-    };
-    if (team) {
-      host.querySelector('[data-analysis-member]').onchange=e=>{perspective.memberId=e.target.value;ctx.render();};
-      host.querySelector('[data-analysis-goal]').onchange=e=>{perspective.goalId=e.target.value;ctx.render();};
-    }
+    const people=window.JTeamInsights.members(team);
+    host.innerHTML='<div class="ji-scope-controls"><label>Integrante<select data-analysis-member>'+option('','Todo el equipo',perspective.memberId)+
+      people.map(p=>option(p.id,p.name,perspective.memberId)).join('')+'</select></label>'+
+      '<label>Objetivo del equipo<select data-analysis-goal>'+option('','Todos los objetivos',perspective.goalId)+
+      team.goals.map(g=>option(g.id,g.title,perspective.goalId)).join('')+'</select></label></div>';
+    host.querySelector('[data-analysis-member]').onchange=e=>{perspective.memberId=e.target.value;ctx.render();};
+    host.querySelector('[data-analysis-goal]').onchange=e=>{perspective.goalId=e.target.value;ctx.render();};
   }
 
   function teamMetrics(s) {
@@ -396,15 +384,21 @@
   }
 
   async function analysisView(el,ctx) {
+    const teamId=ctx.space?.id || '';
+    if (perspective.teamId!==teamId) {
+      leaveAnalysis();
+      Object.assign(perspective,{teamId,memberId:'',goalId:''});
+    }
     const generation=++analysisGeneration;
     stopAnalysisWatch?.();
     stopAnalysisWatch=null;
-    if (!perspective.teamId || !ctx.user || !window.JCollab) {
+    if (!teamId) {
       personalAnalysis(el,ctx);
+      return;
     } else {
       if (filters.lastDate && filters.lastDate!==ctx.date) filters.anchor=ctx.date;
       filters.lastDate=ctx.date;
-      el.innerHTML=`<div class="ji-page"><header class="ji-head"><div><h1>Análisis</h1><p>Trabajo compartido por el equipo.</p></div><button class="btn primary" data-team-report disabled>${ctx.icon('file-text',16)} Informe gerencial</button></header>
+      el.innerHTML=`<div class="ji-page"><header class="ji-head"><div><h1>Análisis</h1><p>${esc(ctx.space.name)}</p></div><button class="btn primary" data-team-report disabled>${ctx.icon('file-text',16)} Informe gerencial</button></header>
         <div data-analysis-scope></div>${rangeControls(ctx,getRange(ctx.date))}<div class="ji-team-results" data-team-results role="region" aria-label="Resultados del equipo"><p role="status">Cargando los aportes del equipo…</p></div></div>`;
       bindRange(el,ctx,getRange(ctx.date));
     }
@@ -420,32 +414,32 @@
       button.disabled=true;
       button.onclick=null;
       scopeHost.replaceChildren();
-      body.innerHTML='<p role="status">No se pudo consultar el equipo con esta cuenta.</p><button class="btn ghost" data-retry-team>Reintentar</button> <button class="btn ghost" data-personal>Mi trabajo</button>';
+      body.innerHTML='<p role="status">No se pudo consultar el equipo con esta cuenta.</p><button class="btn ghost" data-retry-team>Reintentar</button>';
       body.querySelector('[data-retry-team]').onclick=()=>ctx.render();
-      body.querySelector('[data-personal]').onclick=()=>{Object.assign(perspective,{teamId:'',goalId:'',memberId:''});ctx.render();};
     }
     try {
-      const index=await window.JCollab.loadIndex();
-      if (!current()) return;
-      if (!perspective.teamId) {
-        scopeControls(scopeHost,index.teams,null,ctx);
-        return;
-      }
       const scope={...perspective}, range=getRange(ctx.date), period=filters.period;
-      let lastContent='';
+      let snapshot=null;
       async function readTeam() {
-        const team=await window.JCollab.loadTeam(scope.teamId);
-        return {team,summary:window.JTeamInsights.summarize(team,range,scope)};
+        if (snapshot) {
+          const fresh=await window.JCollab.readView(teamId,'revision');
+          if (!current()) throw new Error('Cambió el espacio activo.');
+          if (fresh.revision===snapshot.team.revision) return snapshot;
+        }
+        const team=await window.JCollab.readView(teamId,'analysis',{from:range.from,to:range.to});
+        if (!current()) throw new Error('Cambió el espacio activo.');
+        snapshot={team,summary:window.JTeamInsights.summarize(team,range,scope)};
+        return snapshot;
       }
+      let shown=null;
       async function refreshView() {
         if (!current() || sharedReport?.open) return;
         try {
           const {team,summary}=await readTeam();
           if (!current()) return;
-          const fingerprint=JSON.stringify([window.JTeamInsights.members(team),team.goals,summary],(_,v)=>v instanceof Map ? [...v] : v);
-          if (lastContent===fingerprint) return;
-          lastContent=fingerprint;
-          scopeControls(scopeHost,index.teams,team,ctx);
+          if (shown===team) return;
+          shown=team;
+          scopeControls(scopeHost,team,ctx);
           teamDashboard(body,team,range,ctx,summary);
           button.disabled=false;
         } catch {unavailable();}
@@ -949,12 +943,13 @@
       return `<details class="ji-activity-group" data-activity-history="${esc(group.key)}"${opened ? ' open' : ''}>
         <summary>${ctx.icon('chevron-right',15)}<strong>${esc(group.title)}</strong>
         <span class="ji-activity-summary"><span>${label(group.records.length,'registro','registros')}</span><span>${esc(formatTime(group.minutes))}</span><span>${group.latest?'Última jornada':'Programada'} · <time datetime="${esc(date)}">${esc(shortDate(date,true))}</time></span></span></summary>
+        ${ctx.canEdit?.() !== false ? '<button type="button" class="wsa-history-share" data-share-goal-history="'+esc(group.key)+'">'+ctx.icon('team',14)+' Compartir esta actividad e historial</button>' : ''}
         <div class="ji-record-timeline">${opened ? recordTimeline(group,ctx) : ''}</div>
       </details>`;
     }).join('');
     const action = inDirectory ? `<button type="button" class="ji-goal-sheet-link" data-goal-detail="${esc(goal.id)}">Ver ficha del objetivo ${ctx.icon('arrow-up-right',14)}</button>` : '';
     return `<section class="ji-activity-browser" data-history-for="${esc(goal.id)}">
-      <header><div><span class="ji-history-totals">${label(activities.size,'actividad','actividades')} · ${label(tasks.length,'registro','registros')}</span></div>${action}</header>
+      <header><div><span class="ji-history-totals">${label(activities.size,'actividad','actividades')} · ${label(tasks.length,'registro','registros')}</span></div><div class="wsa-goal-actions">${ctx.canEdit?.() !== false ? '<button type="button" class="btn ghost" data-share-goal-history>'+ctx.icon('team',14)+' Compartir objetivo e historial</button>' : ''}${action}</div></header>
       ${list || '<p class="ji-log-empty">Este objetivo aún no tiene actividades con horario.</p>'}
     </section>`;
   }
@@ -979,6 +974,9 @@
       });
       browser.addEventListener('click', event => {
         const button = event.target.closest('button');
+        if (button?.hasAttribute('data-share-goal-history')) {
+          return window.JSpaceActivities.shareGoal(ctx,id,button.dataset.shareGoalHistory || '');
+        }
         if (button?.hasAttribute('data-open-goal-record')) {
           const record = entry.tasks.find(task => task.id === button.dataset.openGoalRecord);
           if (record) openRecord(record,entry.goal,ctx,button);

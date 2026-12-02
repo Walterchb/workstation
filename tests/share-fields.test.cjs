@@ -70,7 +70,7 @@ test('Las lecturas se comparten dentro de un editor y un fallo permite reintenta
   const index = {userId:'me',teams:[]};
   window.JCollab = {
     async loadIndex(){calls++; return index;},
-    async loadTeam(id){calls++; if(fail) throw Error('Sin conexión'); return {id};}
+    async readView(id,action){assert.equal(action,'threads');calls++; if(fail) throw Error('Sin conexión'); return {id};}
   };
   const session = JShareFields.createSession();
   const indices = await Promise.all([session.index(),session.index()]);
@@ -89,7 +89,7 @@ test('Retirar, reasignar o borrar protege actualizaciones de compañeros sin con
   const records = [{kind:'activity',sourceId:original.id,authorId:'otherAuthor',updates:[{authorId:'third'}]},
     {kind:'activity',sourceId:original.id,authorId:'author',updates:[{authorId:'peer'}]}];
   const session = {async index(){return {userId:'author',teams:isMember ? [{id:share.teamId}]:[]};},
-    async team(){teamReads++; return {records};}};
+    async record(){teamReads++; return {records};}};
   await JShareFields.verifyRelease([original],[{...original,title:'Corregido'}],'activity',session);
   assert.equal(teamReads,0);
   for (const next of [[],[other],[{id:original.id}]]) {
@@ -124,6 +124,7 @@ test('El selector confirma la retirada, mantiene el borrador al cancelar y guard
   const session = {async index(){return {userId:'u',teams:[{id:'a',name:'Finanzas'},{id:'b',name:'Control'}]};},
     async team(id){return {id,goals:[],members:[],records:[
       {kind:'activity',id:'r',sourceId:'s',authorId:'u',data:{title:'T',date:'2026-12-01'},updates}]};}};
+  session.record=session.team;
   try {
     JShareFields.bind(host,{kind:'activity',sourceId:'s',share:{teamId:'a',goalId:'g'},originalTeamId:'a',
       onChange:val=>changes.push(val),session});

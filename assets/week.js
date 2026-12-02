@@ -112,7 +112,8 @@
   }
 
   function nameMarkup(task) {
-    return (task.kind === 'space' ? '<span class="jd-space-label">Espacio</span>' : '') + esc(task.title);
+    return (task.kind === 'space' ? '<span class="jd-space-label">Espacio</span>' : '') + esc(task.title) +
+      (task.workspaceAuthor ? ' <small class="wsa-author">'+esc(task.workspaceAuthor)+'</small>' : '');
   }
 
   function planRows(columns,goals,ctx) {
@@ -139,7 +140,7 @@
     const position = 'top:' + y + 'px;height:' + (scale.at(entry.end)-y) + 'px;';
     return '<li class="jw-slot' + (length===0 ? ' jw-point' : '') + (open ? ' jw-open' : '') + '" data-id="' +
       esc(entry.task.id) + '" data-start-minute="' + entry.start + '" data-end-minute="' + entry.end + '" style="' +
-      position + ctx.eventPaint(entry.goal) + '">' +
+      position + (entry.laneStyle || '') + ctx.eventPaint(entry.goal) + '">' +
       '<button class="jw-event" type="button" ' + identity(entry.task.id,entry.index) + ' title="' +
       esc(label) + '" aria-label="' + esc(label) + '">' +
       '<span class="jw-slot-heading"><span class="jw-name">' + nameMarkup(entry.task) + '</span>' +

@@ -124,12 +124,20 @@
     const saveButton = dialog.querySelector('.je-save');
     let busy = false;
     let continuationOpen = false;
-    let share = activity.share;
+    let share = activity.share || (!existing && ctx.space?.id && activity.kind!=='space' ? {teamId:ctx.space.id} : undefined);
     const sharingSession = window.JShareFields?.createSession();
-    window.JShareFields?.bind(dialog.querySelector('[data-share-fields]'), {
+    const drawSharing=()=>window.JShareFields?.bind(dialog.querySelector('[data-share-fields]'), {
       kind:'activity', sourceId:activity.id, share, session:sharingSession, originalTeamId:existing?.share?.teamId,
+      suggestions:()=>ctx.state.goals.find(goal=>goal.id===fields.goalId.value)?.workspaceLinks,
       onChange:value => { share = value; }
     });
+    function selectedGoalChanged() {
+      const link=ctx.state.goals.find(goal=>goal.id===fields.goalId.value)?.workspaceLinks?.[share?.teamId];
+      if (link) share={...share,goalId:link};
+      drawSharing();
+    }
+    fields.goalId.addEventListener('change',selectedGoalChanged);
+    drawSharing();
     let mentionRefs = (activity.mentions || []).map(ref => ({...ref}));
     const mentionMenu = window.JMentions.bind(dialog,{
       state:()=>ctx.state,
@@ -156,6 +164,7 @@
         field => field === fields.title && fields.kind.value !== 'space' && !busy && ctx.canEdit?.() !== false,
         (_, details) => {
           for (const [key,value] of Object.entries(details)) fields[key].value = value;
+          selectedGoalChanged();
         });
     }
     fields.kind.value = activity.kind || 'activity';
@@ -278,6 +287,7 @@
         following = model.task({title:updated.title, context:updated.context, goalId:updated.goalId, kind:updated.kind,
           category:model.categoryForNewTask(ctx.state,updated.category), priority:updated.priority, origin:'Planificada', date:fields.nextDate.value,
           status:'Pendiente',done:false,comment:'',segments:[]});
+        if (ctx.space?.id && updated.share && following.kind!=='space') following.share={...updated.share};
         model.setMeeting(following, updated.meeting);
         window.JMentions.copy(updated,following);
       }

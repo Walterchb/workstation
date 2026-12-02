@@ -48,7 +48,7 @@
 
   function calendarsForView(state, view) {
     const list = calendars(state);
-    if (view !== 'month') return [...list, activityCalendar];
+    if (state.spaceCalendar === true || view !== 'month') return [...list, activityCalendar];
     // Los calendarios que ya se usaban en Mes conservan su nombre, sus eventos y su suscripción.
     const monthly = list.find(cal => cal.name.trim().toLowerCase() === 'workance') ||
       list.find(cal => cal.name.trim().toLowerCase() === 'workhub') ||

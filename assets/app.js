@@ -12,11 +12,32 @@
   let session=null, state=null, saving=false, clockHandle;
   const mark='<img src="./assets/icons/mark.svg" width="37" height="37" alt="">';
   let lastChatView = {};
+  let renderedRoute = '', bellTimer = null, bellSpace = '';
+  const currentSpace = () => window.JSpaces.current();
+  const hasTeam = () => !!currentSpace().id;
+  const visibleTasks = () => hasTeam() ? (window.JSpaceActivities.visibleTasks(currentSpace().id) || []) : state.tasks;
+  function validContext(ctx) { return !!state && ctx.isCurrentSpace(); }
+  function refreshBell(force=false) {
+    const button=root.querySelector('[data-reviews]');
+    if (!button || !state) return;
+    if (!hasTeam()) { clearTimeout(bellTimer);bellTimer=null;bellSpace='';window.JReviews.update(button,state,openCalendarEvent);return; }
+    // La primera pintura del módulo tiene prioridad sobre los avisos de fondo.
+    if (bellSpace!==currentSpace().id && !force) {
+      if (!bellTimer) bellTimer=setTimeout(()=>{bellTimer=null;refreshBell(true);},900);
+      return;
+    }
+    clearTimeout(bellTimer);bellTimer=null;bellSpace=currentSpace().id;
+    const ctx=getContext();
+    window.JSpaceTools.notices(ctx,force).then(data=>{
+      if(validContext(ctx)) window.JReviews.update(button,data,ctx.openCalendarEvent);
+    }).catch(()=>{if(validContext(ctx)){button.querySelector('span').hidden=true;}});
+  }
+
   let personalRead = null, personalRefreshPending = false;
 
   function chatView() {
     if (session?.mode !== 'cloud' || !session.user?.id) return {};
-    return view === 'chat' ? lastChatView : window.JChatView.read(parentViews[view] === 'team' ? 'team' : view,date,root.querySelector('.stage'),state);
+    return view === 'chat' ? lastChatView : window.JChatView.read(parentViews[view] === 'team' ? 'team' : view,date,root.querySelector('.stage'),hasTeam()?null:state);
   }
   window.WorkStationChatContext = Object.freeze({get:chatView});
 
@@ -66,6 +87,7 @@
 
   function navigate(next) {
     if(!titles[next])return;
+    if(hasTeam() && (next==='categories' || next==='teamAreas')) next=next==='categories'?'goals':'team';
     if(next==='chat' && view!=='chat') lastChatView=chatView();
     const wasOpen=!!root.querySelector('.rail.is-open');
     if(wasOpen) toggleMenu(false);
@@ -149,7 +171,8 @@
 
   function openSearch() {
     if(!state || document.querySelector('dialog[open]'))return;
-    window.JSearch.open(getContext());
+    if (hasTeam()) window.JSpaceTools.search(getContext());
+    else window.JSearch.open(getContext());
   }
 
   function openSearchTask(id) {
@@ -175,7 +198,9 @@
 
   function openChatSource(source) {
     if(!state || !source || typeof source.id!=='string')return;
+    if ((source.teamId || '')!==currentSpace().id) {notify('La cita corresponde a otro espacio.');return;}
     if (source.teamId) {
+      if (source.type === 'event') return window.JSpaceOrganizer.openEvent(source.id,getContext());
       if (source.type === 'goal') return window.JWorkgroups.openGoal(getContext(),source.teamId,source.id);
       return window.JWorkgroups.openRecord(getContext(),source.teamId,source.recordId || source.id);
     }
@@ -207,11 +232,16 @@
   }
 
   function getContext() {
-    const day=date;
-    return {state,user:session?.user,date:day,canEdit:mobileEdit.canEdit,setDate,mutate,refreshPersonal,toast:notify,render,icon,navigate,openSearch,openSearchTask,openSearchNote,openCalendarEvent,openChatSource,askChat,
+    const day=date, space=currentSpace(), version=window.JSpaces.version(), user=session?.user;
+    const isCurrentSpace=()=>space.id===currentSpace().id && version===window.JSpaces.version() && user===session?.user && session?.mode==='cloud';
+    return {state,user,date:day,space,isCurrentSpace,canEdit:()=>isCurrentSpace() && mobileEdit.canEdit(),setDate,mutate:change=>isCurrentSpace()?mutate(change):Promise.resolve(false),refreshPersonal,toast:notify,render,icon,navigate,openSearch,openSearchTask:space.id?id=>window.JWorkgroups.openRecord(getContext(),space.id,id):openSearchTask,
+      openSearchNote:space.id?id=>window.JWorkgroups.openRecord(getContext(),space.id,id):openSearchNote,
+      openCalendarEvent:space.id?id=>window.JSpaceOrganizer.openEvent(id,getContext()):openCalendarEvent,openChatSource,askChat,
       updateTaskField:(id,field,value)=>updateTaskField(day,id,field,value),
       updateTaskFieldForDate:updateTaskField,
       openTask:(id=null,defaults={})=>{
+        if (!isCurrentSpace()) return;
+        if (space.id) return id ? window.JWorkgroups.openRecord(getContext(),space.id,id) : window.JSpaceActivities.edit(getContext());
         if (mobileEdit.canEdit()) return window.JEditor.open(id,defaults,getContext());
         if (id) openSearchTask(id);
       }};
@@ -243,7 +273,7 @@
     let short=fmt(date,{day:'numeric',month:'short'});
     let long=fmt(date,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
     if(week) {
-      const days=window.JWeek.days(state,date);
+      const days=window.JWeek.days({tasks:visibleTasks()},date);
       const start=days[0], end=days[days.length-1];
       const sameMonth=start.slice(0,7)===end.slice(0,7);
       const first=fmt(start,sameMonth?{day:'numeric'}:{day:'numeric',month:'short'});
@@ -286,8 +316,8 @@
     const daysInMonth=new Date(Date.UTC(firstDay.getUTCFullYear(),firstDay.getUTCMonth()+1,0)).getUTCDate();
     const inCalendar=view==='calendar';
     const last=calendarMonth+'-'+String(daysInMonth);
-    const events=inCalendar?window.JWorkCalendar.visibleEvents(state,undefined,first,last):[];
-    const marked=new Set(inCalendar?[]:state.tasks.map(x=>x.date));
+    const events=inCalendar?(hasTeam()?window.JSpaceOrganizer.calendarEvents(currentSpace().id,first,last):window.JWorkCalendar.visibleEvents(state,undefined,first,last)):[];
+    const marked=new Set(inCalendar?[]:visibleTasks().map(x=>x.date));
     let body=['L','M','M','J','V','S','D'].map(x=>'<span class="cal-weekday" aria-hidden="true">'+x+'</span>').join('')+'<span></span>'.repeat(blanks);
     const today=model.today();
     for(let d=1;d<=daysInMonth;d++) {
@@ -318,9 +348,9 @@
   function updateStatus() {
     const badge=root.querySelector('.account-mode');
     if(!badge||!session)return;
-    badge.textContent=saving?'Guardando…':'Cuenta privada';
+    badge.textContent=saving?'Guardando…':hasTeam()?'En equipo':'Cuenta privada';
     badge.title='Tus registros se guardan en Supabase';
-    const active=state?.tasks.find(t=>t.segments.some(s=>!s.end));
+    const active=visibleTasks().find(t=>t.segments?.some(s=>!s.end));
     const running=root.querySelector('.work-running');
     running.hidden=!active;
     if(active) {
@@ -348,7 +378,13 @@
   function render() {
     if(!state||!root.querySelector('.stage'))return;
     mobileEdit.sync(render);
-    const el=root.querySelector('.stage');
+    const route=currentSpace().id+'|'+view;
+    let el=root.querySelector('.stage');
+    if (renderedRoute!==route) {
+      window.JSpaceOrganizer.leave();
+      if (renderedRoute) {const fresh=el.cloneNode(false);el.replaceWith(fresh);el=fresh;}
+      renderedRoute=route;
+    }
     root.querySelectorAll('[data-view]').forEach(btn=>{
       if(btn.dataset.view===(parentViews[view] || view))btn.setAttribute('aria-current','page');
       else btn.removeAttribute('aria-current');
@@ -358,7 +394,12 @@
     const modes=root.querySelector('#work-modes');
     modes.hidden=view!=='agenda';
     if(!modes.hidden) window.JAgenda.renderModes(modes,getContext());
-    if(view==='agenda') window.JAgenda.render(el,getContext());
+    if(hasTeam() && view==='agenda') window.JSpaceActivities.renderAgenda(el,getContext());
+    else if(hasTeam() && view==='goals') window.JSpaceActivities.renderGoals(el,getContext());
+    else if(hasTeam() && view==='notes') window.JSpaceOrganizer.renderNotes(el,getContext());
+    else if(hasTeam() && view==='calendar') window.JSpaceOrganizer.renderCalendar(el,getContext());
+    else if(hasTeam() && view==='team') window.JWorkgroups.render(el,getContext(),currentSpace().id);
+    else if(view==='agenda') window.JAgenda.render(el,getContext());
     else if(view==='notes') window.JNotes.render(el,getContext());
     else if(view==='calendar') window.JWorkCalendar.render(el,getContext());
     else if(view==='chat') window.JChat.render(el,getContext());
@@ -369,7 +410,7 @@
     else window.JInsights.render(el,getContext(),view);
     if(session?.mode==='cloud') window.JChatWidget.update(view,getContext());
     updateContext(el); renderCalendar(); updateProfile(); updateStatus(); updateDateTools();
-    window.JReviews.update(root.querySelector('[data-reviews]'),state,openCalendarEvent);
+    refreshBell();
   }
 
   function updateProfile() {
@@ -393,22 +434,48 @@
   function shell() {
     root.innerHTML='<div class="app-shell"><button type="button" class="backdrop" aria-label="Cerrar navegación"></button><aside id="side-menu" class="rail" aria-label="Menú de Workance">'+
       '<div class="brandbar">'+mark+'<span>Workance</span><button class="close-menu" aria-label="Cerrar menú">'+icon('x')+'</button></div>'+
+      '<div class="ws-switch" data-space-switch></div>'+
       '<nav class="rail-nav" aria-label="Vistas principales">'+[['agenda','clipboard'],['calendar','calendar'],['notes','notes-board'],['goals','target'],['team','team'],['analysis','bar-chart'],['chat','sparkles']].map(([v,i])=>'<button data-view="'+v+'">'+icon(i,19)+titles[v]+'</button>').join('')+'</nav>'+
       '<section class="cal-wrap" aria-label="Calendario de jornadas"></section>'+
       '<div class="rail-bottom"><div class="rail-user"><button class="profile-trigger" data-profile type="button" aria-label="Editar perfil" aria-haspopup="dialog"><span class="monogram" aria-hidden="true"></span><span class="usercopy"><b></b><span class="account-mode" role="status"></span></span>'+icon('pencil',13)+'</button>'+
       '<button data-logout aria-label="Cerrar sesión" title="Cerrar sesión">'+icon('logout',18)+'</button></div></div></aside>'+
-      '<div class="shell-content"><header class="workbar"><div class="toolbar-left"><button class="hamburger icon-btn" aria-label="Abrir menú" aria-controls="side-menu" aria-expanded="false">'+icon('menu',20)+'</button><nav class="work-context" aria-label="Ubicación actual"></nav></div>'+
+      '<div class="shell-content"><header class="workbar"><div class="toolbar-left"><button class="hamburger icon-btn" aria-label="Abrir menú" aria-controls="side-menu" aria-expanded="false">'+icon('menu',20)+'</button><button type="button" class="ws-mobile" data-mobile-space aria-label="Cambiar espacio">Personal</button><nav class="work-context" aria-label="Ubicación actual"></nav></div>'+
       '<div id="work-modes" data-agenda-modes></div><div class="bar-right"><div class="work-quick-actions"><span class="work-running" hidden></span>'+
       '<button class="work-search" data-work-search type="button" aria-label="Buscar en Workance" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">'+icon('search',16)+'<span>Buscar</span></button>'+
       '<button class="wr-trigger" data-reviews type="button" aria-label="Notificaciones" aria-haspopup="dialog">'+icon('bell',17)+'<span aria-hidden="true" hidden></span></button>'+
       '<button type="button" class="mobile-edit-toggle" data-mobile-edit-toggle hidden></button></div>'+
       dateTools()+'</div></header><main id="main" tabindex="-1" class="stage"></main></div></div>';
     root.querySelector('[data-mobile-edit-toggle]').onclick=()=>mobileEdit.toggle(render);
+    window.JSpaces.mount(root.querySelector('[data-space-switch]'),{
+      canSwitch:()=>{
+        if(saving || document.querySelector('dialog[open]')) {notify('Termina la edición o cierra la ventana para cambiar de espacio.');return false;}
+        return true;
+      },
+      onSelect:()=>{
+        for(const d of document.querySelectorAll('dialog[open]')) d.close();
+        clearTimeout(bellTimer);bellTimer=null;bellSpace='';
+        window.JSpaceTools.reset(); window.JSpaceActivities.reset(); lastChatView={};
+        if(view==='categories')view='goals';
+        if(view==='teamAreas' || view==='teamGroups')view='team';
+        const bell=root.querySelector('[data-reviews] span');
+        if(bell)bell.hidden=true;
+        if(root.querySelector('.rail.is-open'))toggleMenu(false);
+        render();
+      }, manage:()=>navigate('teamGroups'),notify
+    });
+    root.querySelector('[data-mobile-space]').onclick=()=>{toggleMenu(true);window.JSpaces.openMenu();};
     const findButton=root.querySelector('[data-work-search]');
     findButton.title='Buscar ('+(/Mac|iPad|iPhone/.test(navigator.platform||'')?'⌘':'Ctrl')+' + K)';
     findButton.onclick=openSearch;
     const reviews=root.querySelector('[data-reviews]');
-    reviews.onclick=()=>window.JReviews.open(reviews,getContext());
+    reviews.onclick=async()=>{
+      const ctx=getContext();
+      if(!ctx.space.id) return window.JReviews.open(reviews,ctx);
+      try {
+        const current=await window.JSpaceTools.notices(ctx,true);
+        if(validContext(ctx))window.JReviews.open(reviews,{...ctx,state:current});
+      } catch(error){if(validContext(ctx))notify(error.message);}
+    };
     const tools=root.querySelector('.jd-heading-tools');
     tools.querySelectorAll('[data-step]').forEach(button=>button.onclick=()=>showDay(model.shiftDate(date,Number(button.dataset.step)*(weeklyAgenda()?7:1))));
     tools.querySelector('[data-go-today]').onclick=()=>{showDay(model.today());tools.querySelector('input').focus();};
@@ -429,7 +496,8 @@
     clearTimeout(clockHandle);
     function tick() {
       clockHandle=setTimeout(tick,60000-Date.now()%60000);
-      window.JReviews.update(reviews,state,openCalendarEvent);
+      refreshBell();
+      if(hasTeam())return;
       if(saving||view!=='agenda'||document.querySelector('dialog[open]'))return;
       const today=model.today();
       const visible=weeklyAgenda()?window.JWeek.days(state,date).includes(today):date===today;
@@ -573,6 +641,9 @@
 
   function accept(opened) {
     if(!opened.user || opened.user.id!==session?.user?.id) {
+      window.JSpaces.reset(opened.user?.id || null);
+      window.JSpaceTools.reset();window.JSpaceActivities.reset();window.JSpaceOrganizer.leave();
+      renderedRoute='';
       window.JCollab?.reset();
       window.JWorkgroups?.reset?.();
       personalRefreshPending = false;
@@ -610,7 +681,7 @@
   });
   document.addEventListener('visibilitychange',()=>{
     const button=root.querySelector('[data-reviews]');
-    if(!document.hidden && button && state) window.JReviews.update(button,state,openCalendarEvent);
+    if(!document.hidden && button && state) refreshBell();
   });
   window.addEventListener('workance:teams-changed',event=>{
     if (state && event.detail?.action === 'move_note') void refreshPersonal();
@@ -622,6 +693,8 @@
       navigate('teamGroups');
     }
   });
+  window.addEventListener('workance:calendar-markers',()=>{if(state && hasTeam()){renderCalendar();updateDateTools();updateStatus();}});
+  window.addEventListener('workance:space-data-changed',()=>{if(state && hasTeam())refreshBell(true);});
   mobileEdit.connect(render);
   boot();
 })();

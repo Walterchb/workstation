@@ -162,3 +162,5 @@
   .jn-card-head h3 button { padding-block:5px; }
 }
 @media (max-width:410px) { .jn-field-row { grid-template-columns:1fr; } .jn-fields,.jn-dialog :is(header,footer) { padding:14px; } }
+
+.jn-card-head .jn-edit-own { margin-left:auto; padding:3px; width:24px; height:24px; flex-shrink:0; }

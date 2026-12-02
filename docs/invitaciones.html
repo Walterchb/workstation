@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es-PE"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Correo de invitaciones · Workance</title><link rel="stylesheet" href="../assets/base.css">
+<style>
+body{background:#f3f6f8;color:#233948}main{max-width:780px;margin:28px auto;padding:clamp(20px,4vw,44px);background:white;border:1px solid #d5e1e8;border-radius:5px}
+h1{font-size:clamp(1.65rem,4vw,2.2rem);margin:0 0 12px}h2{font-size:1.15rem;margin:25px 0 8px}p,li,dd{font-size:.94rem;line-height:1.6}
+li+li{margin-top:10px}dt{font-weight:650;margin-top:10px}dd{margin-left:0}a{color:#086b64}code{overflow-wrap:anywhere}@media(max-width:600px){main{margin:0}}
+</style></head><body><main>
+<h1>Activar el correo de invitaciones</h1>
+<p>Workance envía el mensaje cuando un administrador pulsa <b>Invitar</b> en los integrantes de un equipo. Las invitaciones pendientes de la versión anterior disponen de <b>Enviar correo</b>.</p>
+<h2>Instalación</h2>
+<ol>
+<li>En Resend, agrega un dominio de envío que controles. Puedes usar un subdominio como <code>correo.workance.app</code>. Copia en tu panel DNS los registros exactos que indique Resend y espera a que el dominio aparezca verificado. Crea una clave con permiso de envío para ese dominio. <a href="https://resend.com/docs/dashboard/domains/introduction">Verificar un dominio en Resend</a>.</li>
+<li>En <b>Supabase → Edge Functions → Secrets</b> guarda <code>RESEND_API_KEY</code> con esa clave, <code>WORKANCE_INVITE_FROM</code> con el remitente autorizado (por ejemplo <code>Workance &lt;equipos@correo.workance.app&gt;</code>) y <code>WORKANCE_APP_URL</code> con la URL HTTPS de tu web (por ejemplo <code>https://workance.app/</code>). Si usas GitHub Pages con subcarpeta, inclúyela en la URL. Las credenciales se guardan en los secretos del servidor.</li>
+<li>La <a href="./espacios.html">actualización de espacios</a> instala el registro del correo al ejecutar <code>instalacion/espacios.sql</code>. Si ya completaste ese paso, continúa con la función de envío.</li>
+<li>En <b>Supabase → Edge Functions</b> crea una función llamada <code>workance-invite</code>. Reemplaza <code>index.ts</code> por el contenido íntegro de <a href="../instalacion/workance-invite/index.ts"><code>instalacion/workance-invite/index.ts</code></a> y pulsa <b>Deploy</b>. La función usa la identidad de la sesión y las credenciales internas de Supabase para registrar el envío.</li>
+<li>Publica los archivos web. Para comprobar el circuito usa una cuenta de prueba que controles y que todavía pueda ingresar al equipo. Desde <b>Equipo → Mis equipos → Integrantes</b>, pulsa <b>Invitar persona</b>, escribe el correo de la cuenta y confirma. Abre el enlace recibido e inicia sesión en Workance con esa dirección verificada para aceptar.</li>
+</ol>
+<h2>Qué muestra la pantalla</h2>
+<dl>
+<dt>Pendiente de aceptación</dt><dd>La cuenta invitada todavía puede aceptar desde Mis equipos. Una invitación vence a los 14 días.</dd>
+<dt>Correo enviado</dt><dd>El proveedor aceptó el mensaje. Si aún no aparece en el buzón, revisa spam o correo no deseado y consulta el resultado de entrega en Resend → Emails.</dd>
+<dt>Falló el envío</dt><dd>La invitación permanece disponible. Revisa el dominio, el remitente, la clave y los límites del proveedor. Luego pulsa <b>Reintentar envío</b>.</dd>
+<dt>Envío sin confirmar</dt><dd>Workance recibió una respuesta incompleta o se interrumpió la conexión. Revisa el envío en Resend. Si corresponde, usa <b>Reenviar correo</b>. Los reintentos inmediatos reutilizan la misma solicitud cuando el resultado es incierto.</dd>
+</dl>
+<p>El enlace dirige a la pantalla de invitaciones. La persona debe entrar con la cuenta asociada al correo y aceptar para obtener acceso. Si quiere registrarse por primera vez, puede solicitar una cuenta de Workance a su administrador.</p>
+</main></body></html>

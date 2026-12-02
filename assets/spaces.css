@@ -1,0 +1,20 @@
+.rail .brandbar { padding-bottom:14px; }
+.ws-switch { position:relative; margin:0 15px 15px; flex:none; }
+.ws-current, .ws-options button { width:100%; display:flex; align-items:center; gap:9px; font:inherit; text-align:left; }
+.ws-current { color:#edf3f8; font-size:.86rem; font-weight:650; padding:8px 10px; border:1px solid #46525d; background:#27323b; border-radius:5px; }
+.ws-current:hover, .ws-current[aria-expanded=true] { background:#333f49; }
+.ws-current [data-space-name], .ws-options button span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ws-glyph { display:grid; place-items:center; color:#c8d8df; }
+.ws-options { position:absolute; z-index:12; inset:calc(100% + 5px) 0 auto; background:#fff; color:#233849; padding:4px; border:1px solid #cbd6dc; border-radius:5px; box-shadow:0 5px 18px #17232c20; max-height:55vh; overflow:auto; }
+.ws-options[hidden],.ws-mobile[hidden]{ display:none; }
+.ws-options button { background:transparent; border:0; padding:8px 6px; color:inherit; font-size:.83rem; border-radius:3px; }
+.ws-options button:hover,.ws-options button:focus-visible {background:#edf2f5;}
+.ws-options [aria-checked=true] {color:#086b65; font-weight:700;}
+.ws-options [data-space-manage] {border-top:1px solid #dae2e7; border-radius:0; margin-top:3px;}
+.ws-options small { font-size:.76rem; padding:4px 7px; display:block; }
+.ws-mobile { display:none; }
+@media(max-width:860px){.ws-mobile{display:block;max-width:clamp(74px,26vw,160px);border:0;background:transparent;font:inherit;font-weight:700;font-size:.8rem;color:#284856;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;padding:5px 3px}.workbar .toolbar-left:has(.ws-mobile) .work-context{display:none}.ws-switch{margin-bottom:8px}}
+.jsearch-list [data-row]{display:flex;align-items:baseline;gap:10px;width:100%;min-width:0;text-align:left;padding:9px 11px;background:#fff;border:0;border-bottom:1px solid #e4eaed;color:#263845;font:inherit}
+.jsearch-list [data-row]:is(:hover,:focus-visible){background:#edf4f5}
+.jsearch-list [data-row] b{flex:1;font-size:.85rem;overflow-wrap:anywhere}
+.jsearch-list [data-row] small{color:#5a6e79;font-size:.75rem}

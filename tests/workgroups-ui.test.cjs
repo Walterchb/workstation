@@ -21,7 +21,7 @@ function mount(getRole='member',edit=true) {
     ]};
   const index={teams:[{id:'team1',name:team.name,role:getRole}],invitations:[{id:'new',teamId:'team2',teamName:'Operaciones',role:'member'}],userId:'me'};
   const calls=[];
-  window.JCollab={loadIndex:async()=>index,loadTeam:async()=>team,run:async (action,args)=>{calls.push([action,args]);}};
+  window.JCollab={loadIndex:async()=>index,readView:async()=>team,watchRevision:()=>()=>{},run:async (action,args)=>{calls.push([action,args]);}};
   const ctx={user:{id:'me'},canEdit:()=>edit,toast:noop,navigate:noop};
   const click=(action,value)=>handlers.click({target:{closest:()=>({dataset:{wgAction:action},value})}});
   const change=(dataset,value)=>handlers.change({target:{dataset,value}});
@@ -38,36 +38,26 @@ test('el correo del contacto es opcional, válido y editable sin cambiar su iden
   assert.equal(JTeamModel.resolve(s,'person',id).email,undefined);
 });
 
-test('mis equipos abre los aportes compartidos y un cambio del equipo llama al RPC con la versión de la tarjeta',async()=>{
-  const a=mount();
+test('Mis equipos gestiona integrantes y objetivos sin descargar el historial de las actividades',async()=>{
+  const a=mount(); const reads=[];
+  const read=JCollab.readView;
+  JCollab.readView=(id,action,args)=>{reads.push(action);return read(id,action,args);};
   await JWorkgroups.render(a.stage,a.ctx);
   assert.match(a.host.innerHTML,/invitaciones recibidas/i);
-  assert.match(a.host.innerHTML,/Mercado &amp; Tasas/);
   await a.click('team','team1');
-  assert.match(a.host.innerHTML,/Registrar &lt;avance&gt;/);
-  assert.doesNotMatch(a.host.innerHTML,/private-row/);
-  await a.click('tab','members');
-  assert.doesNotMatch(a.host.innerHTML,/data-wg-action="(?:role|remove|invite)"/);
-  await a.click('tab','notes');
-  assert.match(a.host.innerHTML,/Pendiente de firma/);
-  await a.change({wgMove:'n'},'resolved');
-  assert.deepEqual(a.calls,[['move_note',{teamId:'team1',recordId:'n',status:'resolved',version:3}]]);
-  await a.change({wgFilter:'member'},'me');
-  assert.doesNotMatch(a.host.innerHTML,/Pendiente de firma/);
+  assert.match(a.host.innerHTML,/Administradora/);
+  assert.doesNotMatch(a.host.innerHTML,/data-wg-action="(?:role|remove|invite)"|Registrar &lt;avance/);
+  await a.click('tab','goals');
+  assert.match(a.host.innerHTML,/Bono &amp; 2/);
+  assert.deepEqual(reads,['meta','goals']);
   a.host.isConnected=false;
 });
 
-test('el modo lectura conserva el tablero y sus filtros sin controles de mutación',async()=>{
+test('el modo lectura abre el equipo activo directamente y protege sus opciones de administración',async()=>{
   const a=mount('admin',false);
-  await JWorkgroups.render(a.stage,a.ctx);
-  assert.doesNotMatch(a.host.innerHTML,/data-wg-action="(?:create|accept)"/);
-  await a.click('team','team1');await a.click('tab','notes');
-  assert.match(a.host.innerHTML,/Pendiente de firma/);
-  assert.doesNotMatch(a.host.innerHTML,/data-wg-move|draggable=/);
-  await a.change({wgMove:'n'},'resolved');assert.deepEqual(a.calls,[]);
-  await a.click('tab','members');
+  await JWorkgroups.render(a.stage,a.ctx,'team1');
   assert.match(a.host.innerHTML,/Administradora/);
-  assert.doesNotMatch(a.host.innerHTML,/data-wg-action="(?:role|invite|leave|remove)"/);
+  assert.doesNotMatch(a.host.innerHTML,/data-wg-action="(?:role|invite|leave|remove|rename)"/);
   a.host.isConnected=false;
 });
 
@@ -75,11 +65,11 @@ test('una revalidación luego de la baja retira el contenido del equipo y una re
   const a=mount();
   await JWorkgroups.render(a.stage,a.ctx);await a.click('team','team1');
   let release;
-  const original=JCollab.loadTeam;
-  JCollab.loadTeam=()=>new Promise(done=>{release=done;});
+  const original=JCollab.readView;
+  JCollab.readView=()=>new Promise(done=>{release=done;});
   const stale=a.click('refresh');
   await new Promise(r=>setImmediate(r));
-  a.index.teams=[];JCollab.loadTeam=original;
+  a.index.teams=[];JCollab.readView=original;
   await a.click('refresh');release(a.team);await stale;
   assert.doesNotMatch(a.host.innerHTML,/Registrar &lt;avance&gt;|Mercado &amp; Tasas/);
   assert.match(a.host.innerHTML,/Equipos a los que pertenezco/);

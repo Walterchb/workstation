@@ -43,10 +43,18 @@ function rig(options={}) {
     if(url.startsWith(env.SUPABASE_URL)) {
       assert.equal(init.headers.Authorization,'Bearer session');
       if(url.endsWith('/auth/v1/user')) {log.auth++;return Response.json({id:member,role:'authenticated'});}
-      assert.ok(url.endsWith('/rpc/workance_teams'),'Nunca consulta la agenda personal en equipo');
-      const sent=JSON.parse(init.body); log.rpc.push(sent); assert.equal(sent.p_action,'team');
+      assert.ok(url.endsWith('/rpc/workance_space'),'Resuelve las consultas en el espacio activo');
+      const sent=JSON.parse(init.body); log.rpc.push(sent); assert.equal(sent.p_args.teamId,teamId);
       if(rpcStatus!==200) return new Response('private-err',{status:rpcStatus});
-      return Response.json(team);
+      if (sent.p_action==='meta') return Response.json({...team,records:[],revision:1});
+      if (sent.p_action==='metrics') return Response.json({id:teamId,records:[],metrics:{taskCount:517,taskMinutes:4230,spaceCount:8,spaceMinutes:240}});
+      if (sent.p_action==='refs') {
+        const ids=new Set(sent.p_args.references.map(s=>s.id));
+        return Response.json({...team,revision:1,records:team.records.filter(r=>ids.has(r.id) || r.updates.some(u=>ids.has(u.id)))
+          .map(r=>({...r,updates:r.updates.filter(u=>ids.has(u.id))})),events:(team.events||[]).filter(e=>ids.has(e.id))});
+      }
+      assert.equal(sent.p_action,'chat');
+      return Response.json({...team,revision:1,total:options.large ? 600 : team.records.length,hasMore:!!options.large});
     }
     assert.equal(url,'https://api.openai.com/v1/responses');
     const body=JSON.parse(init.body);log.ai.push(body);
@@ -83,7 +91,8 @@ for(const [label,handler] of [['modular',createHandler],['editor de Supabase',da
   const res=await app.run({message:'¿Cómo evolucionó?',team:{teamId,memberId:B,references:[{type:'task',id:ra},{type:'update',id:up},{type:'note',id:foreign}]}});
   assert.equal(res.status,200);const data=await res.json();
   assert.deepEqual(data.sources,[{number:1,type:'update',id:up,title:'Contrato',date:today,teamId,recordId:ra}]);
-  assert.deepEqual(app.log.rpc,[{p_action:'team',p_args:{teamId}}]);
+  assert.deepEqual(app.log.rpc.map(r=>r.p_action),['refs','chat']);
+  assert.equal(app.log.rpc[1].p_args.memberId,B);
 });
 test('el corte de un día excluye las actualizaciones posteriores incluso al reabrir citas de un turno previo',async()=>{
   const app=rig({answer(body,round) {
@@ -97,4 +106,49 @@ test('el corte de un día excluye las actualizaciones posteriores incluso al rea
   }});
   const resp=await app.run({message:'¿Qué se hizo ayer?',team:{teamId,references:[{type:'update',id:up}]}});
   assert.equal(resp.status,200);
+});
+
+test('una consulta del período visible pide solo ese rango en el servidor y conserva los eventos del espacio',async()=>{
+  const event={id:uuid(20),teamId,authorId:A,authorName:'Ana',title:'Reunión del equipo',startDate:day,endDate:today,startTime:'11:00',endTime:'11:20'};
+  const team={...snapshot(),events:[event]};
+  const app=rig({team,answer(body,round) {
+    if (round===1) return {type:'function_call',name:'consultar_equipo',call_id:'c',arguments:JSON.stringify(query({type:'event'}))};
+    const result=JSON.parse(body.input.at(-1).output);
+    assert.equal(result.total,1);assert.equal(result.records[0].title,event.title);
+    return {type:'message',content:[{type:'output_text',text:'Hay una reunión [1].'}]};
+  }});
+  const res=await app.run({message:'¿Qué reuniones hay en el período visible?',team:{teamId,period:{from:today,to:today}}});
+  assert.equal(res.status,200);const body=await res.json();
+  assert.equal(body.sources[0].type,'event');
+  assert.equal(app.log.rpc[0].p_action,'meta');
+  assert.deepEqual(app.log.rpc[1].p_args,{teamId,from:today,to:today,kind:'event',limit:80,offset:0});
+});
+
+test('un saludo sin herramientas ni referencias lee sólo el catálogo del espacio',async()=>{
+  const app=rig();assert.equal((await app.run()).status,200);
+  assert.deepEqual(app.log.rpc,[{p_action:'meta',p_args:{teamId}}]);
+});
+
+test('una consulta demasiado extensa identifica la cobertura parcial en vez de afirmar un total',async()=>{
+  const app=rig({large:true,answer(body,round){
+    if (round===1) return {type:'function_call',name:'consultar_equipo',call_id:'c',arguments:JSON.stringify(query())};
+    const result=JSON.parse(body.input.at(-1).output);
+    assert.equal(result.incompleto,true);assert.ok(!Object.hasOwn(result,'total'));assert.ok(!Object.hasOwn(result,'taskMinutes'));
+    return {type:'message',content:[{type:'output_text',text:'Podemos acotar por fecha.'}]};
+  }});
+  assert.equal((await app.run({message:'¿Cuáles son todas las actividades desde el inicio del equipo?'})).status,200);
+  assert.deepEqual(app.log.rpc.filter(r=>r.p_action==='chat').map(r=>r.p_args.offset),[0,80,160]);
+});
+
+test('el cálculo de dedicación envía filtros al servidor y evita paginar los registros del equipo',async()=>{
+  const app=rig({answer(body,round) {
+    if (round===1) return {type:'function_call',name:'consultar_equipo',call_id:'metric',arguments:JSON.stringify(query({type:'metrics',goal:'Financiamiento',status:'Culminado'}))};
+    const result=JSON.parse(body.input.at(-1).output);
+    assert.equal(result.metrics.taskCount,517);assert.equal(result.metrics.spaceMinutes,240);assert.deepEqual(result.records,[]);
+    return {type:'message',content:[{type:'output_text',text:'Constan 517 actividades.'}]};
+  }});
+  const res=await app.run({message:'¿Cuánto tiempo registré en el período visible?',team:{teamId,memberId:A,period:{from:day,to:today}}});
+  assert.equal(res.status,200);
+  assert.deepEqual(app.log.rpc.map(r=>r.p_action),['meta','metrics']);
+  assert.deepEqual(app.log.rpc[1].p_args,{teamId,from:day,to:today,memberId:A,goalId:g,status:'Culminado'});
 });

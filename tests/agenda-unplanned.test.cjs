@@ -64,12 +64,18 @@ test('Imprevistas filtra filas sin hora y tramos en Horario y Lista sin duplicar
   assert.deepEqual(a.ids(),['con-hora','con-hora','sin-hora','tarea-planificada','almuerzo']);
 });
 
-test('Semana mantiene su alcance; al volver al día se recupera el filtro y al cambiar de cuenta se limpia',()=>{
+test('Semana comparte el filtro Imprevistas, combina objetivo y estado, y lo limpia al cambiar de cuenta',()=>{
   const a=openAgenda();
   a.toggle(); a.mode('week');
-  assert.doesNotMatch(a.html(),/data-jd-unplanned/);
+  assert.match(a.html(),/data-jd-unplanned aria-pressed="true"/);
+  assert.equal(a.week().filtered,true);
+  assert.deepEqual(Array.from(a.week().visibleWeekTasks,row=>row.id),['con-hora','sin-hora','dia-siguiente']);
+  a.filter('goal','b'); a.filter('status','En proceso');
+  assert.deepEqual(Array.from(a.week().visibleWeekTasks,row=>row.id),['sin-hora']);
+  a.clear();
   assert.equal(a.week().filtered,false);
   assert.equal(a.week().visibleWeekTasks.length,5);
+  a.toggle();
   a.mode('calendar');
   assert.match(a.html(),/data-jd-unplanned aria-pressed="true"/);
   a.toggle();

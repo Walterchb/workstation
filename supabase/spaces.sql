@@ -1,0 +1,301 @@
+-- Ejecutar después de teams.sql. Las lecturas por vista usan la cuenta autenticada.
+begin;
+alter table workance_private.teams add column if not exists revision bigint not null default 1;
+alter table workance_private.teams add column if not exists revision_tx bigint;
+alter table workance_private.goals add column if not exists space_color text check (space_color ~ '^#[A-Fa-f0-9]{6}$');
+alter table workance_private.members add column if not exists display_label text;
+update workance_private.members m set display_label=workance_private.display_name(m.user_id) where display_label is null;
+
+create index if not exists records_by_day on workance_private.records(team_id,(data->>'date')) where kind='activity';
+create index if not exists notes_by_review on workance_private.records(team_id,(data->>'reviewDate')) where kind='note';
+create index if not exists updates_by_date on workance_private.updates(created_at,record_id);
+
+create or replace function workance_private.bump_space_revision(p_team uuid)
+returns void language sql security definer set search_path='' as $$
+    update workance_private.teams set revision=revision+1,revision_tx=txid_current()
+    where id=p_team and revision_tx is distinct from txid_current();
+$$;
+create or replace function workance_private.space_revision_trigger()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare target uuid;
+begin
+    if tg_table_schema='workance_private' and tg_table_name='updates' then
+        select r.team_id into target from workance_private.records r
+        where r.id=case when tg_op='DELETE' then old.record_id else new.record_id end;
+    else
+        target:=case when tg_op='DELETE' then old.team_id else new.team_id end;
+    end if;
+    perform workance_private.bump_space_revision(target);
+    return null;
+end;
+$$;
+do $$ declare tbl text; begin
+    foreach tbl in array array['records','members','updates','goals','invitations'] loop
+        execute format('drop trigger if exists space_changed on workance_private.%I',tbl);
+        execute format('create trigger space_changed after insert or update or delete on workance_private.%I for each row execute function workance_private.space_revision_trigger()',tbl);
+    end loop;
+end $$;
+
+create or replace function workance_private.space_name_changed()
+returns trigger language plpgsql security definer set search_path='' as $$
+begin
+    if new.name is distinct from old.name and new.revision_tx is distinct from txid_current() then
+        new.revision:=old.revision+1; new.revision_tx:=txid_current();
+    end if;
+    return new;
+end;
+$$;
+drop trigger if exists space_renamed on workance_private.teams;
+create trigger space_renamed before update of name on workance_private.teams
+for each row execute function workance_private.space_name_changed();
+
+create or replace function workance_private.member_display()
+returns trigger language plpgsql security definer set search_path='' as $$
+begin
+    new.display_label:=workance_private.display_name(new.user_id);
+    return new;
+end;
+$$;
+drop trigger if exists space_member_name on workance_private.members;
+create trigger space_member_name before insert on workance_private.members for each row execute function workance_private.member_display();
+create or replace function workance_private.profile_changed()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare label text;
+begin
+    if tg_op='UPDATE' and old.document#>>'{profile,name}' is not distinct from new.document#>>'{profile,name}' then return null; end if;
+    label:=workance_private.display_name(new.user_id);
+    update workance_private.members set display_label=label where user_id=new.user_id and display_label is distinct from label;
+    return null;
+end;
+$$;
+drop trigger if exists space_profile_name on jornada_private.agendas;
+create trigger space_profile_name after insert or update of document on jornada_private.agendas for each row execute function workance_private.profile_changed();
+
+-- Contratos opcionales de las migraciones de calendario y correo. Reinstalar no las sobrescribe.
+do $$ begin
+ if to_regprocedure('workance_private.invite_delivery(uuid)') is null then
+     execute $sql$create function workance_private.invite_delivery(uuid) returns jsonb language sql stable set search_path='' as 'select ''{}''::jsonb'$sql$;
+ end if;
+ if to_regprocedure('workance_private.note_order(uuid)') is null then
+     execute $sql$create function workance_private.note_order(uuid) returns jsonb language sql stable set search_path='' as 'select ''{}''::jsonb'$sql$;
+ end if;
+ if to_regprocedure('workance_private.space_chat_events(uuid,jsonb)') is null then
+     execute $sql$create function workance_private.space_chat_events(uuid,jsonb) returns jsonb language sql stable set search_path='' as 'select ''[]''::jsonb'$sql$;
+ end if;
+end $$;
+
+create or replace function workance_private.space_row(r workance_private.records, payload jsonb, updates jsonb default '[]')
+returns jsonb language sql stable set search_path='' as $$
+  select jsonb_build_object('id',r.id,'sourceId',r.source_id,'kind',r.kind,'authorId',r.author_id,
+    'authorName',r.author_name,'goalId',r.goal_id,'threadId',r.thread_id,'assigneeId',r.assignee_id,'data',payload,
+    'version',r.version,'linked',r.linked,'createdAt',r.created_at,'updatedAt',r.updated_at,
+    'lastMovedBy',r.moved_by,'lastMovedAt',r.moved_at,'updates',coalesce(updates,'[]'));
+$$;
+create or replace function workance_private.space_fold(t text)
+returns text language sql immutable parallel safe set search_path='' as $$
+  select translate(lower(coalesce(t,'')),'áéíóúü','aeiouu');
+$$;
+create or replace function workance_private.space_updates(rid uuid,lo timestamptz,hi timestamptz,member uuid,refs jsonb)
+returns jsonb language sql stable set search_path='' as $$
+ select coalesce(jsonb_agg(jsonb_build_object('id',u.id,'authorId',u.author_id,'authorName',u.author_name,
+       'createdAt',u.created_at,'text',u.body) order by u.created_at,u.id),'[]')
+ from workance_private.updates u where u.record_id=rid and (lo is null or u.created_at>=lo)
+ and (hi is null or u.created_at<hi) and (member is null or u.author_id=member)
+ and (refs is null or exists(select 1 from jsonb_array_elements(refs) ref where ref->>'type'='update' and ref->>'id'=u.id::text));
+$$;
+
+create or replace function workance_private.space_action(p_action text,p_args jsonb)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+ actor uuid:=auth.uid(); tid uuid:=nullif(p_args->>'teamId','')::uuid; gid uuid:=nullif(p_args->>'goalId','')::uuid;
+ person uuid:=nullif(p_args->>'memberId','')::uuid;
+ from_day date:=nullif(p_args->>'from','')::date; to_day date:=nullif(p_args->>'to','')::date;
+ cutoff_from timestamptz:=from_day::timestamp at time zone 'America/Lima'; cutoff_to timestamptz:=(to_day+1)::timestamp at time zone 'America/Lima';
+ label text; team_role text; rev bigint; res jsonb; people jsonb; objectives jsonb; inv jsonb:='[]'; rows jsonb:='[]'; events jsonb:='[]';
+ inv_self jsonb; selected workance_private.records%rowtype; term text:=workance_private.space_fold(btrim(p_args->>'query'));
+ lim integer:=greatest(1,least(120,coalesce((p_args->>'limit')::integer,80))); skip_n integer:=greatest(0,coalesce((p_args->>'offset')::integer,0));
+ refs jsonb:=p_args->'references'; allowed jsonb:='[]'; cnt bigint:=0;
+begin
+ if actor is null then raise exception using errcode='42501',message='Inicia sesión para consultar el espacio.'; end if;
+ if p_action='catalog' then
+   select lower(btrim(u.email)) into label from auth.users u where u.id=actor and u.email_confirmed_at is not null;
+   if label is null then raise exception using errcode='42501',message='Ingresa con una cuenta de correo verificada.'; end if;
+   return jsonb_build_object('userId',actor,'teams',(
+       select coalesce(jsonb_agg(jsonb_build_object('id',t.id,'name',t.name,'role',m.role,'revision',t.revision) order by t.name,t.id),'[]')
+       from workance_private.members m join workance_private.teams t on t.id=m.team_id where m.user_id=actor
+   ),'invitations',(
+       select coalesce(jsonb_agg(jsonb_build_object('id',i.id,'teamId',t.id,'teamName',t.name,'role',i.role,'expiresAt',i.expires_at)
+        order by t.name,t.id),'[]') from workance_private.invitations i join workance_private.teams t on t.id=i.team_id
+        where i.email=label and i.expires_at>now()
+   ));
+ end if;
+ select t.name,m.role,t.revision into label,team_role,rev from workance_private.members m join workance_private.teams t on t.id=m.team_id
+ where m.team_id=tid and m.user_id=actor;
+ if not found then raise exception using errcode='42501',message='No tienes acceso a ese espacio.'; end if;
+ res:=jsonb_build_object('id',tid,'name',label,'role',team_role,'revision',rev);
+ if p_action='revision' then return res; end if;
+ if p_action='linkGoal' then
+    label:=btrim(p_args->>'title');
+    if coalesce(length(label),0) not between 1 and 120 then raise exception using errcode='22023',message='Escribe un nombre de objetivo de hasta 120 caracteres.'; end if;
+    -- Respeta el mismo orden de locks que las altas/bajas del equipo. Todos los integrantes pueden vincular su objetivo personal.
+    perform 1 from workance_private.teams t where t.id=tid for update;
+    if not exists(select 1 from workance_private.members m where m.team_id=tid and m.user_id=actor) then
+      raise exception using errcode='42501',message='No tienes acceso a ese espacio.';
+    end if;
+    insert into workance_private.goals(team_id,title,space_color) values(tid,label,
+      case when p_args->>'color' ~ '^#[a-fA-F0-9]{6}$' then upper(p_args->>'color') end) on conflict do nothing;
+    select jsonb_build_object('id',g.id,'title',g.title) into res from workance_private.goals g where g.team_id=tid and lower(g.title)=lower(label);
+    return res;
+ end if;
+ if p_action not in ('meta','agenda','analysis','notes','goals','record','threads','chat','metrics','refs','search','reminders') or p_action is null then
+   raise exception using errcode='22023',message='Vista de equipo desconocida.';
+ end if;
+ if (p_action in ('agenda','analysis') and (from_day is null or to_day is null)) or to_day<from_day or
+    (p_action='reminders' and to_day is null) then raise exception using errcode='22023',message='Revisa el período del espacio.'; end if;
+ if p_action='refs' and (jsonb_typeof(refs) is distinct from 'array' or jsonb_array_length(refs)>64) then
+   raise exception using errcode='22023',message='Revisa las referencias de los registros.';
+ end if;
+ -- Una respuesta mínima basta para reutilizar una vista que el cliente ya obtuvo con estos filtros y esta revisión.
+ if p_args->>'ifRevision'=rev::text then return res || '{"unchanged":true}'::jsonb; end if;
+
+ -- Dedicar tiempo a un objetivo y cerrar un entregable son hechos distintos. Sumar por
+ -- registro, antes de agrupar, conserva incluso las actividades sin tramos cerrados.
+ if p_action='metrics' then
+   with measured as materialized (
+     select r.author_id,r.author_name,r.goal_id,coalesce(r.data->>'kind','activity')='space' as is_space,
+       (select coalesce(sum(case when s->>'start' ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+           and s->>'end' ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and s->>'end'>s->>'start'
+         then extract(epoch from ((s->>'end')::time-(s->>'start')::time))/60 else 0 end),0)::bigint
+        from jsonb_array_elements(case when jsonb_typeof(r.data->'segments')='array' then r.data->'segments' else '[]'::jsonb end) s) as minutes
+     from workance_private.records r where r.team_id=tid and r.kind='activity'
+       and (from_day is null or r.data->>'date'>=from_day::text) and (to_day is null or r.data->>'date'<=to_day::text)
+       and (person is null or r.author_id=person) and (gid is null or r.goal_id=gid)
+       and (nullif(p_args->>'threadId','') is null or r.thread_id=(p_args->>'threadId')::uuid)
+       and (nullif(p_args->>'status','') is null or r.data->>'status'=p_args->>'status')
+   ), totals as (
+     select grouping(author_id,goal_id) as dimension, author_id,goal_id,max(author_name) as author_name,
+       jsonb_build_object('taskCount',count(*) filter(where not is_space),'spaceCount',count(*) filter(where is_space),
+         'taskMinutes',coalesce(sum(minutes) filter(where not is_space),0),'spaceMinutes',coalesce(sum(minutes) filter(where is_space),0)) as figures
+     from measured group by grouping sets ((),(author_id),(goal_id))
+   )
+   select t.figures || jsonb_build_object(
+     'byAuthor',coalesce((select jsonb_agg(a.figures||jsonb_build_object('id',a.author_id,'name',coalesce(m.display_label,a.author_name)) order by a.author_id)
+       from totals a left join workance_private.members m on m.team_id=tid and m.user_id=a.author_id where a.dimension=1),'[]'),
+     'byGoal',coalesce((select jsonb_agg(g.figures||jsonb_build_object('id',g.goal_id,'title',coalesce(o.title,'Sin objetivo de equipo')) order by g.goal_id)
+       from totals g left join workance_private.goals o on o.team_id=tid and o.id=g.goal_id where g.dimension=2),'[]'))
+   into rows from totals t where t.dimension=3;
+   return res || jsonb_build_object('records','[]'::jsonb,'metrics',rows);
+ end if;
+
+ select coalesce(jsonb_agg(jsonb_build_object('id',m.user_id,'name',coalesce(m.display_label,'Integrante'),'role',m.role) order by m.role,m.user_id),'[]')
+ into people from workance_private.members m where m.team_id=tid;
+ select coalesce(jsonb_agg(jsonb_build_object('id',g.id,'title',g.title,'color',coalesce(g.space_color,
+    (array['#087F79','#3067B6','#8759A4','#B16B32','#BB5266','#528048'])[1+get_byte(uuid_send(g.id),15)%6])) ||
+    case when p_action='goals' and gid is null then jsonb_build_object('count',(select count(*) from workance_private.records r where r.goal_id=g.id and r.team_id=tid)) else '{}' end
+    order by g.title,g.id),'[]') into objectives from workance_private.goals g where g.team_id=tid
+ and (p_action<>'search' or term<>'' and strpos(workance_private.space_fold(g.title),term)>0);
+ if team_role='admin' and p_action='meta' and p_args->>'invitations'='true' then
+   select coalesce(jsonb_agg(jsonb_build_object('id',i.id,'email',i.email,'displayName',i.display_name,'role',i.role,'expiresAt',i.expires_at) ||
+       workance_private.invite_delivery(i.id) order by i.email),'[]') into inv
+   from workance_private.invitations i where i.team_id=tid and i.expires_at>now();
+ end if;
+
+ if p_action in ('meta','threads') and nullif(p_args->>'sourceId','') is not null then
+   select jsonb_build_object('id',r.id,'sourceId',r.source_id,'authorId',r.author_id,'kind',r.kind,'linked',r.linked,
+     'foreignUpdates',exists(select 1 from workance_private.updates u where u.record_id=r.id and u.author_id<>actor)) into inv_self
+   from workance_private.records r where r.team_id=tid and r.author_id=actor and r.source_id=p_args->>'sourceId' and r.kind=p_args->>'kind';
+   res:=res||jsonb_build_object('self',inv_self);
+ end if;
+ if p_action='agenda' then
+   select coalesce(jsonb_agg(workance_private.space_row(r,r.data) order by r.data->>'date',r.id),'[]') into rows
+   from workance_private.records r where r.team_id=tid and r.kind='activity' and r.data->>'date' between from_day::text and to_day::text
+   and (person is null or r.author_id=person) and (gid is null or r.goal_id=gid);
+ elsif p_action in ('notes','reminders') then
+   select coalesce(jsonb_agg(workance_private.space_row(r,r.data) order by r.created_at,r.id),'[]') into rows
+   from workance_private.records r where r.team_id=tid and r.kind='note' and (p_action='notes' or
+     (nullif(r.data->>'reviewDate','')<=to_day::text and r.data->>'lane'<>'resolved'));
+   if p_action='notes' then res:=res||jsonb_build_object('noteOrder',workance_private.note_order(tid)); end if;
+ elsif p_action='goals' and gid is not null then
+   select coalesce(jsonb_agg(workance_private.space_row(r,r.data) order by r.data->>'date',r.id),'[]') into rows
+   from workance_private.records r where r.team_id=tid and r.goal_id=gid;
+ elsif p_action='threads' then
+   select coalesce(jsonb_agg(workance_private.space_row(s.r,workance_private.pick((s.r).data,array['title','date'])) order by (s.r).data->>'date' desc),'[]') into rows
+   from (select distinct on (r.thread_id) r from workance_private.records r where r.team_id=tid and r.kind='activity'
+     and not (r.source_id=coalesce(p_args->>'sourceId','') and r.author_id=actor)
+     order by r.thread_id,r.data->>'date' desc,r.id) s;
+ elsif p_action='record' then
+   select * into selected from workance_private.records r where r.team_id=tid and ((p_args?'recordId' and r.id=(p_args->>'recordId')::uuid)
+     or (not p_args?'recordId' and r.author_id=actor and r.source_id=p_args->>'sourceId' and r.kind=p_args->>'kind'));
+   if found then
+     rows:=jsonb_build_array(workance_private.record_json(selected));
+     if p_args?'recordId' and selected.thread_id is not null then
+        res:=res||jsonb_build_object('related',(select coalesce(jsonb_agg(workance_private.space_row(r,workance_private.pick(r.data,array['title','date','status'])||jsonb_build_object('segments',r.data->'segments'))),'[]')
+         from workance_private.records r where r.team_id=tid and r.thread_id=selected.thread_id and r.id<>selected.id));
+     end if;
+   end if;
+ elsif p_action='refs' then
+   with requested as (select v->>'type' as k,v->>'id' as id from jsonb_array_elements(refs) as v),
+   parent_ids as (
+    select r.id from workance_private.records r join requested q on r.id::text=q.id and
+      q.k=(case r.kind when 'activity' then 'task' else 'note' end)
+      where r.team_id=tid and (person is null or r.author_id=person or r.assignee_id=person)
+    union select u.record_id from workance_private.updates u join requested q on q.k='update' and u.id::text=q.id
+       join workance_private.records r on r.id=u.record_id and r.team_id=tid where person is null or u.author_id=person)
+   select coalesce(jsonb_agg(workance_private.space_row(r,r.data,workance_private.space_updates(r.id,null,null,person,refs))),'[]') into rows
+   from workance_private.records r join parent_ids offered on offered.id=r.id;
+   events:=workance_private.space_chat_events(tid,p_args);
+   select coalesce(jsonb_agg(v->>'type'||'/'||(v->>'id')),'[]') into allowed from jsonb_array_elements(refs) v
+     where case v->>'type'
+       when 'goal' then exists(select 1 from jsonb_array_elements(objectives) g where g->>'id'=v->>'id')
+       when 'update' then exists(select 1 from jsonb_array_elements(rows) r, jsonb_array_elements(r->'updates') u where u->>'id'=v->>'id')
+       when 'event' then exists(select 1 from jsonb_array_elements(events) e where e->>'id'=v->>'id')
+       else exists(select 1 from jsonb_array_elements(rows) r where r->>'id'=v->>'id' and
+         v->>'type'=case r->>'kind' when 'activity' then 'task' else 'note' end
+         and (person is null or r->>'authorId'=person::text or r->>'assigneeId'=person::text)) end;
+   res:=res||jsonb_build_object('allowedKeys',allowed);
+   if p_args->>'idsOnly'='true' then rows:='[]'; events:='[]'; end if;
+ elsif p_action in ('analysis','chat','search') then
+   if p_action='search' then lim:=least(40,lim); end if;
+   -- Las firmas se seleccionan por su propia fecha y autor, incluso cuando la fila original es anterior.
+   with candidates as (
+     select r as item, greatest(coalesce(r.data->>'date',r.data->>'reviewDate',''),to_char(r.updated_at at time zone 'America/Lima','YYYY-MM-DD')) recent
+     from workance_private.records r where r.team_id=tid and (gid is null or r.goal_id=gid)
+       and (( (person is null or r.author_id=person or r.assignee_id=person)
+         and (from_day is null or coalesce(r.data->>'date',r.data->>'reviewDate')>=from_day::text)
+         and (to_day is null or coalesce(r.data->>'date',r.data->>'reviewDate')<=to_day::text))
+         or exists(select 1 from workance_private.updates u where u.record_id=r.id
+           and (person is null or u.author_id=person) and (cutoff_from is null or u.created_at>=cutoff_from)
+           and (cutoff_to is null or u.created_at<cutoff_to)))
+       and (p_action<>'chat' or (nullif(p_args->>'kind','') is null or r.kind=p_args->>'kind')
+         and (nullif(p_args->>'threadId','') is null or r.thread_id=(p_args->>'threadId')::uuid))
+       and (p_action<>'search' or term<>'')
+       and (term='' or not exists(select 1 from regexp_split_to_table(term,'[[:space:]]+') q
+         where strpos(workance_private.space_fold(concat_ws(' ',r.data->>'title',r.data->>'context',r.data->>'comment',
+           r.data->>'body',r.data->>'topic',r.author_name,r.data->>'category',(select m.display_label from workance_private.members m where m.team_id=tid and m.user_id=r.assignee_id),(select g.title from workance_private.goals g where g.id=r.goal_id))),q)=0
+         and not exists(select 1 from workance_private.updates u where u.record_id=r.id
+           and (person is null or u.author_id=person) and (cutoff_from is null or u.created_at>=cutoff_from)
+           and (cutoff_to is null or u.created_at<cutoff_to) and strpos(workance_private.space_fold(u.author_name||' '||u.body),q)>0)))),
+   paged as (select item from candidates order by recent desc,(item).id limit case when p_action='analysis' then null else lim end offset skip_n)
+   select (select count(*) from candidates),coalesce(jsonb_agg(workance_private.space_row(item,
+       case when p_action='search' then workance_private.pick((item).data,array['title','date','reviewDate','status','topic','lane'])
+         else (item).data end,case when p_action='search' then '[]' else workance_private.space_updates((item).id,cutoff_from,cutoff_to,person,null) end)),'[]')
+     into cnt,rows from paged;
+   res:=res||jsonb_build_object('total',cnt,'hasMore',skip_n+jsonb_array_length(rows)<cnt);
+   if p_action='chat' or (p_action='search' and term<>'') then events:=workance_private.space_chat_events(tid,p_args||jsonb_build_object('limit',lim,'offset',skip_n)); end if;
+ end if;
+ return res||jsonb_build_object('members',people,'goals',objectives,'invitations',inv,'records',rows,'events',events);
+end;
+$$;
+
+create or replace function public.workance_space(p_action text,p_args jsonb default '{}')
+returns jsonb language sql security invoker set search_path='' as $$
+ select workance_private.space_action(p_action,p_args);
+$$;
+revoke all on function workance_private.space_action(text,jsonb),public.workance_space(text,jsonb),workance_private.space_revision_trigger(),
+ workance_private.bump_space_revision(uuid),workance_private.space_name_changed(),workance_private.member_display(),workance_private.profile_changed(),
+ workance_private.invite_delivery(uuid),workance_private.note_order(uuid),workance_private.space_chat_events(uuid,jsonb),
+ workance_private.space_row(workance_private.records,jsonb,jsonb),workance_private.space_fold(text),workance_private.space_updates(uuid,timestamptz,timestamptz,uuid,jsonb)
+ from public,anon,authenticated;
+grant execute on function workance_private.space_action(text,jsonb),public.workance_space(text,jsonb) to authenticated;
+notify pgrst,'reload schema';
+commit;
