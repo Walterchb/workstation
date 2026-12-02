@@ -83,7 +83,7 @@ test('las áreas antiguas aparecen en Internas sin escribir, y los cargos y tipo
   assert.deepEqual([M.resolve(state,'person',outsidePerson).areaName,M.resolve(state,'person',outsidePerson).scope],['Auditoría','internal']);
 });
 
-test('el bloque Otras áreas abre un directorio accesible en lectura, con nombres y cargos escapados', () => {
+test('el bloque Áreas abre un directorio accesible en lectura, con nombres y cargos escapados', () => {
   const state = JModel.empty();
   const area = M.save(state,'area',null,{name:'Mercado & Trading'});
   const extArea = M.save(state,'area',null,{name:'Asesoría externa',scope:'external'});

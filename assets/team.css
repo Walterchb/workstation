@@ -79,3 +79,5 @@ button.jt-person:hover {background:#edf4f3;border-color:#a2c5bd}
   .jt-area-head,.jt-subarea-head {flex-wrap:wrap}
   .jt-subarea {margin-inline-start:2px;padding-inline-start:10px}
 }
+
+.jt-block-text .jt-pending-invites {color:var(--teal-deep);font-weight:650}

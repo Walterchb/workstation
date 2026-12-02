@@ -1,0 +1,76 @@
+.wg-view {align-content:start}
+.wg-view>.btn {justify-self:start}
+.wg-panel,.wg-view,.wg-panel-head,.wg-person {min-width:0}
+.wg-panel {overflow:hidden}
+.wg-sub,.wg-help,.wg-person small,.wg-record-copy small,.wg-note small,.wg-updates small {color:var(--muted);font-size:.8rem}
+.wg-sub {display:block;margin-top:5px}
+.wg-panel-head {display:flex;align-items:center;gap:12px;justify-content:space-between;padding:14px 17px;border-bottom:1px solid var(--line)}
+.wg-panel-head h2,.wg-related h3,.wg-updates h3,.wg-lane h3 {margin:0;font-size:.95rem;color:var(--navy)}
+.wg-actions,.wg-tabs {display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.wg-actions .btn,.wg-panel-head .btn,.wg-view>.btn {min-height:34px;font-size:.8rem;padding:6px 10px}
+.wg-tabs {border-bottom:1px solid var(--line);gap:14px}
+.wg-tabs button {border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);padding:8px 3px;font-size:.85rem;font-weight:650}
+.wg-tabs button[aria-pressed=true] {color:var(--teal-deep);border-bottom-color:var(--teal)}
+.wg-filters {display:flex;align-items:end;flex-wrap:wrap;gap:10px}
+.wg-filters .jcat-field {font-size:.78rem;color:var(--muted);min-width:min(190px,100%);max-width:100%}
+.wg-filters select,.wg-move select {text-overflow:ellipsis;min-width:0}
+.wg-filters select {font-size:.83rem;min-height:35px}
+.wg-records {display:grid;min-width:0}
+.wg-record {width:100%;display:flex;align-items:center;gap:12px;border:0;border-bottom:1px solid var(--line);padding:12px 16px;text-align:start;background:var(--paper,#fff);color:var(--ink)}
+.wg-record:last-child,.wg-people li:last-child {border-bottom:0}
+.wg-record:hover,.wg-record:focus-visible,.wg-note-open:hover {background:#f3f8f8}
+.wg-record-copy,.wg-person {flex:1;display:grid;align-content:center;gap:3px;overflow-wrap:anywhere;min-width:0}
+.wg-goal-icon,.wg-person-icon {flex:none;display:grid;place-items:center;color:#336663;background:#edf4f3;width:34px;height:34px;border-radius:4px}
+.wg-record strong,.wg-person strong,.wg-note strong {font-size:.87rem;font-weight:650}
+.wg-record>svg {flex:none;color:var(--muted)}
+.wg-status {color:#516571;font-size:.76rem}
+.wg-empty,.wg-help,.wg-retry {margin:0;padding:15px 17px;color:var(--muted);font-size:.85rem;line-height:1.55}
+.wg-view>.wg-empty,.wg-view>.wg-help {padding:0}
+.wg-retry {padding-top:0}
+.wg-people {list-style:none;padding:0;margin:0}
+.wg-people li {display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.wg-link {font-size:.81rem;color:var(--teal-deep);padding:5px 3px}
+.wg-board {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:start}
+.wg-lane {min-height:130px;min-width:0;padding:10px;border:1px solid var(--line);background:#eff3f5;border-radius:5px}
+.wg-lane h3 {display:flex;align-items:baseline;justify-content:space-between;margin:0 0 8px;gap:6px}
+.wg-lane h3 small {color:var(--muted);font-size:.76rem;font-weight:500}
+.wg-drag-over {border-color:#37837c;background:#e5f2ef}
+.wg-note {display:grid;gap:3px;padding:9px 10px;background:var(--paper,#fff);border:1px solid var(--line);border-radius:4px;overflow-wrap:anywhere}
+.wg-note+.wg-note {margin-top:7px}
+.wg-note-open {display:grid;gap:5px;text-align:start;background:transparent;color:var(--ink);border:0;padding:2px 0}
+.wg-excerpt {font-size:.78rem;line-height:1.45;color:var(--muted);overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.wg-move {display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px;align-items:center;margin-top:6px;border-top:1px solid var(--line);padding-top:6px;font-size:.73rem;color:var(--muted)}
+.wg-move select {width:100%;border:1px solid var(--line);border-radius:3px;color:var(--ink);background:#fff;padding:4px 2px}
+.wg-dialog {width:min(530px,calc(100% - 24px))}
+.wg-dialog h2 {overflow-wrap:anywhere}
+.wg-fields,.wg-focus,.wg-comment {display:grid;gap:15px;padding:16px 20px}
+.wg-dialog .wg-help,.wg-related .wg-records .wg-record {padding:0}
+.wg-dialog .wg-related .wg-records .wg-record {padding-block:7px}
+.wg-dialog .wg-url {margin:12px 0}
+.wg-dialog .wg-comment {border-top:1px solid var(--line);margin-top:4px}
+.wg-dialog .wg-comment textarea {padding:8px;min-height:70px;border:1px solid #bfd1d8;border-radius:4px;font:inherit;resize:vertical;width:100%}
+.wg-comment .btn {justify-self:end}
+.wg-details {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;margin:0;font-size:.86rem}
+.wg-details div {min-width:0}
+.wg-details dt {font-size:.75rem;color:var(--muted)}
+.wg-details dd {margin:3px 0 0;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.wg-details div.wg-wide {grid-column:1/-1}
+.wg-updates h3,.wg-related h3 {margin-bottom:7px}
+.wg-updates ol {list-style:none;margin:0;padding:0}
+.wg-updates li {padding:8px 0;border-top:1px solid var(--line);font-size:.82rem}
+.wg-updates p {margin:4px 0 0;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:1020px) {.wg-board {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px) {
+  .wg-people li {flex-wrap:wrap}
+  .wg-people .wg-actions {width:100%}
+  .wg-filters {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .wg-filters .jcat-field {min-width:0}
+  .wg-actions .btn,.wg-panel-head .btn,.wg-tabs button,.wg-move select {min-height:40px}
+  .wg-board {grid-template-columns:minmax(0,1fr)}
+  .wg-lane {min-height:60px}
+  .wg-tabs {gap:4px;justify-content:space-between}
+  .wg-tabs button {font-size:.79rem}
+  .wg-dialog textarea,.wg-dialog input,.wg-dialog select {font-size:1rem}
+  .wg-fields,.wg-focus,.wg-comment {padding:14px}
+  .wg-record {padding-inline:12px;gap:7px}
+}

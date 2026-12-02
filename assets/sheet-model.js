@@ -68,6 +68,7 @@
   function newRow(draft, defaults = {}) {
     const values = clone(defaults);
     delete values.id;
+    delete values.share;
     return model.task({ category:draft.defaultCategory, ...values, date: draft.date });
   }
 
@@ -246,7 +247,7 @@
   }
 
   function emptyNewRow(row, defaultCategory) {
-    return !row.title.trim() && !row.context.trim() && !row.comment.trim() && !row.goalId && !row.done && !row.meeting &&
+    return !row.title.trim() && !row.context.trim() && !row.comment.trim() && !row.goalId && !row.done && !row.meeting && !row.share &&
       row.segments.length === 0 && row.status === 'Pendiente' && row.origin === 'Planificada' &&
       row.priority === 'Media' && row.category === defaultCategory;
   }

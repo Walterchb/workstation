@@ -183,17 +183,7 @@
     return `<ol class="ji-evidence">${list.map(t => `<li><time datetime="${esc(t.date)}">${esc(shortDate(t.date))}</time><div>${interactive ? `<button class="ji-textbtn" data-task="${esc(t.id)}">${esc(t.title)}</button>` : `<b>${esc(t.title)}</b>`}<p>${commentHTML(t)}</p><small>${esc(stages[executionStage(t)].single)} · ${esc(s.goalsById.get(t.goalId)?.title || unassignedGoal)}</small></div></li>`).join('')}</ol>`;
   }
 
-  function analysisView(el, ctx) {
-    if (filters.lastDate && filters.lastDate !== ctx.date) filters.anchor = ctx.date;
-    filters.lastDate=ctx.date;
-    const range = getRange(ctx.date);
-    const s = summarize(ctx.state, range);
-    const pct = s.planned ? `${Math.round(100 * s.fulfilled / s.planned)}%` : '—';
-    el.innerHTML = `<div class="ji-page"><header class="ji-head"><div><h1>Análisis</h1><p>Tiempo invertido, avances y resultados por período.</p></div><div class="ji-actions"><button class="btn ghost" data-csv>${ctx.icon('download', 16)} Exportar CSV</button><button class="btn primary" data-print>${ctx.icon('file-text', 16)} Informe gerencial</button></div></header>
-      ${rangeControls(ctx, range)}<div class="ji-kpis${s.achieved.length ? '' : ' compact'}">${metric('Tiempo registrado', formatTime(s.total), s.spaces.length ? `${formatTime(s.activityMinutes)} de actividades · ${formatTime(s.spaceMinutes)} de espacios` : 'Suma de tramos cerrados', 'clock', 'teal', ctx)}${metric('Cumplimiento del plan', pct, s.planned ? `${s.fulfilled} de ${s.planned} planificadas cumplidas` : 'Sin actividades planificadas', 'check-circle', 'blue', ctx)}${metric('Trabajo imprevisto', formatTime(s.unplannedMinutes), label(s.unplanned, 'actividad imprevista', 'actividades imprevistas'), 'layers', 'amber', ctx)}${s.achieved.length ? metric('Objetivos alcanzados', String(s.achieved.length), 'Con resultado fechado en el período', 'flag', 'violet', ctx) : ''}</div>
-      <div class="ji-charts">${filters.period === 'day' ? dayChart(s) : chart(s)}${composition(s)}</div>
-      <section class="panel ji-panel" data-distribution><header class="ji-panel-head ji-distribution-head"><div><h2 data-distribution-title>Tiempo por ${filters.grouping === 'categories' ? 'categoría' : 'objetivo general'}</h2><p>Participación sobre el tiempo registrado en actividades</p></div><div class="ji-switch" role="group" aria-label="Agrupar el tiempo por">${[['goals','Por objetivo general'],['categories','Por categoría']].map(([id, text]) => `<button type="button" data-grouping="${id}" aria-pressed="${filters.grouping === id}" aria-controls="ji-distribution-table">${text}</button>`).join('')}</div></header><div id="ji-distribution-table">${distributionTable(s, filters.grouping, true)}</div></section>
-      <div class="ji-bottom"><section class="panel ji-panel"><header class="ji-panel-head"><div><h2>Comentarios de las actividades</h2><p>Detalle y estado de ejecución en el período</p></div></header>${s.evidence.length ? evidenceList(s, s.evidence, true) : empty('Los comentarios de tus actividades aparecerán aquí.')}</section>${s.achieved.length ? `<section class="panel ji-panel"><header class="ji-panel-head"><div><h2>Resultados alcanzados</h2><p>Resultados que confirmaste en tus objetivos generales</p></div></header>${achievedList(s.achieved)}</section>` : ''}</div></div>`;
+  function bindRange(el,ctx,range) {
     el.querySelectorAll('[data-period]').forEach(btn => btn.addEventListener('click', () => {
       if (btn.dataset.period === 'custom' && (!filters.from || filters.period !== 'custom')) Object.assign(filters, range);
       filters.period = btn.dataset.period;
@@ -239,6 +229,20 @@
         ctx.render();
       });
     }
+  }
+
+  function personalAnalysis(el, ctx) {
+    if (filters.lastDate && filters.lastDate !== ctx.date) filters.anchor = ctx.date;
+    filters.lastDate=ctx.date;
+    const range = getRange(ctx.date);
+    const s = summarize(ctx.state, range);
+    const pct = s.planned ? `${Math.round(100 * s.fulfilled / s.planned)}%` : '—';
+    el.innerHTML = `<div class="ji-page"><header class="ji-head"><div><h1>Análisis</h1><p>Tiempo invertido, avances y resultados por período.</p></div><div class="ji-actions"><button class="btn ghost" data-csv>${ctx.icon('download', 16)} Exportar CSV</button><button class="btn primary" data-print>${ctx.icon('file-text', 16)} Informe gerencial</button></div></header>
+      <div data-analysis-scope></div>${rangeControls(ctx, range)}<div class="ji-kpis${s.achieved.length ? '' : ' compact'}">${metric('Tiempo registrado', formatTime(s.total), s.spaces.length ? `${formatTime(s.activityMinutes)} de actividades · ${formatTime(s.spaceMinutes)} de espacios` : 'Suma de tramos cerrados', 'clock', 'teal', ctx)}${metric('Cumplimiento del plan', pct, s.planned ? `${s.fulfilled} de ${s.planned} planificadas cumplidas` : 'Sin actividades planificadas', 'check-circle', 'blue', ctx)}${metric('Trabajo imprevisto', formatTime(s.unplannedMinutes), label(s.unplanned, 'actividad imprevista', 'actividades imprevistas'), 'layers', 'amber', ctx)}${s.achieved.length ? metric('Objetivos alcanzados', String(s.achieved.length), 'Con resultado fechado en el período', 'flag', 'violet', ctx) : ''}</div>
+      <div class="ji-charts">${filters.period === 'day' ? dayChart(s) : chart(s)}${composition(s)}</div>
+      <section class="panel ji-panel" data-distribution><header class="ji-panel-head ji-distribution-head"><div><h2 data-distribution-title>Tiempo por ${filters.grouping === 'categories' ? 'categoría' : 'objetivo general'}</h2><p>Participación sobre el tiempo registrado en actividades</p></div><div class="ji-switch" role="group" aria-label="Agrupar el tiempo por">${[['goals','Por objetivo general'],['categories','Por categoría']].map(([id, text]) => `<button type="button" data-grouping="${id}" aria-pressed="${filters.grouping === id}" aria-controls="ji-distribution-table">${text}</button>`).join('')}</div></header><div id="ji-distribution-table">${distributionTable(s, filters.grouping, true)}</div></section>
+      <div class="ji-bottom"><section class="panel ji-panel"><header class="ji-panel-head"><div><h2>Comentarios de las actividades</h2><p>Detalle y estado de ejecución en el período</p></div></header>${s.evidence.length ? evidenceList(s, s.evidence, true) : empty('Los comentarios de tus actividades aparecerán aquí.')}</section>${s.achieved.length ? `<section class="panel ji-panel"><header class="ji-panel-head"><div><h2>Resultados alcanzados</h2><p>Resultados que confirmaste en tus objetivos generales</p></div></header>${achievedList(s.achieved)}</section>` : ''}</div></div>`;
+    bindRange(el,ctx,range);
     el.querySelector('[data-print]').addEventListener('click', () => {
       const author = window.JProfile?.display(ctx.state, ctx.user);
       showReport(fullHistory => managementReport(s, filters.period, author, fullHistory), ctx);
@@ -258,6 +262,210 @@
       const goal = event.target.closest('[data-show-goal]');
       if (goal) { filters.scope = 'Todos'; filters.goalCategory = ''; filters.goalId = goal.dataset.showGoal; ctx.navigate('goals'); }
     });
+  }
+
+  const perspective = {teamId:'', memberId:'', goalId:''};
+  let analysisGeneration=0;
+  let sharedReport=null;
+  let stopAnalysisWatch=null;
+
+  function watchTeamAccess(target,check) {
+    let busy=false,active=true;
+    async function refresh() {
+      if (!target.isConnected) {stop();return;}
+      if (document.hidden || busy || !active) return;
+      busy=true;
+      try {await check();} finally {busy=false;}
+    }
+    const interval=window.setInterval(refresh,35000);
+    document.addEventListener('visibilitychange',refresh);
+    window.addEventListener('focus',refresh);
+    window.addEventListener('workance:teams-changed',refresh);
+    function stop() {
+      active=false;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange',refresh);
+      window.removeEventListener('focus',refresh);
+      window.removeEventListener('workance:teams-changed',refresh);
+    }
+    return stop;
+  }
+
+  function leaveAnalysis() {
+    analysisGeneration++;
+    stopAnalysisWatch?.();
+    stopAnalysisWatch=null;
+    if (sharedReport?.open) sharedReport.close();
+  }
+
+  function scopeControls(host,teams,team,ctx) {
+    const option=(id,title,current)=>`<option value="${esc(id)}"${id===current?' selected':''}>${esc(title)}</option>`;
+    const people=team ? window.JTeamInsights.members(team) : [];
+    host.innerHTML='<div class="ji-scope-controls"><label>Perspectiva<select data-analysis-team>'+
+      option('','Mi trabajo',perspective.teamId)+(teams.length ? '<optgroup label="Mis equipos">'+teams.map(t=>option(t.id,t.name,perspective.teamId)).join('')+'</optgroup>' : '')+'</select></label>'+
+      (team ? '<label>Integrante<select data-analysis-member>'+option('','Todo el equipo',perspective.memberId)+
+        people.map(p=>option(p.id,p.name,perspective.memberId)).join('')+'</select></label>'+
+        '<label>Objetivo de equipo<select data-analysis-goal>'+option('','Todos los objetivos',perspective.goalId)+team.goals.map(g=>option(g.id,g.title,perspective.goalId)).join('')+'</select></label>' : '')+'</div>';
+    host.querySelector('[data-analysis-team]').onchange=e=>{
+      Object.assign(perspective,{teamId:e.target.value,memberId:'',goalId:''});ctx.render();
+    };
+    if (team) {
+      host.querySelector('[data-analysis-member]').onchange=e=>{perspective.memberId=e.target.value;ctx.render();};
+      host.querySelector('[data-analysis-goal]').onchange=e=>{perspective.goalId=e.target.value;ctx.render();};
+    }
+  }
+
+  function teamMetrics(s) {
+    return [
+      {label:'Horas-persona',value:formatTime(s.activityMinutes),note:label(s.activities,'actividad compartida','actividades compartidas')},
+      s.spaces ? {label:'Espacios',value:formatTime(s.spaceMinutes),note:label(s.spaces,'espacio compartido','espacios compartidos')} :
+        {label:'Actualizaciones firmadas',value:String(s.updates),note:'Aportes fechados de los integrantes'},
+      {label:'Hecho',value:String(s.checked),note:`De ${label(s.activities,'actividad','actividades')}`}
+    ];
+  }
+
+  function teamHistory(s,full) {
+    const rows=[], joins=[], mentions=[];
+    const total=s.threads.reduce((sum,group)=>sum+group.entries.length,0);
+    let shortened=false;
+    for (const group of s.threads) {
+      const all=group.entries;
+      // En la edición breve reservamos la primera y la última evidencia de cada continuidad.
+      const available=full ? all.length : Math.min(8-rows.length,2,all.length);
+      if (!available) break;
+      const selected=available===all.length ? all : available===1 ? [all.at(-1)] : [all[0],all.at(-1)];
+      let previous='';
+      for (const entry of selected) {
+        const normalized=entry.text.trim().replace(/\s+/g,' ');
+        const excerpt=full ? entry.text : reportExcerpt(entry.text,220);
+        const clipped=!full && normalized!==excerpt;
+        const body=clipped ? excerpt : entry.text.trim();
+        const refs=reportCommentMentions({comment:entry.text,mentions:entry.mentions},body,clipped);
+        const follows=entry.sourceId!==selected[0].sourceId && entry.title!==selected[0].title ? '\nMismo seguimiento que «'+selected[0].title+'»' : '';
+        const key=entry.title+'\n'+entry.goal+follows;
+        joins.push(key===previous);
+        previous=key;
+        const date=shortDate(entry.date,true)+' · '+(entry.time || 'sin hora');
+        rows.push([key,date+'\n'+entry.author+' · '+entry.type,body]);
+        mentions.push(refs);
+        shortened=shortened || clipped;
+      }
+    }
+    return {title:'Evolución de los aportes',kind:'comments',columns:['Actividad o nota · objetivo','Fecha e integrante','Contexto y comentario'],
+      widths:[.27,.23,.50],rows,joins,mentions,abbreviated:shortened || total>rows.length,
+      subtitle:total>rows.length ? `${rows.length} de ${total} aportes. Selección por seguimiento, empezando por los de actividad más reciente.` : ''};
+  }
+
+  function teamReport(team,scope,range,period,full=false) {
+    const s=window.JTeamInsights.summarize(team,range,scope);
+    return teamReportFromSummary(s,range,period,full);
+  }
+
+  function teamReportFromSummary(s,range,period,full) {
+    const history=teamHistory(s,full);
+    const sections=history.rows.length ? [history] : [];
+    if (s.byGoal.length) sections.push({title:'Dedicación por objetivo de equipo',
+      columns:['Objetivo','Actividades','Horas-persona','Estado registrado'],widths:[.35,.17,.20,.28],
+      rows:s.byGoal.map(g=>[g.title,String(g.activities),formatTime(g.minutes),model().statuses.filter(status=>g.stages.has(status)).map(status=>status+' · '+g.stages.get(status)).join('\n') || '—'])});
+    if (s.byPerson.length) sections.push({title:'Aportes por integrante',columns:['Integrante','Actividades','Horas-persona','Actualizaciones'],
+      widths:[.40,.18,.22,.20],rows:s.byPerson.map(p=>[p.name,String(p.activities),formatTime(p.minutes),String(p.updates)])});
+    if (s.notes.length) sections.push({title:'Notas con revisión en el período',columns:['Revisión prevista','Nota','Autor','Responsable'],
+      widths:[.2,.38,.21,.21],rows:s.notes.map(n=>[shortDate(n.date,true),n.title,n.author,n.responsible||'—'])});
+    const rangeLabel=period==='day' ? longDate(range.from) : shortDate(range.from,true)+' al '+shortDate(range.to,true);
+    const audience=[s.name,s.memberName,s.goalName].filter(Boolean).join(' · ');
+    const suffix=audience.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9_-]+/g,'_').slice(0,100);
+    return {period,from:range.from,to:range.to,title:reportTitles[period]+' del equipo',periodLabel:audience+' · '+rangeLabel,
+      author:null,takeaway:!sections.length?'Sin registros compartidos para los filtros y el período seleccionados.':'',
+      metrics:teamMetrics(s),sections,footnote:'Las horas-persona suman los tramos cerrados de las actividades de cada integrante. '+(s.spaces?'Los espacios se contabilizan aparte. ':'Los espacios personales se consultan en Mi trabajo. ')+'«Hecho» corresponde a la casilla de la actividad.',
+      abbreviatedComments:history.abbreviated,filename:'Informe_equipo_'+suffix+'_'+range.from+(range.to===range.from?'':'_'+range.to)+'.pdf'};
+  }
+
+  function teamDashboard(host,team,range,ctx,s) {
+    const period=filters.period;
+    const report=teamReportFromSummary(s,range,period,true);
+    const summaryCards=teamMetrics(s).map((m,i)=>metric(m.label,m.value,m.note,['clock','layers','check-circle'][i],['teal','amber','blue'][i],ctx)).join('');
+    const histories=s.threads.map(group=>`<ol class="ji-team-thread">${group.entries.map(entry=>{
+      const body=commentHTML({comment:entry.text,mentions:entry.mentions});
+      return `<li><div><time>${esc(shortDate(entry.date,true))} · ${esc(entry.time || 'sin hora')}</time><strong>${esc(entry.author)}</strong><small>${esc(entry.type)}</small></div><div><button type="button" class="ji-textbtn" data-team-source="${esc(entry.sourceId)}">${esc(entry.title)}</button><small>${esc(entry.goal)}</small><p>${body}</p></div></li>`;
+    }).join('')}</ol>`).join('');
+    host.innerHTML='<div class="ji-kpis compact">'+summaryCards+'</div>'+
+      (report.takeaway ? empty(report.takeaway) : '')+
+      (histories ? '<section class="panel ji-panel"><header class="ji-panel-head"><h2>Evolución de los aportes</h2></header>'+histories+'</section>' : '')+
+      '<div class="ji-team-tables">'+report.sections.filter(section=>section.kind!=='comments').map(reportSection).join('')+'</div>';
+    for(const link of host.querySelectorAll('[data-team-source]')) link.onclick=()=>window.JWorkgroups.openRecord(ctx,team.id,link.dataset.teamSource);
+  }
+
+  async function analysisView(el,ctx) {
+    const generation=++analysisGeneration;
+    stopAnalysisWatch?.();
+    stopAnalysisWatch=null;
+    if (!perspective.teamId || !ctx.user || !window.JCollab) {
+      personalAnalysis(el,ctx);
+    } else {
+      if (filters.lastDate && filters.lastDate!==ctx.date) filters.anchor=ctx.date;
+      filters.lastDate=ctx.date;
+      el.innerHTML=`<div class="ji-page"><header class="ji-head"><div><h1>Análisis</h1><p>Trabajo compartido por el equipo.</p></div><button class="btn primary" data-team-report disabled>${ctx.icon('file-text',16)} Informe gerencial</button></header>
+        <div data-analysis-scope></div>${rangeControls(ctx,getRange(ctx.date))}<div class="ji-team-results" data-team-results role="region" aria-label="Resultados del equipo"><p role="status">Cargando los aportes del equipo…</p></div></div>`;
+      bindRange(el,ctx,getRange(ctx.date));
+    }
+    const scopeHost=el.querySelector('[data-analysis-scope]');
+    if (!ctx.user || !window.JCollab || !scopeHost) return;
+    const current=()=>generation===analysisGeneration && el.contains(scopeHost) && el.isConnected;
+    const body=el.querySelector('[data-team-results]');
+    const button=el.querySelector('[data-team-report]');
+    function unavailable() {
+      if (!current() || !body) return;
+      stopAnalysisWatch?.();
+      stopAnalysisWatch=null;
+      button.disabled=true;
+      button.onclick=null;
+      scopeHost.replaceChildren();
+      body.innerHTML='<p role="status">No se pudo consultar el equipo con esta cuenta.</p><button class="btn ghost" data-retry-team>Reintentar</button> <button class="btn ghost" data-personal>Mi trabajo</button>';
+      body.querySelector('[data-retry-team]').onclick=()=>ctx.render();
+      body.querySelector('[data-personal]').onclick=()=>{Object.assign(perspective,{teamId:'',goalId:'',memberId:''});ctx.render();};
+    }
+    try {
+      const index=await window.JCollab.loadIndex();
+      if (!current()) return;
+      if (!perspective.teamId) {
+        scopeControls(scopeHost,index.teams,null,ctx);
+        return;
+      }
+      const scope={...perspective}, range=getRange(ctx.date), period=filters.period;
+      let lastContent='';
+      async function readTeam() {
+        const team=await window.JCollab.loadTeam(scope.teamId);
+        return {team,summary:window.JTeamInsights.summarize(team,range,scope)};
+      }
+      async function refreshView() {
+        if (!current() || sharedReport?.open) return;
+        try {
+          const {team,summary}=await readTeam();
+          if (!current()) return;
+          const fingerprint=JSON.stringify([window.JTeamInsights.members(team),team.goals,summary],(_,v)=>v instanceof Map ? [...v] : v);
+          if (lastContent===fingerprint) return;
+          lastContent=fingerprint;
+          scopeControls(scopeHost,index.teams,team,ctx);
+          teamDashboard(body,team,range,ctx,summary);
+          button.disabled=false;
+        } catch {unavailable();}
+      }
+      const refreshReport=async()=>{
+        const {summary}=await readTeam();
+        return full=>teamReportFromSummary(summary,range,period,full);
+      };
+      await refreshView();
+      if (!current() || button.disabled) return;
+      stopAnalysisWatch=watchTeamAccess(scopeHost,refreshView);
+      button.onclick=async ()=>{
+        button.disabled=true;
+        let make;
+        try {make=await refreshReport();}
+        catch {unavailable();return;}
+        finally {if (button.onclick) button.disabled=false;}
+        if (current()) showReport(make,ctx,refreshReport,refreshView);
+      };
+    } catch {unavailable();}
   }
 
   // Un movimiento por tramo. Una tarea sin horas también conserva una fila.
@@ -497,13 +705,17 @@
       <footer class="ji-paper-note">${esc(report.footnote)}</footer></article>`;
   }
 
-  function showReport(makeReport, ctx) {
-    const summary=makeReport(false);
-    const full=summary.abbreviatedComments ? makeReport(true) : summary;
+  function showReport(makeReport, ctx, refreshTeam, onReturn) {
+    let summary=makeReport(false);
+    let full=summary.abbreviatedComments ? makeReport(true) : summary;
     const dialog=document.createElement('dialog');
     dialog.className='ji-report-dialog'; dialog.setAttribute('aria-labelledby','ji-report-title');
     const trigger=document.activeElement;
-    dialog.innerHTML=`<div class="ji-report-tools"><span>Informe gerencial</span><div>${summary.abbreviatedComments ? '<label class="ji-edition"><span>Edición del informe</span><select data-edition aria-label="Edición del informe"><option value="summary">Comentarios destacados</option><option value="complete">Comentarios completos</option></select></label>' : ''}<button type="button" class="btn ghost" data-print-paper>${ctx.icon('printer',16)} Imprimir</button><button type="button" class="btn primary" data-pdf>${ctx.icon('download',16)} Descargar PDF</button><button type="button" class="icon-btn" aria-label="Cerrar informe" data-close-report>${ctx.icon('x',18)}</button></div></div><div class="ji-report-message" role="status" hidden></div><div class="ji-paper-wrap">${reportHTML(summary)}</div>`;
+    if (refreshTeam) {
+      dialog.dataset.scopedReport='team';
+      sharedReport=dialog;
+    }
+    dialog.innerHTML=`<div class="ji-report-tools"><span>Informe gerencial</span><div>${summary.abbreviatedComments || refreshTeam ? '<label class="ji-edition"><span>Edición del informe</span><select data-edition aria-label="Edición del informe"><option value="summary">Comentarios destacados</option><option value="complete">Comentarios completos</option></select></label>' : ''}<button type="button" class="btn ghost" data-print-paper>${ctx.icon('printer',16)} Imprimir</button><button type="button" class="btn primary" data-pdf>${ctx.icon('download',16)} Descargar PDF</button><button type="button" class="icon-btn" aria-label="Cerrar informe" data-close-report>${ctx.icon('x',18)}</button></div></div><div class="ji-report-message" role="status" hidden></div><div class="ji-paper-wrap">${reportHTML(summary)}</div>`;
     const paper=dialog.querySelector('.ji-paper-wrap');
     paper.addEventListener('error',e=>{
       if (e.target.matches?.('.ji-paper-avatar img')) e.target.remove();
@@ -513,24 +725,81 @@
     edition?.addEventListener('change',()=>{paper.innerHTML=reportHTML(exportReport());});
     document.body.append(dialog);
     const download=dialog.querySelector('[data-pdf]'),message=dialog.querySelector('.ji-report-message');
-    download.addEventListener('click',async()=>{
-      if(download.disabled) return;
-      download.disabled=true; download.setAttribute('aria-busy','true'); message.hidden=true;
-      try { await window.JReportPDF.download(exportReport(),paper.querySelector('.ji-paper')); }
-      catch { message.textContent='No se pudo generar el PDF. Vuelve a intentarlo.'; message.hidden=false; }
-      finally { download.disabled=false; download.removeAttribute('aria-busy'); }
-    });
-    const preparePaper=()=>document.body.classList.add('ji-printing');
-    const restorePaper=()=>document.body.classList.remove('ji-printing');
+    const printButton=dialog.querySelector('[data-print-paper]');
+    let printingAuthorized=false;
+    const preparePaper=()=>{
+      if (!refreshTeam || printingAuthorized) document.body.classList.add('ji-printing');
+    };
+    const restorePaper=()=>{
+      document.body.classList.remove('ji-printing');
+      printingAuthorized=false;
+      delete dialog.dataset.printAllowed;
+    };
     const printWindow=dialog.ownerDocument.defaultView;
     printWindow.addEventListener('beforeprint',preparePaper);
     printWindow.addEventListener('afterprint',restorePaper);
-    dialog.querySelector('[data-print-paper]').addEventListener('click',()=>{preparePaper();printWindow.print();});
+    async function authorizeEdition() {
+      if (!refreshTeam) return true;
+      let makeFresh;
+      try { makeFresh=await refreshTeam(); }
+      catch {
+        if (dialog.open) {
+          dialog.close();
+          ctx.toast('El informe del equipo ya no está disponible. Vuelve a consultar el equipo.');
+          ctx.render();
+        }
+        return false;
+      }
+      if (!dialog.open) return false;
+      const previous=JSON.stringify(exportReport());
+      summary=makeFresh(false);
+      full=summary.abbreviatedComments ? makeFresh(true) : summary;
+      if (JSON.stringify(exportReport())===previous) return true;
+      paper.innerHTML=reportHTML(exportReport());
+      message.textContent='El equipo tiene cambios. Revisa la vista actualizada y vuelve a elegir imprimir o descargar.';
+      message.hidden=false;
+      return false;
+    }
+    async function output(kind) {
+      if (download.disabled || printButton.disabled) return;
+      download.disabled=true;
+      printButton.disabled=true;
+      if (edition) edition.disabled=true;
+      const button=kind==='pdf' ? download : printButton;
+      button.setAttribute('aria-busy','true');
+      message.hidden=true;
+      try {
+        if (refreshTeam && !(await authorizeEdition())) return;
+        if (kind==='pdf') await window.JReportPDF.download(exportReport(),paper.querySelector('.ji-paper'));
+        else {
+          printingAuthorized=true;
+          dialog.dataset.printAllowed='true';
+          preparePaper();
+          printWindow.print();
+        }
+      } catch {
+        message.textContent=kind==='pdf' ? 'No se pudo generar el PDF. Vuelve a intentarlo.' : 'No se pudo imprimir el informe.';
+        message.hidden=false;
+      } finally {
+        download.disabled=false;
+        printButton.disabled=false;
+        if (edition) edition.disabled=false;
+        button.removeAttribute('aria-busy');
+      }
+    }
+    const stopReportWatch=refreshTeam ? watchTeamAccess(dialog,async()=>{
+      if (dialog.open && !download.disabled) await authorizeEdition();
+    }) : null;
+    download.addEventListener('click',()=>output('pdf'));
+    printButton.addEventListener('click',()=>output('print'));
     dialog.querySelector('[data-close-report]').addEventListener('click',()=>dialog.close());
     dialog.addEventListener('close',()=>{
       printWindow.removeEventListener('beforeprint',preparePaper);
       printWindow.removeEventListener('afterprint',restorePaper);
+      stopReportWatch?.();
+      if (sharedReport===dialog) sharedReport=null;
       restorePaper();dialog.remove();if(trigger?.isConnected)trigger.focus({preventScroll:true});
+      if (onReturn) void onReturn();
     },{once:true});
     dialog.showModal(); dialog.querySelector('[data-close-report]').focus();
   }
@@ -951,6 +1220,8 @@
 
   window.JInsights = {
     chatPeriod: getRange,
+    leaveAnalysis,
+    makeTeamReport: teamReport,
     chatGoal: () => filters.goalId,
     reportPaper(report) {
       const template=document.createElement('template');
@@ -962,6 +1233,6 @@
       return managementReport(summarize(state, range), period, window.JProfile?.display(state, user), fullHistory);
     },
     render(el, ctx, view) { if (view === 'goals') goalsView(el, ctx); else analysisView(el, ctx); },
-    reset() { expandedGoals.clear(); openActivities.clear(); Object.assign(filters, { period: 'day', anchor: '', lastDate: '', from: '', to: '', scope: 'Todos', goalCategory: '', goalId: '', grouping: 'goals' }); }
+    reset() { leaveAnalysis(); Object.assign(perspective,{teamId:'',memberId:'',goalId:''}); expandedGoals.clear(); openActivities.clear(); Object.assign(filters, { period: 'day', anchor: '', lastDate: '', from: '', to: '', scope: 'Todos', goalCategory: '', goalId: '', grouping: 'goals' }); }
   };
 })();

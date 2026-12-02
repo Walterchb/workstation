@@ -337,3 +337,12 @@ html:has(.jchat-widget-dialog[open]) { overflow: hidden; }
   .jchat-partial::highlight(jchat-fresh) { color: #526675; }
   .jchat-partial::highlight(jchat-settling) { color: #384c5a; }
 }
+.jchat-scope[hidden],.jchat-scope-notice:empty { display:none; }
+.jchat-scope-notice { margin:0; padding:6px 15px; color:var(--muted); font-size:.78rem; }
+.jchat[data-team-checking="true"] :is(.jchat-scroll,.jchat-footer) { visibility:hidden; }
+.jchat-toolbar { flex-wrap:wrap; }
+.jchat-scope select { max-width:min(42vw,235px); }
+@container work-chat (max-width:440px) {
+  .jchat-toolbar .jchat-scope { flex:1 1 130px; }
+  .jchat-toolbar .jchat-scope select { flex:1; width:0; }
+}

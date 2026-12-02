@@ -364,3 +364,18 @@ test('Una desconexión permite revalidar el mismo enlace y un token inválido se
   assert.equal(rejected.retryable, false);
   await assert.rejects(invalid.store.updateRecoveredPassword('una clave nueva'), matchesCode('RECOVERY_EXPIRED'));
 });
+
+test('Actualizar tras un movimiento de equipo conserva la revisión del borrador en edición',async()=>{
+  const api=service(),app=openTab(api.fetch), peer=openTab(api.fetch);
+  const opened=await app.store.signIn('ana@test','pass');
+  await peer.store.signIn('ana@test','pass');
+  const next=copy(opened.state);
+  next.tasks.push(peer.model.task({title:'Tarea compartida'}));
+  await peer.store.save(next);
+  assert.equal(await app.store.refreshAgenda(()=>false),null);
+  const fresh=await app.store.refreshAgenda(()=>true);
+  assert.equal(fresh.tasks[0].title,'Tarea compartida');
+  fresh.tasks[0].comment='Actualización posterior';
+  await app.store.save(fresh);
+  assert.equal(api.records.get('ana@test').document.tasks[0].comment,'Actualización posterior');
+});

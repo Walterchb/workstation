@@ -110,6 +110,17 @@
     }
     if (!response.ok) {
       const status = response.status;
+      const teams = path.endsWith("/workance_teams");
+      if (teams && data?.code === "PGRST202") {
+        throw failure("TEAMS_SETUP", "Para habilitar Mis equipos, ejecuta supabase/teams.sql en el SQL Editor del proyecto.", status);
+      }
+      if (teams || path.endsWith("/jornada_guardar")) {
+        const readable = ["PT400","PT403","PT404","PT409","PT410","PT422","42501","22023"].includes(data?.code);
+        if (readable && typeof data.message === "string" && (teams || data.message !== "La agenda ya cambió en otra sesión.")) {
+          const code = status === 403 || data.code === "42501" ? "ACCESS" : status === 409 ? "CONFLICT" : "TEAM_INPUT";
+          throw failure(code, data.message.slice(0,450),status);
+        }
+      }
       if (status === 409 || data?.code === "PT409") throw failure("CONFLICT", conflictMessage, status);
       if (status === 429) throw failure("RATE_LIMIT", "Demasiados intentos. Espera un momento y vuelve a ingresar.", status);
       if (status >= 500 || status === 408) throw failure("NETWORK", "Supabase no pudo confirmar la operación. Intenta nuevamente.", status);
@@ -168,7 +179,7 @@
     finally { if (renewal === flight) renewal = null; }
   }
 
-  async function rpc(name, body, expectedUser) {
+  async function rpc(name, body, expectedUser, retryNetwork = true) {
     function checkSession() {
       if (!session || (expectedUser !== undefined &&
           (mode !== "cloud" || session.user.id !== expectedUser || user?.id !== expectedUser))) {
@@ -196,7 +207,7 @@
         }
       }
       // Los RPC son de solo lectura o idempotentes por identificador de operación.
-      if (error.code === "NETWORK") return send();
+      if (error.code === "NETWORK" && retryNetwork) return send();
       throw error;
     }
   }
@@ -212,10 +223,8 @@
     return summary;
   }
 
-  async function openCloud() {
-    // Un fallo de lectura tampoco habilita escritura sobre una revisión desconocida.
-    revision = null;
-    const data = await rpc("jornada_leer", {});
+  async function readAgenda(owner) {
+    const data = await rpc("jornada_leer", {}, owner);
     if (!Number.isSafeInteger(data?.revision) || data.revision < 0 ||
         (data.revision === 0 ? data.document !== null : !validDocument(data.document))) {
       throw failure("DATA", "La versión de la agenda guardada no se puede abrir. Revisa los datos en Supabase.");
@@ -223,11 +232,42 @@
     const document = data.revision === 0 ? window.JModel.empty() : data.document;
     try { window.JModel.validate(document); }
     catch { throw failure("DATA", "La agenda recibida de Supabase tiene un formato incompatible. Revisa los registros guardados antes de continuar."); }
+    return {revision:data.revision,document};
+  }
+
+  async function openCloud() {
+    // Un fallo de lectura tampoco habilita escritura sobre una revisión desconocida.
+    revision = null;
+    const data = await readAgenda();
     revision = data.revision;
     pendingWrite = null;
     mode = "cloud";
     user = session.user;
-    return view(document);
+    return view(data.document);
+  }
+
+  function activeOwner() {
+    return mode === "cloud" && session?.user.id === user?.id && revision !== null ? user.id : null;
+  }
+
+  async function teamsRequest(action,args) {
+    const owner=activeOwner(), currentUser=user;
+    if (!owner) throw failure("AUTH",authMessage);
+    const isRead=action === "index" || action === "team";
+    const result=await rpc("workance_teams",{p_action:action,p_args:args},owner,isRead);
+    if (activeOwner() !== owner || user !== currentUser) throw failure("AUTH",authMessage);
+    return result;
+  }
+
+  // Cambia revisión y documento juntos. Una lectura tardía nunca revalida un borrador anterior.
+  async function refreshAgenda(canApply) {
+    const owner=activeOwner(), initial=revision, currentUser=user;
+    if (!owner || busy || pendingWrite || !canApply()) return null;
+    const data=await readAgenda(owner);
+    if (data.revision===initial || activeOwner()!==owner || currentUser!==user ||
+        revision!==initial || busy || pendingWrite || !canApply()) return null;
+    revision=data.revision;
+    return data.document;
   }
 
   function readRecoveryLink() {
@@ -577,6 +617,7 @@
 
   window.JStore = Object.freeze({
     boot: exclusive(boot), signIn: exclusive(signIn), signOut: exclusive(signOut), save: exclusive(save), askChat, syncChatBudget,
-    requestPasswordReset: exclusive(requestPasswordReset), updateRecoveredPassword: exclusive(updateRecoveredPassword), cancelPasswordRecovery
+    requestPasswordReset: exclusive(requestPasswordReset), updateRecoveredPassword: exclusive(updateRecoveredPassword), cancelPasswordRecovery,
+    activeOwner, teamsRequest, refreshAgenda
   });
 })();

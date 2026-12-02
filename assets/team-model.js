@@ -30,6 +30,14 @@
     if (role.length > MAX_NAME) fail('Escribe un cargo de hasta ' + MAX_NAME + ' caracteres.');
     return role;
   }
+  function cleanEmail(value) {
+    if (typeof value !== 'string') fail('Revisa el correo de la persona.');
+    const email = value.trim().toLowerCase();
+    if (email && (email.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email))) {
+      fail('Escribe un correo válido para esta persona.');
+    }
+    return email;
+  }
   function cleanDetail(value) {
     if (typeof value !== 'string' || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) fail('Revisa el detalle de esta persona.');
     return value.replace(/\r\n?/g,'\n').trim();
@@ -59,6 +67,7 @@
     for (const list of subareasByArea.values()) assertUnique(list,'Ya existe una subárea con ese nombre en esta área.');
     for (const person of team.people) {
       if (person.subareaId !== undefined && bySubarea.get(person.subareaId)?.areaId !== person.areaId) fail('La subárea debe pertenecer al área de esta persona.');
+      if (person.email !== undefined && cleanEmail(person.email) !== person.email) fail('Revisa el correo de la persona.');
       if (person.detail !== undefined && cleanDetail(person.detail) !== person.detail) fail('Revisa el detalle de esta persona.');
       if (!byArea.has(person.areaId)) fail('Selecciona un área del directorio para esta persona.');
       if (person.role !== undefined && cleanRole(person.role) !== person.role) fail('Revisa el cargo de esta persona.');
@@ -114,6 +123,11 @@
         if (!subarea || subarea.areaId !== entry.areaId || (subarea.archived && subarea.id !== existing?.subareaId)) fail('Elige una subárea activa de esta área.');
         entry.subareaId = subarea.id;
       } else delete entry.subareaId;
+      if (values.email !== undefined) {
+        const email = cleanEmail(values.email);
+        if (email) entry.email = email;
+        else delete entry.email;
+      }
       if (values.detail !== undefined) {
         const detail = cleanDetail(values.detail);
         if (detail) entry.detail = detail;

@@ -268,11 +268,21 @@
     state.profile = profile;
   }
 
+  function validateShare(share, kind) {
+    if (share === undefined) return;
+    const id = value => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 128;
+    requireValue(kind !== 'space' && isRecord(share) && id(share.teamId), 'Selecciona un equipo válido para compartir.');
+    requireValue(share.goalId === undefined || id(share.goalId), 'Elige un objetivo de equipo válido.');
+    requireValue(share.threadId === undefined || (kind === 'activity' && id(share.threadId)), 'Revisa la actividad del equipo que deseas continuar.');
+    requireValue(share.assigneeId === undefined || (kind === 'note' && id(share.assigneeId)), 'Elige un integrante del equipo como responsable.');
+  }
+
   function validateNotes(notes) {
     requireValue(Array.isArray(notes), 'El formato del tablero de notas no es válido.');
     const ids = new Set();
     for (const note of notes) {
       validateIdentity(note, ids, 'nota');
+      validateShare(note.share,'note');
       requireValue(hasText(note.title) && note.title.length <= noteLimits.title,
         'Escribe un título de hasta ' + noteLimits.title + ' caracteres para la nota.');
       requireValue(typeof note.body === 'string' && note.body.length <= noteLimits.body &&
@@ -313,6 +323,7 @@
     let openSession = null;
     for (const activity of state.tasks) {
       validateIdentity(activity, taskIds, 'actividad');
+      validateShare(activity.share,activity.kind || 'activity');
       requireValue(activity.kind === undefined || ['activity','space'].includes(activity.kind), 'Selecciona un tipo de fila válido.');
       requireValue(activity.kind !== 'space' || activity.goalId === '', 'Un espacio de tiempo debe quedar sin objetivo.');
       if (activity.meeting !== undefined) {

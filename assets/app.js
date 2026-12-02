@@ -6,16 +6,17 @@
   const store=window.JStore;
   const mobileEdit=window.JMobileEdit;
   const root=document.getElementById('root');
-  const titles={agenda:'Actividades',calendar:'Calendario',notes:'Notas',goals:'Objetivos',team:'Equipo',teamAreas:'Otras áreas',analysis:'Análisis',chat:'Chat',categories:'Categorías'};
-  const parentViews={categories:'goals',teamAreas:'team'};
+  const titles={agenda:'Actividades',calendar:'Calendario',notes:'Notas',goals:'Objetivos',team:'Equipo',teamAreas:'Áreas',teamGroups:'Mis equipos',analysis:'Análisis',chat:'Chat',categories:'Categorías'};
+  const parentViews={categories:'goals',teamAreas:'team',teamGroups:'team'};
   let view='agenda', date=model.today(), calendarMonth=date.slice(0,7);
   let session=null, state=null, saving=false, clockHandle;
   const mark='<img src="./assets/icons/mark.svg" width="37" height="37" alt="">';
   let lastChatView = {};
+  let personalRead = null, personalRefreshPending = false;
 
   function chatView() {
     if (session?.mode !== 'cloud' || !session.user?.id) return {};
-    return view === 'chat' ? lastChatView : window.JChatView.read(view === 'teamAreas' ? 'team' : view,date,root.querySelector('.stage'),state);
+    return view === 'chat' ? lastChatView : window.JChatView.read(parentViews[view] === 'team' ? 'team' : view,date,root.querySelector('.stage'),state);
   }
   window.WorkStationChatContext = Object.freeze({get:chatView});
 
@@ -95,7 +96,10 @@
       change(copy);
       model.validate(copy);
       await store.save(copy);
+      const shared = doc => [doc.tasks,doc.notes || []].map(rows => rows.filter(row => row.share?.teamId));
+      const changedTeam = JSON.stringify(shared(state)) !== JSON.stringify(shared(copy));
       state=copy;
+      if (changedTeam) window.JCollab.agendaChanged();
       render();
       return true;
     } catch(error) {
@@ -111,6 +115,20 @@
       else notify(error.message||'No se pudo guardar el cambio.');
       return false;
     } finally {saving=false;updateStatus();}
+  }
+
+  function refreshPersonal() {
+    if (personalRead) return personalRead;
+    const current = session;
+    const idle = () => current === session && session?.mode === 'cloud' && !saving && !document.querySelector('dialog[open]');
+    if (!idle()) { personalRefreshPending = true; return Promise.resolve(false); }
+    personalRefreshPending = false;
+    personalRead = store.refreshAgenda(idle).then(updated => {
+      if (updated && current === session) { state=updated; render(); return true; }
+      if (!idle()) personalRefreshPending = true;
+      return false;
+    }).catch(() => false).finally(() => { personalRead = null; });
+    return personalRead;
   }
 
   async function updateTaskField(day,id,field,value) {
@@ -157,6 +175,10 @@
 
   function openChatSource(source) {
     if(!state || !source || typeof source.id!=='string')return;
+    if (source.teamId) {
+      if (source.type === 'goal') return window.JWorkgroups.openGoal(getContext(),source.teamId,source.id);
+      return window.JWorkgroups.openRecord(getContext(),source.teamId,source.recordId || source.id);
+    }
     switch(source.type) {
       case 'task':
       case 'space': return openSearchTask(source.id);
@@ -186,7 +208,7 @@
 
   function getContext() {
     const day=date;
-    return {state,user:session?.user,date:day,canEdit:mobileEdit.canEdit,setDate,mutate,toast:notify,render,icon,navigate,openSearch,openSearchTask,openSearchNote,openCalendarEvent,openChatSource,askChat,
+    return {state,user:session?.user,date:day,canEdit:mobileEdit.canEdit,setDate,mutate,refreshPersonal,toast:notify,render,icon,navigate,openSearch,openSearchTask,openSearchNote,openCalendarEvent,openChatSource,askChat,
       updateTaskField:(id,field,value)=>updateTaskField(day,id,field,value),
       updateTaskFieldForDate:updateTaskField,
       openTask:(id=null,defaults={})=>{
@@ -332,6 +354,7 @@
       else btn.removeAttribute('aria-current');
     });
     el.onclick=null;el.onchange=null;
+    if (view !== 'analysis') window.JInsights.leaveAnalysis?.();
     const modes=root.querySelector('#work-modes');
     modes.hidden=view!=='agenda';
     if(!modes.hidden) window.JAgenda.renderModes(modes,getContext());
@@ -342,6 +365,7 @@
     else if(view==='categories') window.JCategories.render(el,getContext());
     else if(view==='team') window.JTeam.render(el,getContext());
     else if(view==='teamAreas') window.JTeam.renderDirectory(el,getContext());
+    else if(view==='teamGroups') window.JWorkgroups.render(el,getContext());
     else window.JInsights.render(el,getContext(),view);
     if(session?.mode==='cloud') window.JChatWidget.update(view,getContext());
     updateContext(el); renderCalendar(); updateProfile(); updateStatus(); updateDateTools();
@@ -549,6 +573,9 @@
 
   function accept(opened) {
     if(!opened.user || opened.user.id!==session?.user?.id) {
+      window.JCollab?.reset();
+      window.JWorkgroups?.reset?.();
+      personalRefreshPending = false;
       resetChat();
       mobileEdit.reset();
       window.JInsights.reset();
@@ -560,7 +587,9 @@
       auth(session.retryable?'recovery-retry':session.mode,session.email,session.message);
       return;
     }
-    model.validate(session.state);state=session.state;shell();
+    model.validate(session.state);state=session.state;
+    if (location.hash === '#equipos') { view='teamGroups'; history.replaceState(history.state,'',location.pathname+location.search); }
+    shell();
   }
   async function boot(){
     try{accept(await store.boot());}
@@ -582,6 +611,16 @@
   document.addEventListener('visibilitychange',()=>{
     const button=root.querySelector('[data-reviews]');
     if(!document.hidden && button && state) window.JReviews.update(button,state,openCalendarEvent);
+  });
+  window.addEventListener('workance:teams-changed',event=>{
+    if (state && event.detail?.action === 'move_note') void refreshPersonal();
+  });
+  document.addEventListener('close',()=>{ if (personalRefreshPending && state) void refreshPersonal(); },true);
+  window.addEventListener('hashchange',()=>{
+    if (state && location.hash === '#equipos') {
+      history.replaceState(history.state,'',location.pathname+location.search);
+      navigate('teamGroups');
+    }
   });
   mobileEdit.connect(render);
   boot();

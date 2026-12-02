@@ -187,6 +187,7 @@
     const btn = name => $('[data-act="' + name + '"]');
     const dirty = () => JSON.stringify(draft.rows.filter(row=>savedIds.has(row.id) || !sheet.isUnused(draft,row))) !== baseline;
     const selectedRow = () => draft.rows[selected];
+    const sharingSession = window.JShareFields?.createSession();
     const rowSizing = window.JSheetRowSizing.bind(dialog, index => draft.rows[index]?.id);
 
     function focusPosition() {
@@ -563,8 +564,14 @@
           detailSelect('origin','Origen',model.origins) + detailSelect('category','Categoría',model.categoryOptions(ctx.state,row.category).map(category => [category.title, category.title + (category.archived ? ' (archivada)' : '')]))) +
           (space ? '' : '<label class="jsheet-meeting" title="Ocultar en las sugerencias de título. Disponible en Reutilizar."><input type="checkbox" data-detail="meeting"' + (row.meeting ? ' checked' : '') + '>Reunión</label>') +
           '</div><div class="jsheet-segments"><label>Tramo seleccionado <select data-segment-pick>' + segmentOptions +
-          '</select></label>' + action('remove-segment','Quitar tramo') + '</div>';
+          '</select></label>' + action('remove-segment','Quitar tramo') + '</div>' +
+          (space ? '' : '<div data-share-fields></div>');
         extra.querySelector('[data-act="remove-segment"]').disabled = !row.segments.length;
+        if (!space) window.JShareFields?.bind(extra.querySelector('[data-share-fields]'), {
+          kind:'activity', sourceId:row.id, share:row.share, session:sharingSession,
+          originalTeamId:draft.baseline.find(original => original.id === row.id)?.share?.teamId,
+          onChange:value => { window.JShareFields.applyShare(row,value); recordChange(); refreshSummary(); }
+        });
         return;
       }
       const dates = [...new Set(ctx.state.tasks.filter(item=>item.date<draft.date).map(item=>item.date))].sort().reverse();
@@ -632,11 +639,17 @@
       // removal while Undo is redrawing its row, with the discarded DOM value.
       if (el.matches('select[data-col],input[type=checkbox][data-col]')) readCell(el);
       if (el.matches('[data-detail]')) {
+        if (el.dataset.detail === 'kind' && el.value === 'space' && selectedRow().share) {
+          el.value = 'activity';
+          feedback('Selecciona «Solo yo» en Compartir con antes de convertir esta actividad en espacio.',true);
+          return;
+        }
         if (el.dataset.detail === 'meeting') model.setMeeting(selectedRow(),el.checked);
         else selectedRow()[el.dataset.detail] = el.value;
         if (el.dataset.detail === 'kind') {
           if (el.value === 'space') {
             selectedRow().goalId = '';
+            delete selectedRow().share;
             model.setMeeting(selectedRow(),false);
           }
           drawTable();
@@ -768,6 +781,7 @@
       dialog.setAttribute('aria-busy','true');
       btn('save').textContent='Guardando…';
       try {
+        await window.JShareFields?.verifyRelease(draft.baseline,draft.rows,'activity',sharingSession);
         if (!await ctx.mutate(state=>sheet.applyDay(state,draft))) {
           feedback('No se pudo confirmar el guardado. Tus cambios siguen en la hoja. Recargar la página descartará este borrador. Puedes usar «Opciones de fila → Copiar hoja» para conservar las filas en Excel.',true);
           return;

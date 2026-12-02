@@ -33,7 +33,7 @@
     ]
   };
   const sourceTypes = new Map([
-    ['task','Actividad'], ['space','Espacio'], ['note','Nota'], ['goal','Objetivo'], ['event','Evento']
+    ['task','Actividad'], ['space','Espacio'], ['note','Nota'], ['goal','Objetivo'], ['event','Evento'], ['update','Actualización']
   ]);
   const followups = [
     ['Revisar pendientes','De estos asuntos, ¿qué me queda por hacer y qué está pendiente de respuesta?'],
@@ -49,9 +49,12 @@
   const threads = new Map();
   let owner, scope = 'all', view;
 
+  let teamId='', memberId='', snapshot='';
+  function threadKey() { return teamId ? JSON.stringify([teamId,memberId,scope]) : scope; }
   function thread() {
-    if (!threads.has(scope)) threads.set(scope, {turns:[], draft:'', pending:null, incomplete:null, error:null});
-    return threads.get(scope);
+    const key=threadKey();
+    if (!threads.has(key)) threads.set(key, {turns:[], draft:'', pending:null, incomplete:null, error:null});
+    return threads.get(key);
   }
 
   function showElapsed(request) {
@@ -77,9 +80,10 @@
 
   function reset() {
     view?.voice.cancel();
+    clearInterval(view?.accessTimer);
     for (const t of threads.values()) cancel(t);
     threads.clear();
-    scope = 'all';
+    scope = 'all'; teamId=''; memberId=''; snapshot='';
     owner = undefined;
     window.WorkStationChatBudget?.setUser(null);
     if (view) view.page.remove();
@@ -97,7 +101,8 @@
   function verifiedSources(list) {
     const found = new Map();
     for (const source of Array.isArray(list) ? list : []) {
-      if (!source || !sourceTypes.has(source.type) || typeof source.id !== 'string' ||
+      if (!source || !sourceTypes.has(source.type) || (teamId?source.teamId!==teamId:!!source.teamId) ||
+          (source.type==='update' && (!teamId || !source.recordId)) || typeof source.id !== 'string' ||
           !source.id || typeof source.title !== 'string' ||
           !Number.isSafeInteger(source.number) || source.number < 1 || found.has(source.number)) continue;
       found.set(source.number, source);
@@ -158,6 +163,11 @@
   }
 
   function exampleItems(context) {
+    if (teamId) return [
+      ['activity','Avances del equipo','¿Cómo evolucionaron los entregables esta semana? Distingue las actualizaciones de cada integrante.'],
+      ['clipboard','Esperas y respuestas','¿Qué solicitudes siguen pendientes de respuesta y cuáles ya se resolvieron?'],
+      ['timer','Dedicación por objetivo','¿Cuántas horas-persona registramos por objetivo esta semana?']
+    ];
     if (context.view === 'Equipo' && (scope === 'all' || scope === 'tasks')) {
       return [
         ['clock','Respuestas pendientes','Según mis actividades, ¿de quién sigo esperando información y qué le pedí?'],
@@ -427,12 +437,15 @@
     v.empty.hidden = !!(t.turns.length || reply);
     v.log.hidden = !v.empty.hidden;
     v.select.value = scope;
+    v.typeField.hidden=!!teamId;
+    v.memberField.hidden=!teamId;
+    v.input.placeholder=teamId?'Pregunta sobre el trabajo compartido…':'Pregunta sobre tus registros…';
     const dictating = v.voice.active;
     if (!dictating && v.input.value !== t.draft) v.input.value = t.draft;
-    v.input.readOnly = !!t.pending || dictating;
+    v.input.readOnly = !!v.checking || !!t.pending || dictating;
     v.voice.sync(!!t.pending);
     v.send.hidden = !!t.pending || dictating;
-    v.send.disabled = !t.draft.trim() || !!t.pending || dictating;
+    v.send.disabled = !!v.checking || !t.draft.trim() || !!t.pending || dictating;
     v.stop.hidden = !t.pending;
     v.followups.hidden = dictating || !!reply || !!t.error || !!t.draft || !t.turns.at(-1)?.sources.size;
     v.clear.disabled = !(t.turns.length || reply || t.draft || t.error);
@@ -458,13 +471,95 @@
     }
   }
 
+  function clearTeamThreads() {
+    for (const [key,t] of threads) if (key.startsWith('[')) { cancel(t); threads.delete(key); }
+  }
+  function choosePerspective(nextTeam,nextMember='') {
+    view?.voice.cancel();
+    view?.voice.clearMessage();
+    cancel(thread());
+    clearTeamThreads();
+    teamId=nextTeam; memberId=nextMember; scope='all'; snapshot='';
+    if (view) refreshContext(view);
+  }
+  function revoked(v) {
+    choosePerspective('');
+    v.scopeNotice.textContent='El acceso compartido cambió. Volviste a Mi trabajo.';
+  }
+  // Recheck on opening either surface, returning to the tab and team operations.
+  async function refreshTeams(v) {
+    if (!window.JCollab || !owner) return;
+    const seq=++v.teamRead;
+    const belongs=()=>view===v && seq===v.teamRead && v.page.isConnected;
+    const option=(id,name)=>'<option value="'+esc(id)+'">'+esc(name)+'</option>';
+    function fillTeams(teams) {
+      v.teamSelect.innerHTML=option('','Mi trabajo')+teams.map(t=>option(t.id,t.name)).join('');
+      v.teamSelect.value=teamId;
+      v.teamField.hidden=!teams.length;
+      v.typeField.hidden=!!teamId;
+      v.memberField.hidden=!teamId;
+    }
+    if (teamId) { v.checking=true; v.page.dataset.teamChecking='true'; }
+    try {
+      const index=await window.JCollab.loadIndex();
+      if (!belongs()) return;
+      const teams=index?.userId===owner && Array.isArray(index.teams) ? index.teams : [];
+      if (teamId && !teams.some(t=>t.id===teamId)) revoked(v);
+      fillTeams(teams);
+      if (!teamId) return;
+      const team=await window.JCollab.loadTeam(teamId);
+      if (!belongs()) return;
+      if (team.id!==teamId || !team.members.some(m=>m.id===owner)) { revoked(v); fillTeams(teams.filter(t=>t.id!==team.id)); return; }
+      const authors=new Map(team.members.map(m=>[m.id,m.name]));
+      for (const r of team.records) {
+        if (r.authorId && !authors.has(r.authorId)) authors.set(r.authorId,r.authorName);
+        for (const u of r.updates||[]) if (u.authorId && !authors.has(u.authorId)) authors.set(u.authorId,u.authorName);
+      }
+      if (memberId && !authors.has(memberId)) choosePerspective(teamId);
+      v.memberSelect.innerHTML=option('','Todos')+[...authors].sort((a,b)=>a[1].localeCompare(b[1],'es')).map(([id,name])=>option(id,name)).join('');
+      v.memberSelect.value=memberId;
+      const visible=new Set(team.records.map(r=>r.id).concat(team.goals.map(g=>g.id)));
+      // Una incorporación nueva conserva la conversación. Retirar un registro revoca también su historial visible.
+      if (snapshot && [...snapshot].some(id=>!visible.has(id))) clearTeamThreads();
+      snapshot=visible;
+    } catch {
+      if (!belongs()) return;
+      if (teamId) revoked(v);
+      fillTeams([]);
+    } finally {
+      if (belongs()) {v.checking=false;delete v.page.dataset.teamChecking;paint();}
+    }
+  }
+
+  async function checkMembership(v) {
+    const expected=teamId;
+    if (!expected || document.hidden || view!==v || !v.page.isConnected || v.checking || v.verifyingAccess) return;
+    v.verifyingAccess=true;
+    try {
+      const index=await window.JCollab.loadIndex();
+      if (view===v && expected===teamId && (index.userId!==owner || !index.teams.some(t=>t.id===expected))) {
+        revoked(v); paint(); void refreshTeams(v);
+      }
+    } catch (error) {
+      if(view===v && expected===teamId && [401,403].includes(error?.status)) {revoked(v);paint();void refreshTeams(v);}
+    } finally {v.verifyingAccess=false;}
+  }
+
+  function currentTeamRefs(t) {
+    const unique=new Map();
+    for (const turn of t.turns.slice(-3).reverse()) for (const s of turn.sources.values()) {
+      if(s.teamId===teamId && !unique.has(s.type+'/'+s.id)) unique.set(s.type+'/'+s.id,{type:s.type,id:s.id});
+    }
+    return [...unique.values()].slice(0,8);
+  }
   async function submit() {
     const t = thread(), question = t.draft.trim();
-    if (view?.voice.active || t.pending || !question || question.length > maxQuestion) return;
+    if (view?.checking || view?.voice.active || t.pending || !question || question.length > maxQuestion) return;
     view?.voice.clearMessage();
-    const viewContext = window.WorkStationChatContext?.get() || {};
-    const history = contextHistory(t);
-    const payload = {scope,message:question,history,viewContext,memory:conversationMemory(t,history)};
+    const viewContext = teamId ? {} : (window.WorkStationChatContext?.get() || {});
+    const history = teamId ? [] : contextHistory(t);
+    const payload = teamId ? {scope:'all',message:question,team:{teamId,...(memberId?{memberId}:{}),references:currentTeamRefs(t)}} :
+      {scope,message:question,history,viewContext,memory:conversationMemory(t,history)};
     const request = {question, controller:new AbortController(), text:'', stage:'sending', startedAt:Date.now()};
     t.pending = request;
     t.incomplete = null; t.draft = ''; t.error = null;
@@ -496,6 +591,11 @@
       t.turns.push({question,viewContext,answer:result.answer,sources:verifiedSources(result.sources)});
     } catch (err) {
       if (t.pending !== request) return;
+      if (teamId && (err?.code==='CHAT_ACCESS' || err?.code==='CHAT_AUTH')) {
+        if (view) {revoked(view);void refreshTeams(view);paint();}
+        else { clearTeamThreads(); teamId=''; memberId=''; snapshot=''; }
+        return;
+      }
       t.draft = question;
       if (!request.controller.signal.aborted) {
         request.stage = 'interrupted';
@@ -523,6 +623,7 @@
     }
     if (view) {
       view.voice.cancel();
+      clearInterval(view.accessTimer);
       view.page.remove();
     }
     const icon = ctx.icon, id = compact ? 'jchat-quick' : 'jchat';
@@ -533,10 +634,12 @@
     el.innerHTML = '<section class="jchat'+(compact ? ' jchat-compact' : '')+'" '+
       (compact ? 'aria-label="Conversación"' : 'aria-labelledby="'+id+'-title"')+'>'+header+
       '<div class="panel jchat-panel"><div class="jchat-tools jchat-toolbar">'+
-      '<label class="jchat-scope"><span>Consultar en</span><select data-chat-scope>'+
+      '<label class="jchat-scope" data-chat-team-field hidden><span>Perspectiva</span><select data-chat-team><option value="">Mi trabajo</option></select></label>'+
+      '<label class="jchat-scope" data-chat-member-field hidden><span>Integrante</span><select data-chat-member><option value="">Todos</option></select></label>'+
+      '<label class="jchat-scope" data-chat-type-field><span>Consultar en</span><select data-chat-scope>'+
       [...scopes].map(([key,label])=>'<option value="'+key+'">'+label+'</option>').join('')+'</select></label>'+
       '<button type="button" class="btn ghost" data-chat-new title="Empezar de nuevo en el ámbito seleccionado" disabled>'+
-      icon('plus',15)+'<span>Nuevo Chat</span></button></div>'+
+      icon('plus',15)+'<span>Nuevo Chat</span></button></div><p class="jchat-scope-notice" data-chat-scope-notice role="status"></p>'+
       '<div class="jchat-scroll" data-chat-scroll><div data-chat-empty></div>'+
       '<div class="jchat-log" role="log" aria-label="Mensajes de la conversación" aria-live="polite" aria-relevant="additions" data-chat-log></div></div>'+
       '<div class="jchat-footer"><span class="jchat-sr" role="status" data-chat-activity></span>'+
@@ -558,11 +661,25 @@
     const get = selector => page.querySelector(selector);
     const v = {page,ctx,compact,log:get('[data-chat-log]'),scroll:get('[data-chat-scroll]'),empty:get('[data-chat-empty]'),
       error:get('[data-chat-error]'),activity:get('[data-chat-activity]'),input:get('textarea'),select:get('[data-chat-scope]'),clear:get('[data-chat-new]'),
-      send:get('[data-chat-send]'),stop:get('[data-chat-stop]'),
+      send:get('[data-chat-send]'),stop:get('[data-chat-stop]'),teamSelect:get('[data-chat-team]'),memberSelect:get('[data-chat-member]'),
+      teamField:get('[data-chat-team-field]'),memberField:get('[data-chat-member-field]'),typeField:get('[data-chat-type-field]'),
+      scopeNotice:get('[data-chat-scope-notice]'),teamRead:0,checking:false,
       followups:get('[data-chat-followups]'),thread:null,seen:0,interim:null};
     view = v;
+    v.accessTimer=setInterval(()=>{void checkMembership(v);},45000);
     v.voice = window.JChatDictation.mount(get('[data-chat-form]'),paint,value=>{ thread().draft = value; });
     refreshContext(v);
+    v.teamSelect.addEventListener('change',()=>{
+      choosePerspective(v.teamSelect.value);
+      v.scopeNotice.textContent='';
+      void refreshTeams(v); paint();
+    });
+    v.memberSelect.addEventListener('change',()=>{
+      choosePerspective(teamId,v.memberSelect.value);
+      v.scopeNotice.textContent='';
+      void refreshTeams(v); paint();
+    });
+    void refreshTeams(v);
     v.select.addEventListener('change',()=>{
       if (!scopes.has(v.select.value) || scope === v.select.value) return;
       v.voice.cancel();
@@ -591,7 +708,7 @@
       v.voice.cancel();
       v.voice.clearMessage();
       cancel(thread());
-      threads.delete(scope);
+      threads.delete(threadKey());
       paint();
       v.input.focus({preventScroll:true});
     });
@@ -626,9 +743,14 @@
   function detach(host) {
     if (!view || (host ? !host.contains(view.page) : view.page.isConnected)) return;
     view.voice.cancel();
+    clearInterval(view.accessTimer);
     view = null;
   }
-  document.addEventListener('visibilitychange',()=>{ if (document.hidden) view?.voice.cancel(); });
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden) view?.voice.cancel();
+    else if(view) void refreshTeams(view);
+  });
+  window.addEventListener('workance:teams-changed',()=>{if(view) void refreshTeams(view);});
   window.addEventListener('pagehide',()=>view?.voice.cancel());
   window.JChat = Object.freeze({render,reset,detach});
 })();

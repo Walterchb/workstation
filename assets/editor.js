@@ -22,6 +22,7 @@
     const esc = window.JUI.esc;
     const options = defaults || {};
     const {tab: initialTab, ...initialValues} = options;
+    delete initialValues.share;
     const activity = existing || model.task({date:ctx.date, ...initialValues, category:model.categoryForNewTask(ctx.state,initialValues.category)},ctx.state);
     const categoryOptions = model.categoryOptions(ctx.state,activity.category).map(item =>
       '<option value="' + esc(item.title) + '"' + (activity.category === item.title ? ' selected' : '') + '>' +
@@ -73,6 +74,7 @@
               <label class="je-check je-wide" data-activity-field title="Ocultar en las sugerencias de título. Disponible en Reutilizar.">
                 <input name="meeting" type="checkbox"${activity.meeting ? ' checked' : ''}><span>Reunión</span>
               </label>
+              <div class="je-wide" data-share-fields data-activity-field></div>
             </div>
           </section>
           <section id="je-log" data-panel="log" role="tabpanel" aria-labelledby="je-log-tab">
@@ -122,6 +124,12 @@
     const saveButton = dialog.querySelector('.je-save');
     let busy = false;
     let continuationOpen = false;
+    let share = activity.share;
+    const sharingSession = window.JShareFields?.createSession();
+    window.JShareFields?.bind(dialog.querySelector('[data-share-fields]'), {
+      kind:'activity', sourceId:activity.id, share, session:sharingSession, originalTeamId:existing?.share?.teamId,
+      onChange:value => { share = value; }
+    });
     let mentionRefs = (activity.mentions || []).map(ref => ({...ref}));
     const mentionMenu = window.JMentions.bind(dialog,{
       state:()=>ctx.state,
@@ -151,7 +159,13 @@
         });
     }
     fields.kind.value = activity.kind || 'activity';
-    fields.kind.addEventListener('change',showKind);
+    fields.kind.addEventListener('change',() => {
+      if (fields.kind.value === 'space' && share) {
+        fields.kind.value = 'activity';
+        showError('Selecciona «Solo yo» en Compartir con antes de convertir esta actividad en espacio.');
+      }
+      showKind();
+    });
     showKind();
 
     function selectTab(name, focusTab = false) {
@@ -210,6 +224,7 @@
         origin:fields.origin.value, kind:fields.kind.value, goalId:fields.kind.value === 'space' ? '' : fields.goalId.value, status:fields.status.value,
         done:fields.done.checked, comment:fields.comment.value, mentions:mentionRefs, segments:readSegments()});
       model.setMeeting(updated, fields.meeting.checked);
+      window.JShareFields?.applyShare(updated,share);
       return updated;
     }
 
@@ -279,6 +294,7 @@
         apply(check);
         model.validate(check);
         setBusy(true);
+        if (existing) await window.JShareFields?.verifyRelease([existing],remove ? [] : [updated],'activity',sharingSession);
         const saved = await ctx.mutate(apply);
         if (!saved) {
           confirm.hidden = true;

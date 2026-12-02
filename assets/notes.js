@@ -14,6 +14,40 @@
     waiting:'Respuestas o insumos pendientes',
     resolved:'Asuntos que ya atendiste'
   };
+  let stopWatching = () => {};
+
+  function labelTeams(root) {
+    const labels = root.querySelectorAll('[data-jn-team]');
+    if (!labels.length || !window.JCollab) return;
+    window.JCollab.loadIndex().then(index => {
+      if (!root.isConnected) return;
+      const names = new Map(index.teams.map(team => [team.id,team.name]));
+      for (const label of labels) label.textContent = names.get(label.dataset.jnTeam) || 'Equipo anterior';
+    }).catch(() => {});
+  }
+
+  // Un compañero puede mover la tarjeta mientras el tablero del autor está abierto.
+  // refreshPersonal compara la revisión de la agenda y conserva los borradores abiertos.
+  function watchShared(view, ctx) {
+    stopWatching();
+    if (!ctx.refreshPersonal || !ctx.state.notes?.some(note => note.share)) return;
+    const refresh = () => {
+      if (!view.isConnected) { cleanup(); return; }
+      if (!document.hidden && !document.querySelector('dialog[open], .jn-dragging')) {
+        ctx.refreshPersonal().catch(() => {});
+      }
+    };
+    const timer = setInterval(refresh,30000);
+    function cleanup() {
+      clearInterval(timer);
+      window.removeEventListener('focus',refresh);
+      document.removeEventListener('visibilitychange',refresh);
+    }
+    window.addEventListener('focus',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    stopWatching = cleanup;
+    refresh();
+  }
 
   function requireNote(state, id) {
     const note = (state.notes || []).find(item => item.id === id);
@@ -59,13 +93,16 @@
     dialog.querySelectorAll('[data-close]').forEach(button => {
       button.onclick = () => { if (!busy) dialog.close(); };
     });
-    async function commit(change) {
+    async function commit(change, check) {
       if (busy || ctx.canEdit?.() === false) return;
       busy = true;
       form.inert = true;
       form.setAttribute('aria-busy','true');
       try {
+        if (check) await check();
         if (await ctx.mutate(change)) dialog.close();
+      } catch (error) {
+        ctx.toast(error.message || 'No se pudo guardar la nota.');
       } finally {
         busy = false;
         form.inert = false;
@@ -87,7 +124,10 @@
       const details = '<dl class="record-fields">' + fields.filter(([,value])=>value).map(([label,value])=>
         '<div><dt>' + label + '</dt><dd>' + esc(value) + '</dd></div>').join('') + '</dl>' +
         (note.body ? '<p class="record-description">' + esc(note.body) + '</p>' : '');
-      createDialog(note.title,details,'',ctx,id,true);
+      const visibility = note.share ? '<p class="jn-read-team">Equipo asociado · <strong data-jn-team="' +
+        esc(note.share.teamId) + '">Equipo</strong></p>' : '';
+      const detail = createDialog(note.title,details+visibility,'',ctx,id,true);
+      labelTeams(detail.dialog);
       return;
     }
     const noteId = id || model.id();
@@ -98,11 +138,18 @@
       '<label>Tema <small>(opcional)</small><input name="topic" list="jn-topics" maxlength="' + limits.topic + '" autocomplete="off" placeholder="Ej. IFC, ROF o comité" value="' + esc(note?.topic) + '"></label><datalist id="jn-topics">' + topicOptions + '</datalist>' +
       '<div class="jn-field-row"><label>Columna<select name="lane">' + laneOptions(note?.lane || initialLane) + '</select></label>' +
       '<label>Fecha de revisión <small>(opcional)</small><input type="date" name="reviewDate" value="' + esc(note?.reviewDate) + '"></label></div>' +
+      '<div data-share-fields></div>' +
       (note ? '<div class="jn-remove-prompt" hidden><p>¿Eliminar la nota «' + esc(note.title) + '»?</p>' +
         '<button class="btn" type="button" data-keep>Conservar</button> <button class="btn jn-danger" type="button" data-confirm>Eliminar nota</button></div>' : '');
     const actions = (note ? '<button class="jn-delete" type="button" data-remove>' + icon('trash',16) + 'Eliminar</button>' : '') +
       '<button class="btn" type="button" data-close>Cancelar</button><button class="btn primary" type="submit">Guardar nota</button>';
     const {dialog, form, commit} = createDialog(note ? 'Editar nota' : 'Nueva nota', fields, actions, ctx, noteId);
+    let share = note?.share;
+    const sharingSession = window.JShareFields?.createSession();
+    window.JShareFields?.bind(dialog.querySelector('[data-share-fields]'), {
+      kind:'note', sourceId:noteId, share, session:sharingSession, originalTeamId:share?.teamId,
+      onChange:value => { share = value; }
+    });
     form.onsubmit = event => {
       event.preventDefault();
       const title = form.elements.title;
@@ -115,11 +162,14 @@
           const current = requireNote(state, id);
           if (current.lane !== data.lane) placeNote(state, id, data.lane, '');
           Object.assign(current, data);
+          window.JShareFields?.applyShare(current,share);
         } else {
           if (!state.notes) state.notes = [];
-          state.notes.push({id:noteId, ...data});
+          const created = {id:noteId, ...data};
+          window.JShareFields?.applyShare(created,share);
+          state.notes.push(created);
         }
-      });
+      },note && (() => window.JShareFields?.verifyRelease([note],[{id,share}],'note',sharingSession)));
     };
     if (note) {
       const prompt = dialog.querySelector('.jn-remove-prompt');
@@ -131,7 +181,7 @@
       dialog.querySelector('[data-confirm]').onclick = () => commit(state => {
         requireNote(state, id);
         state.notes = state.notes.filter(item => item.id !== id);
-      });
+      },() => window.JShareFields?.verifyRelease([note],[],'note',sharingSession));
     }
     form.elements.title.focus();
   }
@@ -178,7 +228,9 @@
       '<h3><button type="button" data-jn-open="' + id + '" title="' + (editable?'Editar nota':'Ver nota') + '">' + title + '</button></h3>' +
       (editable ? '<button class="jn-grip" type="button" data-jn-move="' + id + '" aria-label="Mover ' + title + '" title="Arrastrar o elegir columna y posición">' + gripIcon + '<span>Mover</span></button>' : '') + '</div>' +
       (note.body ? '<p class="jn-card-body">' + esc(note.body) + '</p>' : '') +
-      (note.topic || note.reviewDate ? '<div class="jn-card-foot">' +
+      (note.topic || note.reviewDate || note.share ? '<div class="jn-card-foot">' +
+        (note.share ? '<span class="jn-topic" title="Equipo asociado">' + icon('team',13) +
+          '<span data-jn-team="' + esc(note.share.teamId) + '">Equipo</span></span>' : '') +
         (note.topic ? '<span class="jn-topic">' + icon('folder',13) + esc(note.topic) + '</span>' : '') + reviewDate(note,today) + '</div>' : '') + '</li>';
   }
 
@@ -326,6 +378,8 @@
           (editable && !items.length ? '<button type="button" class="jn-empty" data-jn-add="' + lane + '">' + icon('plus',14) + 'Agregar nota</button>' : '') + '</section>';
       }).join('') + '</div></section>';
     const view = stage.querySelector('.jn-view');
+    labelTeams(view);
+    watchShared(view,ctx);
     view.onclick = event => {
       const add = event.target.closest('[data-jn-add]');
       if (add) { open(null,ctx,add.dataset.jnAdd); return; }

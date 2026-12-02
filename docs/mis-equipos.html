@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es-PE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Activar Mis equipos · Workance</title>
+  <link rel="stylesheet" href="../assets/base.css">
+  <style>
+    body { background:#f3f6f8; color:#203949; }
+    main { max-width:780px; margin:28px auto; padding:clamp(20px,4vw,44px); background:white; border:1px solid #d6e1e6; border-radius:5px; }
+    h1 { margin:0 0 10px; font-size:clamp(1.65rem,4vw,2.2rem); }
+    h2 { margin:28px 0 8px; font-size:1.15rem; }
+    p,li { font-size:.93rem; line-height:1.6; }
+    ol,ul { padding-left:1.4em; } li+li { margin-top:8px; }
+    code { overflow-wrap:anywhere; color:#304955; font-size:.9em; }
+    a { color:#086b64; text-decoration:underline; } @media(max-width:600px) {main { margin:0; }}
+  </style>
+</head>
+<body><main>
+<h1>Activar Mis equipos</h1>
+<p>Instala estos tres componentes en el proyecto de Supabase y el repositorio que ya usas para Workance. Puedes abrir los archivos del ZIP con un editor de texto.</p>
+<ol>
+  <li><strong>Habilita los equipos en Supabase.</strong> En <b>SQL Editor → New query</b>, pega el contenido completo de <a href="../supabase/teams.sql"><code>supabase/teams.sql</code></a> y pulsa <b>Run</b>. El editor debe indicar que se ejecutó correctamente. El script usa la agenda existente y admite una segunda ejecución. Los registros anteriores siguen siendo personales hasta que alguien elija compartirlos.</li>
+  <li><strong>Actualiza el chat.</strong> En <b>Edge Functions → workhub-chat</b>, abre el editor de la función existente. Reemplaza el contenido de <code>index.ts</code> con <a href="../instalacion/workhub-chat/index.ts"><code>instalacion/workhub-chat/index.ts</code></a> y pulsa <b>Deploy</b>. El chat utiliza los mismos secretos y el saldo de cada cuenta.</li>
+  <li><strong>Publica la web.</strong> Descomprime el ZIP y copia su contenido en la raíz del repositorio de Workance, junto a <code>index.html</code>. En GitHub Desktop, guarda los cambios con un commit y pulsa <b>Push origin</b>. Una vez actualizado GitHub Pages, abre Workance y entra en <b>Equipo → Mis equipos</b>.</li>
+</ol>
+<h2>Primera colaboración</h2>
+<ol>
+  <li>Crea un equipo y un objetivo común. Abre <b>Integrantes → Invitar persona</b>. Elige un contacto de <b>Áreas</b> o escribe su correo de acceso. La invitación dura 14 días. Aparece en Mis equipos cuando esa persona inicia sesión con su correo verificado. <b>Abrir correo</b> prepara el mensaje en tu aplicación de correo y <b>Copiar enlace</b> te permite compartir el acceso a la pantalla de invitaciones. Si aún necesita una cuenta de Workance, quien administra Supabase puede darle acceso desde <b>Authentication → Users</b>.</li>
+  <li>En el detalle de una fila de Actividades, elige el equipo en <b>Compartir con</b>. Puedes asociar un objetivo del equipo. Para documentar un relevo entre dos personas, la siguiente persona selecciona <b>Continuar actividad</b> al registrar su propia contribución. Cada integrante también puede abrir una ficha del equipo y añadir una actualización con su firma.</li>
+  <li>En Notas, elige el equipo y, si corresponde, un responsable. Mover la tarjeta de columna actualiza el tablero compartido y la tarjeta de su autor. En móvil, activa la edición para modificar datos.</li>
+  <li>En Chat o Análisis, elige la perspectiva de equipo y, si lo necesitas, un integrante. Pregunta al chat por el objetivo que te interesa. En Análisis también puedes seleccionar un objetivo y un período, abrir la vista previa y elegir la edición antes de imprimir o descargar.</li>
+</ol>
+<h2>Autoría y acceso</h2>
+<ul>
+  <li>Cada autor corrige el contenido original. Las actualizaciones de compañeros llevan su nombre y fecha. Para preservar esas intervenciones, un registro con aportes firmados por otra persona permanece en ese equipo.</li>
+  <li>Los administradores gestionan integrantes, roles y objetivos. Si queda un único administrador, debe nombrar a otro antes de salir. Cuando alguien deja el equipo, sus contribuciones ya compartidas conservan la firma y su versión histórica.</li>
+  <li>Puedes trabajar con varias áreas y mencionar contactos externos. El acceso al equipo lo da la invitación aceptada con la cuenta correspondiente. El directorio personal y las filas con «Solo yo» quedan fuera de los datos compartidos.</li>
+</ul>
+</main></body></html>
