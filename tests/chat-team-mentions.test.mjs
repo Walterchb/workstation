@@ -46,6 +46,36 @@ test('una mención rastrea ID, nombre histórico y actual sin trasladar registro
   assert.deepEqual(ids(query('María Vega Análisis')),['requested','received']);
   assert.equal(query('a1').records[0].mentions[0].areaAtMention,'Análisis');
 });
+
+test('buscar un equipo o su ID encuentra la subárea y sus personas según cada registro',()=>{
+  const date='2026-12-01';
+  const team={
+    areas:[{id:'a',name:'Tesorería'},{id:'b',name:'Legal'}],
+    subareas:[{id:'s1',name:'Control',areaId:'a',archived:true},{id:'s2',name:'Control',areaId:'b'}],
+    people:[{id:'p',name:'Ana Ortiz',areaId:'b',subareaId:'s2',detail:'detalle privado de directorio'}]
+  };
+  const person={id:'p',label:'Ana',areaId:'a',areaName:'Tesorería'};
+  const tasks=[
+    record('directa',date,'Entrega a @Mesa.',{kind:'subarea',id:'s1',label:'Mesa',areaId:'a',areaName:'Tesorería'}),
+    record('asignada',date,'@Ana recibió el archivo.',{...person,subareaId:'s1',subareaName:'Mesa'}),
+    record('heredada',date,'@Ana respondió.',person),
+    record('homonima',date,'Escribí a @Control.',{kind:'subarea',id:'s2',label:'Control',areaId:'b',areaName:'Legal'}),
+    record('eliminada',date,'@Viejo confirmó.',{kind:'subarea',id:'eliminada',label:'Viejo',areaId:'a'}),
+    record('inconsistente',date,'@Ana lo envió.',{...person,subareaId:'s2',subareaName:'Control'})
+  ];
+  const search=text=>queryWorkspace({team,tasks},{type:'mentions',text},'tasks',date).records;
+  for (const key of ['s1','Mesa','Control Tesorería']) {
+    assert.deepEqual(search(key).map(r=>r.id).sort(),['asignada','directa']);
+  }
+  const direct=search('s1').find(r=>r.id==='directa').mentions[0];
+  assert.deepEqual([direct.kind,direct.id,direct.name,direct.label,direct.areaId],['subarea','s1','Control','Mesa','a']);
+  const linked=search('s1').find(r=>r.id==='asignada').mentions[0];
+  assert.deepEqual([linked.subareaId,linked.subareaName,linked.subareaAtMention],['s1','Control','Mesa']);
+  assert.deepEqual(search('s2').map(r=>r.id),['homonima']);
+  assert.deepEqual(search('eliminada'),[]);
+  assert.ok(!('subareaId' in search('p').find(r=>r.id==='heredada').mentions[0]));
+  assert.doesNotMatch(JSON.stringify(search('p')),/detalle privado de directorio/);
+});
 test('el chat recupera la solicitud y la respuesta fechadas aunque sus bloques estén culminados, y respeta corte y ámbito',()=>{
   const log=query('',{status:'abierto'});
   assert.equal(log.total,4);

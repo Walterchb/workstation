@@ -2,20 +2,23 @@
 [data-mention-kind=person] {
   --jm-ink:#285487; --jm-bg:#eaf2fc; --jm-wash:rgb(75 132 202 / 16%);
 }
-[data-mention-kind=area] {
+[data-mention-kind=area], [data-mention-kind=subarea] {
   --jm-ink:#844118; --jm-bg:#fbeddc; --jm-wash:rgb(194 111 39 / 18%);
 }
 mark.jmention-tag {
   display:inline; padding:0; background:var(--jm-bg); color:var(--jm-ink);
 }
+::highlight(wm-mention-person) { color:#285487; background-color:#eaf2fc; }
+::highlight(wm-mention-area), ::highlight(wm-mention-subarea) { color:#844118; background-color:#fbeddc; }
 .jmention-host { position:relative; }
-.jmention-host > .jmention-mirror,.jmention-measure {
+.jmention-host > .jmention-mirror,.jmention-content,.jmention-measure {
   display:block; box-sizing:border-box; margin:0; border:0;
   pointer-events:none; user-select:none; white-space:pre-wrap; overflow-wrap:break-word;
 }
 .jmention-host > .jmention-mirror {
-  position:absolute; overflow:hidden; color:transparent; background:transparent;
+  position:absolute; overflow:hidden; padding:0; color:transparent; background:transparent;
 }
+.jmention-content { width:100%; color:transparent; }
 .jmention-measure { position:fixed; visibility:hidden; overflow:visible; height:auto; }
 .jmention-mirror mark.jmention-tag {
   font:inherit; letter-spacing:inherit; padding:0; color:transparent; background:var(--jm-wash);
@@ -48,4 +51,7 @@ mark.jmention-tag {
   .jmention-list [aria-selected=true] { outline:2px solid Highlight; outline-offset:-2px; }
   .jmention-mirror { display:none !important; }
   .jmention-tag { color:MarkText; background:Mark; }
+  ::highlight(wm-mention-person), ::highlight(wm-mention-area), ::highlight(wm-mention-subarea) {
+    color:MarkText; background-color:Mark;
+  }
 }

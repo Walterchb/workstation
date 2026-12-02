@@ -376,7 +376,7 @@
       const {top,bottom,left,right}=selectedBounds();
       const rows=bottom-top+1, cols=right-left+1;
       const canMention = editing && [2,7].includes(Number(editing.cell.dataset.col)) && rowForCell(editing.cell).kind !== 'space';
-      const editHint = canMention ? 'Escribe @ para mencionar a una persona o un área.' : 'Editando texto.';
+      const editHint = canMention ? 'Escribe @ para mencionar a una persona, área o subárea.' : 'Editando texto.';
       const text=selection ? ((selection.kind==='row' && rows===1 ? 'Fila '+(top+1)+' seleccionada' :
         rows+' '+(rows===1?'fila':'filas')+' × '+cols+' '+(cols===1?'columna':'columnas'))+'. '+commandKey+' + C para copiar.') :
         editing ? (editing.cell.tagName==='TEXTAREA' ? editHint+' F2 selecciona la celda. Esc recupera el texto anterior.' : 'Editando la celda. Enter confirma y Esc recupera el valor anterior.') :
@@ -455,6 +455,7 @@
       recordChange();
       const left = scroll.scrollLeft, top = scroll.scrollTop;
       tbody.innerHTML = draft.rows.map((row,i)=>rowMarkup(row,i,selected)).join('');
+      mentions.prune();
       for (const cell of tbody.querySelectorAll('textarea[data-col]')) {
         const row=draft.rows[Number(cell.closest('tr').dataset.index)];
         cell.value=row[fields[Number(cell.dataset.col)]];

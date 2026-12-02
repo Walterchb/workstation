@@ -90,7 +90,13 @@
       if (!r.h || !r.w || style.display==='none' || style.visibility==='hidden' ||
           (style.clipPath.startsWith('inset(') && el.classList.contains('ji-comment-key'))) return;
       const bg=ink(style.backgroundColor), circle=el.classList.contains('ji-paper-avatar');
-      if (bg) drawings.push({kind:circle?'circle':'fill',...r,ink:bg});
+      if (bg) {
+        // Una mención partida entre dos renglones tiene un fondo por fragmento.
+        const fragments = style.display==='inline' && !circle ? Array.from(el.getClientRects(),box) : [r];
+        for (const rect of fragments) {
+          if (rect.w && rect.h) drawings.push({kind:circle?'circle':'fill',...rect,ink:bg});
+        }
+      }
       const edges=[
         ['Top',r.x,r.y,r.x+r.w,r.y],['Bottom',r.x,r.y+r.h,r.x+r.w,r.y+r.h],
         ['Left',r.x,r.y,r.x,r.y+r.h],['Right',r.x+r.w,r.y,r.x+r.w,r.y+r.h]

@@ -38,7 +38,7 @@ function base(item,type,day) {
 function teamIndex(team) {
   const index = items => new Map(array(items).filter(entry => entry && str(entry.id) && str(entry.name))
     .map(entry => [entry.id,entry]));
-  return {person:index(team?.people),area:index(team?.areas)};
+  return {person:index(team?.people),area:index(team?.areas),subarea:index(team?.subareas)};
 }
 
 // La referencia apunta a un texto y a una identidad. Sólo enviamos esos datos,
@@ -46,29 +46,37 @@ function teamIndex(team) {
 function taskMentions(item,team) {
   const entries=[], seen=new Set();
   for (const ref of array(item.mentions)) {
-    if (!ref || !['context','comment'].includes(ref.field) || !['person','area'].includes(ref.kind)) continue;
+    if (!ref || !['context','comment'].includes(ref.field) || !['person','area','subarea'].includes(ref.kind)) continue;
     const entity=team[ref.kind].get(ref.id), label=str(ref.label), field=str(item[ref.field]);
     if (!entity || !label || !Number.isSafeInteger(ref.start) || !Number.isSafeInteger(ref.end) ||
         ref.start<0 || ref.end!==ref.start+label.length+1 || field.slice(ref.start,ref.end)!=='@'+label ||
         /[\p{L}\p{M}\p{N}_]/u.test(field.slice(0,ref.start).slice(-1)) ||
         /[\p{L}\p{M}\p{N}_]/u.test(field.slice(ref.end,ref.end+1))) continue;
-    const area=ref.kind==='person' ? team.area.get(ref.areaId) : undefined;
     const key=JSON.stringify([ref.field,ref.start,ref.end,ref.kind,ref.id]);
     if (seen.has(key)) continue;
     seen.add(key);
-    entries.push({kind:ref.kind,id:entity.id,field:ref.field,start:ref.start,end:ref.end,label,name:entity.name,
-      ...(area ? {areaId:area.id,areaName:area.name,areaAtMention:str(ref.areaName)||area.name} : {})});
+    const entry={kind:ref.kind,id:entity.id,field:ref.field,start:ref.start,end:ref.end,label,name:entity.name};
+    if (ref.kind!=='area') {
+      const area=team.area.get(ref.kind==='subarea' ? entity.areaId : ref.areaId);
+      if (area) Object.assign(entry,{areaId:area.id,areaName:area.name,
+        areaAtMention:area.id===ref.areaId && str(ref.areaName) || area.name});
+      // La pertenencia de una persona se toma de esa aparición, incluso si luego se trasladó.
+      const subarea=ref.kind==='person' && team.subarea.get(ref.subareaId);
+      if (area && subarea && subarea.areaId===area.id) Object.assign(entry,{subareaId:subarea.id,
+        subareaName:subarea.name,subareaAtMention:str(ref.subareaName)||subarea.name});
+    }
+    entries.push(entry);
   }
   return entries.sort((a,b)=>orderByText(a.field,b.field) || a.start-b.start);
 }
 function mentionTerms(ref) {
-  return [ref.name,ref.label,ref.areaName,ref.areaAtMention].filter(Boolean).map(words).join(' ');
+  return [ref.name,ref.label,ref.areaName,ref.areaAtMention,ref.subareaName,ref.subareaAtMention].filter(Boolean).map(words).join(' ');
 }
 function matchingMentions(refs,text) {
   const value=str(text).trim(), terms=words(value).split(' ').filter(Boolean);
   if (!value) return refs;
   return refs.filter(ref=>{
-    if (ref.id===value || ref.areaId===value) return true;
+    if (ref.id===value || ref.areaId===value || ref.subareaId===value) return true;
     const names=new Set(mentionTerms(ref).split(' '));
     return terms.length && terms.every(term=>names.has(term));
   });

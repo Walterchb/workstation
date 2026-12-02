@@ -86,7 +86,7 @@ function base(item,type,day) {
 function teamIndex(team) {
   const index = items => new Map(array(items).filter(entry => entry && str(entry.id) && str(entry.name))
     .map(entry => [entry.id,entry]));
-  return {person:index(team?.people),area:index(team?.areas)};
+  return {person:index(team?.people),area:index(team?.areas),subarea:index(team?.subareas)};
 }
 
 // La referencia apunta a un texto y a una identidad. Sólo enviamos esos datos,
@@ -94,29 +94,37 @@ function teamIndex(team) {
 function taskMentions(item,team) {
   const entries=[], seen=new Set();
   for (const ref of array(item.mentions)) {
-    if (!ref || !['context','comment'].includes(ref.field) || !['person','area'].includes(ref.kind)) continue;
+    if (!ref || !['context','comment'].includes(ref.field) || !['person','area','subarea'].includes(ref.kind)) continue;
     const entity=team[ref.kind].get(ref.id), label=str(ref.label), field=str(item[ref.field]);
     if (!entity || !label || !Number.isSafeInteger(ref.start) || !Number.isSafeInteger(ref.end) ||
         ref.start<0 || ref.end!==ref.start+label.length+1 || field.slice(ref.start,ref.end)!=='@'+label ||
         /[\p{L}\p{M}\p{N}_]/u.test(field.slice(0,ref.start).slice(-1)) ||
         /[\p{L}\p{M}\p{N}_]/u.test(field.slice(ref.end,ref.end+1))) continue;
-    const area=ref.kind==='person' ? team.area.get(ref.areaId) : undefined;
     const key=JSON.stringify([ref.field,ref.start,ref.end,ref.kind,ref.id]);
     if (seen.has(key)) continue;
     seen.add(key);
-    entries.push({kind:ref.kind,id:entity.id,field:ref.field,start:ref.start,end:ref.end,label,name:entity.name,
-      ...(area ? {areaId:area.id,areaName:area.name,areaAtMention:str(ref.areaName)||area.name} : {})});
+    const entry={kind:ref.kind,id:entity.id,field:ref.field,start:ref.start,end:ref.end,label,name:entity.name};
+    if (ref.kind!=='area') {
+      const area=team.area.get(ref.kind==='subarea' ? entity.areaId : ref.areaId);
+      if (area) Object.assign(entry,{areaId:area.id,areaName:area.name,
+        areaAtMention:area.id===ref.areaId && str(ref.areaName) || area.name});
+      // La pertenencia de una persona se toma de esa aparición, incluso si luego se trasladó.
+      const subarea=ref.kind==='person' && team.subarea.get(ref.subareaId);
+      if (area && subarea && subarea.areaId===area.id) Object.assign(entry,{subareaId:subarea.id,
+        subareaName:subarea.name,subareaAtMention:str(ref.subareaName)||subarea.name});
+    }
+    entries.push(entry);
   }
   return entries.sort((a,b)=>orderByText(a.field,b.field) || a.start-b.start);
 }
 function mentionTerms(ref) {
-  return [ref.name,ref.label,ref.areaName,ref.areaAtMention].filter(Boolean).map(words).join(' ');
+  return [ref.name,ref.label,ref.areaName,ref.areaAtMention,ref.subareaName,ref.subareaAtMention].filter(Boolean).map(words).join(' ');
 }
 function matchingMentions(refs,text) {
   const value=str(text).trim(), terms=words(value).split(' ').filter(Boolean);
   if (!value) return refs;
   return refs.filter(ref=>{
-    if (ref.id===value || ref.areaId===value) return true;
+    if (ref.id===value || ref.areaId===value || ref.subareaId===value) return true;
     const names=new Set(mentionTerms(ref).split(' '));
     return terms.length && terms.every(term=>names.has(term));
   });
@@ -1152,10 +1160,10 @@ function publicKey(get:GetEnv) {
 }
 const searchTool={
   type:'function',name:'consultar',strict:true,
-  description:'Busca registros de Workance en el ámbito elegido. Lee una página y calcula totales sobre todas las coincidencias. Para ampliar un registro de este turno usa source; para recuperar una referencia del historial elige type=remembered y su índice de memoria (source=0 para releer el grupo por páginas). Usa type=planning para recomendar cómo ocupar una fecha, priorizar o armar un plan con antecedentes. from/to son el día o período objetivo. Usa type=mentions para localizar menciones verificadas de personas o áreas en comentarios y contextos de actividades, con fechas hasta hoy y referencias por ID. Una consulta literal de agenda usa task/event. type=none permite aclaraciones sin datos.',
+  description:'Busca registros de Workance en el ámbito elegido. Lee una página y calcula totales sobre todas las coincidencias. Para ampliar un registro de este turno usa source; para recuperar una referencia del historial elige type=remembered y su índice de memoria (source=0 para releer el grupo por páginas). Usa type=planning para recomendar cómo ocupar una fecha, priorizar o armar un plan con antecedentes. from/to son el día o período objetivo. Usa type=mentions para localizar menciones verificadas de personas, áreas o subáreas en comentarios y contextos de actividades, con fechas hasta hoy y referencias por ID. Una consulta literal de agenda usa task/event. type=none permite aclaraciones sin datos.',
   parameters:{type:'object',properties:{
     type:{type:'string',enum:queryTypes,description:'task = actividad, space = espacio contabilizado, goal = objetivo, note = nota, event = reunión o evento. mentions = actividades con menciones explícitas, incluso si su bloque está culminado. Para nombres o colores configurados (incluso sin registros), usa calendars, eventCategories o taskCategories.'},
-    text:{type:'string',description:'Palabras distintivas o nombre del objetivo/categoría/calendario. Incluye la entidad principal o un concepto. Sigue las sugerencias si la búsqueda queda vacía y verifica las coincidencias por afinidad en el texto original. Para mentions usa sólo el nombre de la persona o área (o su id exacto). Para preguntas por cualquier persona, envía text vacío y status vacío; lee los hechos en comentarios y contextos. Vacío para revisar todo el intervalo.'},
+    text:{type:'string',description:'Palabras distintivas o nombre del objetivo/categoría/calendario. Incluye la entidad principal o un concepto. Sigue las sugerencias si la búsqueda queda vacía y verifica las coincidencias por afinidad en el texto original. Para mentions usa sólo el nombre de la persona, área o subárea (o su ID exacto). Para preguntas por cualquier persona, envía text vacío y status vacío; lee los hechos en comentarios y contextos. Vacío para revisar todo el intervalo.'},
     useViewFilters:{type:'boolean',description:'true si se consulta la selección visible («aquí», «con estos filtros»); false si se pide otro objetivo o calendario, todos los registros, o un tema independiente.'},
     alternatives:{type:'array',items:{type:'string'},maxItems:3,description:'Hasta tres reformulaciones breves con el mismo significado, por ejemplo una sigla y su desarrollo. Usa [] para totales sin búsqueda por tema, nombres exactos o cuando no haya equivalencia fiable.'},
     from:{type:'string',description:'Fecha inicial inclusiva YYYY-MM-DD o cadena vacía para no limitar.'},
@@ -1202,7 +1210,7 @@ function instructions(scope:Scope,today:string,planning:boolean) {
     'Para «ese», «el segundo» o «redáctalo para gerencia», conserva el frente y el período del intercambio al que se refiere. Las referencias de memoria se pueden recuperar por índice con type=remembered, nunca se citan directamente. Si una referencia cambió o desapareció, usa lo confirmado en la consulta actual. Revisa ambos períodos cuando te pidan comparar.',
     'Busca con palabras distintivas. Si conoces una sigla o una expresión equivalente, propón hasta tres formulaciones fieles en alternatives en la misma búsqueda. Evita suposiciones sobre siglas ambiguas, incorporar otro tema o ampliar el universo de un conteo exacto. No envíes alternatives al buscar un ID. matchedSignals, matchedFields y matchedEquivalents orientan a un registro pero no demuestran su estado. Un envío para revisión acredita ese envío; confirma con comentarios posteriores si sigue pendiente. Para explicar avances, decisiones o bloqueos lee los detalles necesarios, coloca lo anterior y lo último en orden y distingue solicitado, en espera y resuelto. Reúne jornadas de un mismo frente solo con un vínculo documentado. Si el horario no define qué comentario es posterior, conserva la incertidumbre.',
     'Consulta por períodos, términos y tipo de registro adecuados. Si no encuentras algo, prueba menos términos. Para un avance por fecha busca actividades y sus comentarios; un filtro temporal sobre objetivos sólo recupera objetivos con fecha de logro. Si se pregunta quién tiene algo pendiente, puede que conste en el comentario aunque el bloque figure culminado. Para pendientes generales usa también el texto de los registros. Si la herramienta indica scopeRestricted, explica que el ámbito seleccionado excluye esos registros. Para pasos ambiguos, pregunta.',
-    'Para preguntas sobre quién debe información, a quién enviamos algo, quién respondió, o al nombrar @persona o @área, consulta type=mentions en el ámbito all/tasks. Usa el nombre de la persona o área; si se pregunta «quién» sin un nombre, usa text vacío. Lee también type=task por el asunto para comprobar respuestas posteriores que podrían estar sin etiquetar y para cubrir registros anteriores a las menciones. Contrasta las fechas antes de declarar una espera vigente. Una mención identifica a alguien en un campo, no indica por sí sola el papel de solicitante, responsable, remitente o destinatario. Atribuye una acción sólo si el contexto o comentario explicita quién pidió, envió o recibió qué. Distingue una solicitud abierta de información ya recibida, un envío realizado de una intención y entrega parcial de cierre. No infieras deudas de los checks o del estado del bloque; cita la evidencia. No enlaces intercambios sólo por nombre de actividad, fecha o persona. Para nombres iguales distingue el ID y el área registrada de cada aparición: start y end son posiciones UTF-16 en el campo original (context o comment), no dentro de un extracto. Si ese campo aparece en excerptFields, abre la fuente con source para leer el texto completo antes de atribuir remitente y destinatario. Si sigue ambiguo, indícalo o pregunta. Si faltan páginas o evidencia posterior, no califiques el listado de exhaustivo.',
+    'Para preguntas sobre quién debe información, a quién enviamos algo, quién respondió, o al nombrar @persona, @área o @subárea, consulta type=mentions en el ámbito all/tasks. Usa el nombre de la persona, área o subárea; si se pregunta «quién» sin un nombre, usa text vacío. Lee también type=task por el asunto para comprobar respuestas posteriores que podrían estar sin etiquetar y para cubrir registros anteriores a las menciones. Contrasta las fechas antes de declarar una espera vigente. Una mención identifica a alguien en un campo, no indica por sí sola el papel de solicitante, responsable, remitente o destinatario. Atribuye una acción sólo si el contexto o comentario explicita quién pidió, envió o recibió qué. Distingue una solicitud abierta de información ya recibida, un envío realizado de una intención y entrega parcial de cierre. No infieras deudas de los checks o del estado del bloque; cita la evidencia. No enlaces intercambios sólo por nombre de actividad, fecha o persona. Para nombres iguales distingue el ID, el área y la subárea registradas en cada aparición. Una mención de subárea refiere al equipo. Para atribuir una acción a una persona concreta se necesita evidencia que la identifique. No proyectes asignaciones de equipo actuales a registros antiguos. Los campos start y end son posiciones UTF-16 en el campo original (context o comment), no dentro de un extracto. Si ese campo aparece en excerptFields, abre la fuente con source para leer el texto completo antes de atribuir remitente y destinatario. Si sigue ambiguo, indícalo o pregunta. Si faltan páginas o evidencia posterior, no califiques el listado de exhaustivo.',
     'Usa los agregados de summary calculados sobre todas las coincidencias para totales y tiempos, separando actividades y espacios. No extrapoles una página ni sumes consultas solapadas. Explicita si queda evidencia parcial o hay extractos. Horario planificado, check de ejecución y cierre del entregable no son equivalentes. Conserva discrepancias y la secuencia de comentarios. Sin registros equivale a falta de evidencia.',
     'Abre con la respuesta concreta. Para una pregunta sencilla bastan una o dos frases. En una consulta amplia, organiza la información con títulos Markdown breves (##), párrafos cortos y viñetas. Escoge los títulos según lo preguntado: por ejemplo, Avances y Pendientes solo cuando haya evidencia de ambos. Ordena por fecha cuando la secuencia aclare qué cambió. Usa negrita con moderación para datos decisivos. Usa tablas Markdown cortas únicamente para comparar elementos con atributos comunes. Evita portadas, separadores decorativos y repetir el contenido en una conclusión. Sitúa las citas junto al dato o fila que respaldan.',
     'Cita cada afirmación respaldada por un registro como [n], con el número _source que recibiste en este turno. Usa referencias individuales [1] [2]. No inventes fuentes, identificadores, enlaces o porcentajes. En un cálculo global distingue el total del subconjunto de ejemplos citables. Para que el usuario abra un registro, solo incluye su cita. Responde a partir de la herramienta sin revelar su protocolo.'

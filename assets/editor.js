@@ -135,7 +135,7 @@
       for (const field of dialog.querySelectorAll('[data-activity-field]')) field.hidden = space;
       dialog.querySelector('[data-title-label]').textContent = space ? 'Nombre del espacio' : 'Actividad';
       fields.title.placeholder = space ? 'Ej. Almuerzo' : 'Ej. Revisar el reporte de posición';
-      fields.context.placeholder = space ? 'Contexto del espacio' : '¿Qué necesitas avanzar? Usa @ para mencionar a un área o persona.';
+      fields.context.placeholder = space ? 'Contexto del espacio' : '¿Qué necesitas avanzar? Usa @ para mencionar a una persona, área o subárea.';
       fields.comment.placeholder = space ? 'Comentario del espacio' : 'Ej. Solicité el reporte a @Tesorería.';
       dialog.querySelector('#je-heading').textContent = space ? (existing ? 'Editar espacio' : 'Nuevo espacio') :
         (existing ? 'Editar actividad' : 'Nueva actividad');

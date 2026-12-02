@@ -8,23 +8,43 @@
   const editable = ctx => ctx.canEdit?.() !== false;
   const groups = {internal:'Áreas internas',external:'Áreas externas'};
 
-  function openForm(stage,ctx,kind,entry,initialAreaId,scope,trigger) {
+  const types = {
+    area:{single:'área',edit:'Editar área',add:'Nueva área',article:'el área'},
+    subarea:{single:'subárea',edit:'Editar subárea',add:'Nueva subárea',article:'la subárea'},
+    person:{single:'persona',edit:'Editar persona',add:'Agregar persona',article:'la persona'}
+  };
+
+  function openForm(stage,ctx,kind,entry,initialAreaId,scope,trigger,initialSubareaId) {
     if (!editable(ctx) || document.querySelector('dialog[data-team-dialog][open]')) return;
-    const isArea = kind === 'area';
-    const {areas} = M.directory(ctx.state);
+    const isArea = kind === 'area', isPerson = kind === 'person', type = types[kind];
+    const {areas,subareas = []} = M.directory(ctx.state);
     const parent = !isArea && areas.find(area => area.id === (entry?.areaId || initialAreaId));
-    const title = isArea ? (entry ? 'Editar área' : 'Nueva área') : (entry ? 'Editar persona' : 'Agregar persona');
+    const parentSub = isPerson && subareas.find(subarea=>subarea.id === entry?.subareaId);
+    const title = entry ? type.edit : type.add;
     const choices = areas.filter(area => !area.archived || area.id === entry?.areaId).sort(byName);
-    const formArea = isArea ? '<label class="jcat-field">Tipo de área<select name="scope">'+
-      [['internal','Interna'],['external','Externa']].map(([value,label]) =>
-        '<option value="'+value+'"'+(value===scope?' selected':'')+'>'+label+'</option>').join('')+'</select></label>'
-      : '<label class="jcat-field"><span>Cargo <span class="jt-optional">(opcional)</span></span><input name="role" autocomplete="off" maxlength="'+M.MAX_NAME+'" value="'+esc(entry?.role || '')+'"></label>'+
+    function subareaOptions(areaId,selected) {
+      return '<option value="">Sin subárea</option>'+subareas.filter(subarea=>subarea.areaId===areaId &&
+        (!subarea.archived || subarea.id===entry?.subareaId)).sort(byName).map(subarea=>
+        '<option value="'+esc(subarea.id)+'"'+(subarea.id===selected?' selected':'')+'>'+esc(subarea.name)+(subarea.archived?' (archivada)':'')+'</option>').join('');
+    }
+    let formArea;
+    if (isArea) {
+      formArea = '<label class="jcat-field">Tipo de área<select name="scope">'+
+        [['internal','Interna'],['external','Externa']].map(([value,label]) =>
+          '<option value="'+value+'"'+(value===scope?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
+    } else if (isPerson) {
+      formArea = '<label class="jcat-field"><span>Cargo <span class="jt-optional">(opcional)</span></span><input name="role" autocomplete="off" maxlength="'+M.MAX_NAME+'" value="'+esc(entry?.role || '')+'"></label>'+
         '<label class="jcat-field">Área<select name="areaId" required>'+Object.entries(groups).map(([value,label]) => {
           const items = choices.filter(area=>M.scopeOf(area)===value);
           return items.length ? '<optgroup label="'+label+'">'+items.map(area=>
             '<option value="'+esc(area.id)+'"'+(area.id===parent?.id?' selected':'')+'>'+esc(area.name)+(area.archived?' (archivada)':'')+'</option>').join('')+'</optgroup>' : '';
-        }).join('')+'</select></label>';
-    const canArchive = !!entry && (!entry.archived || !parent?.archived);
+        }).join('')+'</select></label>'+
+        '<label class="jcat-field">Subárea<select name="subareaId">'+subareaOptions(parent?.id,entry?.subareaId || initialSubareaId)+'</select></label>'+
+        '<label class="jcat-field"><span>Detalle <span class="jt-optional">(opcional)</span></span><textarea rows="3" name="detail">'+esc(entry?.detail || '')+'</textarea></label>';
+    } else {
+      formArea = '<p class="jt-parent-area">Área · '+esc(parent.name)+'</p>';
+    }
+    const canArchive = !!entry && (!entry.archived || (!parent?.archived && !parentSub?.archived));
     const archiveAction = entry?.archived ? 'Reactivar' : 'Archivar';
     const dialog = document.createElement('dialog');
     dialog.className = 'jcat-dialog jt-dialog';
@@ -32,7 +52,7 @@
     dialog.setAttribute('data-team-dialog','');
     dialog.setAttribute('aria-labelledby','jt-form-heading');
     dialog.innerHTML = '<form><header><h2 id="jt-form-heading">'+title+'</h2><button type="button" class="icon-btn" data-close aria-label="Cerrar">'+icon('x',18)+'</button></header>'+
-      '<div class="jcat-body"><div class="jt-fields"><label class="jcat-field">'+(isArea?'Nombre del área':'Nombre de la persona')+
+      '<div class="jcat-body"><div class="jt-fields"><label class="jcat-field">'+(isArea?'Nombre del área':isPerson?'Nombre de la persona':'Nombre de la subárea')+
       '<input name="name" required autocomplete="off" maxlength="'+M.MAX_NAME+'" value="'+esc(entry?.name || '')+'"></label>'+formArea+'</div>'+
       '<div data-archive-prompt hidden><strong></strong><p id="jt-decision-text"></p>'+
       (isArea && entry ? '<label class="jcat-field" data-type-word hidden>Escribe BORRAR para confirmar<input data-team-delete-word autocomplete="off" spellcheck="false" aria-describedby="jt-decision-text"></label>' : '')+
@@ -42,6 +62,9 @@
       '<button type="button" class="btn" data-cancel>Cancelar</button><button type="submit" class="btn primary" data-save>Guardar</button>'+
       '<button type="button" class="btn primary" data-team-confirm hidden>'+archiveAction+'</button></footer></form>';
     const form = dialog.querySelector('form');
+    if (isPerson) form.elements.areaId.addEventListener('change',()=> {
+      form.elements.subareaId.innerHTML = subareaOptions(form.elements.areaId.value,'');
+    });
     const fields = form.querySelector('.jt-fields'), prompt = form.querySelector('[data-archive-prompt]');
     const save = form.querySelector('[data-save]'), archive = form.querySelector('[data-team-archive]');
     const actions = form.querySelector('.jt-entry-actions'), remove = form.querySelector('[data-team-delete]');
@@ -49,7 +72,7 @@
     const cancel = form.querySelector('[data-cancel]');
     const confirm = form.querySelector('[data-team-confirm]'), error = form.querySelector('[data-error]');
     let busy = false;
-    let operation = 'save', confirmedMembers;
+    let operation = 'save', confirmedMembers, confirmedSubareas;
     let targetId = entry?.id, targetScope = scope;
     function close() {if (!busy) dialog.close();}
     form.querySelector('[data-close]').onclick = close;
@@ -69,26 +92,36 @@
       const deleting = next === 'remove', typed = deleting && isArea;
       fields.hidden = true; prompt.hidden = false; save.hidden = true; actions.hidden = true;
       confirm.hidden = false; error.hidden = true;
-      confirm.textContent = deleting ? (isArea ? 'Eliminar área' : 'Eliminar persona') : archiveAction;
+      confirm.textContent = deleting ? 'Eliminar '+type.single : archiveAction;
       confirm.toggleAttribute('data-team-confirm-delete',deleting);
       confirm.disabled = typed;
       if (word) {wordLabel.hidden = !typed; word.value = '';}
       const title = prompt.querySelector('strong'), description = prompt.querySelector('p');
       if (deleting) {
-        title.textContent = '¿Eliminar '+(isArea?'el área':'a')+' «'+entry.name+'»?';
-        confirmedMembers = isArea ? M.areaMemberIds(ctx.state,entry.id) : undefined;
-        const count = confirmedMembers?.length;
-        const archived = isArea && M.directory(ctx.state).people.filter(person => person.areaId === entry.id && person.archived).length;
-        description.textContent = (isArea ? 'Se eliminará esta área '+(M.scopeOf(entry) === 'external' ? 'externa' : 'interna')+
-          (count ? ' junto con '+count+(count===1?' persona registrada':' personas registradas')+
-            (archived ? ' ('+archived+(archived===1?' archivada)':' archivadas)') : '') : ', que no tiene personas registradas')+
-          '.' : 'Se eliminará a esta persona del directorio.')+' Sus menciones en las actividades quedarán como texto. Esta eliminación es permanente.';
+        title.textContent = '¿Eliminar '+(isPerson?'a':type.article)+' «'+entry.name+'»?';
+        let impact;
+        if (isArea) {
+          confirmedMembers = M.areaMemberIds(ctx.state,entry.id);
+          confirmedSubareas = M.areaSubareaIds(ctx.state,entry.id);
+          const count = confirmedMembers.length, subs = confirmedSubareas.length;
+          const archived = M.directory(ctx.state).people.filter(p=>p.areaId===entry.id && p.archived).length;
+          impact = 'Se eliminará esta área '+(M.scopeOf(entry)==='external'?'externa':'interna')+
+            (count?' junto con '+count+(count===1?' persona registrada':' personas registradas')+(archived?' ('+archived+(archived===1?' archivada)':' archivadas)'):''):', que no tiene personas registradas')+
+            (subs?'. También se eliminarán sus subáreas ('+subs+')':'')+'.';
+        } else if (isPerson) {
+          impact = 'Se eliminará a esta persona del directorio.';
+        } else {
+          confirmedMembers = M.subareaMemberIds(ctx.state,entry.id);
+          impact = 'Se eliminará la subárea. Sus integrantes ('+confirmedMembers.length+') seguirán en '+parent.name+', asignados directamente al área.';
+        }
+        description.textContent = impact+' Las menciones a las entradas eliminadas quedarán como texto. Esta eliminación es permanente.';
         (typed ? word : cancel).focus();
       } else {
         title.textContent = '¿'+archiveAction+' «'+entry.name+'»?';
+        const group = isArea ? 'El área y sus integrantes' : 'La subárea y sus integrantes';
         description.textContent = entry.archived
-          ? (isArea ? 'El área y sus personas activas volverán a aparecer al escribir @.' : 'La persona volverá a aparecer al escribir @.')
-          : (isArea ? 'El área y sus personas dejarán de sugerirse en las nuevas menciones. Las referencias anteriores se conservarán.' : 'La persona dejará de sugerirse en las nuevas menciones. Las referencias anteriores se conservarán.');
+          ? (isPerson ? 'La persona volverá a aparecer al escribir @.' : group+' volverán a sugerirse al escribir @ según su estado.')
+          : (isPerson ? 'La persona dejará de sugerirse en las nuevas menciones.' : group+' dejarán de sugerirse en las nuevas menciones.')+' Las referencias anteriores se conservarán.';
         confirm.focus();
       }
     }
@@ -100,23 +133,24 @@
       dialog.remove();
       const scopeButton = stage.querySelector('[data-team-scope="'+targetScope+'"]');
       if (scopeButton && scopeButton.getAttribute('aria-pressed')==='false') scopeButton.click();
-      const selector = isArea ? '[data-team-edit-area]' : '[data-team-edit-person]';
+      const selector = '[data-team-edit-'+kind+']';
       const current = [...stage.querySelectorAll(selector)].find(node => node.getAttribute(selector.slice(1,-1)) === targetId);
       (current || (trigger.isConnected ? trigger : stage.querySelector('[data-team-add-area]')))?.focus({preventScroll:true});
     },{once:true});
     async function persist() {
       if (busy || !editable(ctx)) return;
       if (operation === 'remove' && isArea && word.value !== 'BORRAR') return;
-      const values = {name:form.elements.name.value,areaId:form.elements.areaId?.value,scope:form.elements.scope?.value,role:form.elements.role?.value};
+      const values = {name:form.elements.name.value,areaId:form.elements.areaId?.value || parent?.id,scope:form.elements.scope?.value,role:form.elements.role?.value,
+        subareaId:form.elements.subareaId?.value,detail:form.elements.detail?.value};
       const apply = state => {
         if (entry) {
-          const list = M.directory(state)[isArea?'areas':'people'];
+          const list = M.directory(state)[isArea?'areas':isPerson?'people':'subareas'] || [];
           const current = list.find(item => item.id === entry.id);
-          if (!current || ['name','archived','areaId','scope','role'].some(key => current[key] !== entry[key])) {
+          if (!current || ['name','archived','areaId','scope','role','detail','subareaId'].some(key => current[key] !== entry[key])) {
             throw new Error('Esta entrada cambió. Vuelve a abrirla antes de guardar.');
           }
         }
-        if (operation === 'remove') M.remove(state,kind,entry.id,confirmedMembers);
+        if (operation === 'remove') M.remove(state,kind,entry.id,confirmedMembers,confirmedSubareas);
         else if (operation === 'archive') M.setArchived(state,kind,entry.id,!entry.archived);
         else targetId = M.save(state,kind,entry?.id,values);
       };
@@ -126,8 +160,8 @@
         if (await ctx.mutate(apply)) {
           if (operation === 'save') targetScope = isArea ? values.scope : M.scopeOf(areas.find(area=>area.id===values.areaId));
           dialog.close();
-          ctx.toast(operation === 'remove' ? (isArea ? 'Área eliminada.' : 'Persona eliminada.') :
-            operation === 'archive' ? (entry.archived?'Entrada reactivada.':'Entrada archivada.') : (isArea?'Área guardada.':'Persona guardada.'));
+          ctx.toast(operation === 'archive' ? (entry.archived?'Entrada reactivada.':'Entrada archivada.') :
+            type.single[0].toLocaleUpperCase('es')+type.single.slice(1)+(operation==='remove'?' eliminada.':' guardada.'));
         } else throw new Error('No se guardó el cambio. Tus datos siguen en el formulario.');
       } catch (err) {
         error.textContent = err.message || 'No se pudo guardar la entrada.'; error.hidden = false;
@@ -141,13 +175,13 @@
   }
 
   function render(stage,ctx) {
-    const {areas,people} = M.directory(ctx.state);
-    const activeAreas = new Set(areas.filter(area=>!area.archived).map(area=>area.id));
-    const peopleCount = people.filter(person=>!person.archived && activeAreas.has(person.areaId)).length;
+    const active = M.entries(ctx.state);
+    const areaCount = active.filter(entry=>entry.kind==='area').length;
+    const peopleCount = active.filter(entry=>entry.kind==='person').length;
     stage.innerHTML = '<div class="jt-view"><header class="jt-head"><h1>Equipo</h1></header>'+
       '<div class="jt-catalog"><button class="panel jt-block" type="button" data-team-open-areas>'+
       '<span class="jt-block-icon">'+icon('org-chart',23)+'</span><span class="jt-block-text"><strong>Otras áreas</strong>'+
-      '<small>'+activeAreas.size+(activeAreas.size===1?' área':' áreas')+' · '+peopleCount+(peopleCount===1?' persona':' personas')+'</small></span>'+
+      '<small>'+areaCount+(areaCount===1?' área':' áreas')+' · '+peopleCount+(peopleCount===1?' persona':' personas')+'</small></span>'+
       icon('chevron-right',16)+'</button></div></div>';
     stage.onclick = event => {if (event.target.closest('[data-team-open-areas]')) ctx.navigate('teamAreas');};
   }
@@ -155,14 +189,18 @@
   function renderDirectory(stage,ctx,scope) {
     const previousScope = stage.querySelector('[data-team-scope][aria-pressed="true"]')?.dataset.teamScope;
     scope ||= previousScope || 'internal';
-    const {areas,people} = M.directory(ctx.state);
+    const {areas,people,subareas = []} = M.directory(ctx.state);
     const canEdit = editable(ctx);
     const areasById = new Map(areas.map(area=>[area.id,area]));
+    const subsById = new Map(subareas.map(subarea=>[subarea.id,subarea]));
     const peopleById = new Map(people.map(person=>[person.id,person]));
     const scoped = areas.filter(area=>M.scopeOf(area)===scope).sort(byName);
     const members = new Map(scoped.map(area=>[area.id,[]]));
     for (const person of people) members.get(person.areaId)?.push(person);
     for (const list of members.values()) list.sort(byName);
+    const areaSubs = new Map(scoped.map(area=>[area.id,[]]));
+    for (const subarea of subareas) areaSubs.get(subarea.areaId)?.push(subarea);
+    for (const list of areaSubs.values()) list.sort(byName);
     const previousArea = stage.querySelector('[data-team-area-filter]')?.value;
     const filters = {
       query:stage.querySelector('[data-team-query]')?.value || '',
@@ -172,16 +210,27 @@
     const fold = text => text.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('es-PE');
     const acceptsStatus = archived => filters.status==='all' || (filters.status==='archived')===archived;
     function personRow(person) {
-      const contents = icon('user',15)+'<span class="jt-person-text"><span>'+esc(person.name)+'</span>'+(person.role?'<small>'+esc(person.role)+'</small>':'')+'</span>'+(person.archived?'<small>Archivada</small>':'');
+      const contents = icon('user',15)+'<span class="jt-person-text"><span>'+esc(person.name)+'</span>'+(person.role?'<small>'+esc(person.role)+'</small>':'')+(person.detail ? '<span class="jt-person-detail">'+esc(person.detail)+'</span>' : '')+'</span>'+(person.archived?'<small>Archivada</small>':'');
       if (!canEdit) return '<li><span class="jt-person">'+contents+'</span></li>';
       return '<li><button type="button" class="jt-person" aria-label="Editar a '+esc(person.name)+'" data-team-edit-person="'+esc(person.id)+'">'+contents+icon('pencil',12)+'</button></li>';
     }
-    function areaBlock(area,rows) {
+    function personList(rows) {
+      return '<ul class="jt-people">'+rows.map(personRow).join('')+'</ul>';
+    }
+    function subareaBlock(area,subarea,rows) {
+      return '<section class="jt-subarea" data-team-subarea="'+esc(subarea.id)+'"><div class="jt-subarea-head"><h4>'+esc(subarea.name)+'</h4>'+
+        (subarea.archived?'<small class="jt-flag">Archivada</small>':'')+
+        (canEdit?'<div class="jt-actions">'+(!subarea.archived&&!area.archived?'<button type="button" class="jt-add" data-team-add-person="'+esc(area.id)+'" data-subarea-id="'+esc(subarea.id)+'">'+icon('plus',14)+' Persona</button>':'')+
+          '<button type="button" class="icon-btn jt-edit" data-team-edit-subarea="'+esc(subarea.id)+'" aria-label="Editar subárea '+esc(subarea.name)+'">'+icon('pencil',14)+'</button></div>':'')+
+        '</div>'+(rows.length?personList(rows):'')+'</section>';
+    }
+    function areaBlock(area,rows,children) {
       return '<article class="jt-area" data-team-area="'+esc(area.id)+'"><div class="jt-area-head"><h3>'+esc(area.name)+'</h3>'+
         (area.archived?'<small class="jt-flag">Archivada</small>':'')+
-        (canEdit?'<div class="jt-actions">'+(!area.archived?'<button type="button" class="jt-add" data-team-add-person="'+esc(area.id)+'">'+icon('plus',15)+' Persona</button>':'')+
+        (canEdit?'<div class="jt-actions">'+(!area.archived?'<button type="button" class="jt-add" data-team-add-subarea="'+esc(area.id)+'">'+icon('plus',15)+' Subárea</button>'+
+        '<button type="button" class="jt-add" data-team-add-person="'+esc(area.id)+'">'+icon('plus',15)+' Persona</button>':'')+
         '<button type="button" class="icon-btn jt-edit" data-team-edit-area="'+esc(area.id)+'" title="Editar área" aria-label="Editar área '+esc(area.name)+'">'+icon('pencil',15)+'</button></div>':'')+
-        '</div>'+(rows.length ? '<ul class="jt-people">'+rows.map(personRow).join('')+'</ul>' : '<p class="jt-no-people">Sin personas visibles en esta área.</p>')+'</article>';
+        '</div>'+(rows.length?personList(rows):'')+children.join('')+(!rows.length && !children.length?'<p class="jt-no-people">Sin personas visibles en esta área.</p>':'')+'</article>';
     }
     function results() {
       const terms = fold(filters.query.trim()).split(/\s+/).filter(Boolean);
@@ -191,11 +240,27 @@
       for (const area of scoped) {
         if (filters.area && filters.area !== area.id) continue;
         const name = fold(area.name);
-        const membersFound = members.get(area.id).filter(person=>acceptsStatus(area.archived || person.archived) &&
-          matches(name+' '+fold(person.name+' '+(person.role || ''))));
-        if (!membersFound.length && !(acceptsStatus(area.archived) && matches(name))) continue;
-        peopleCount += membersFound.length;
-        articles.push(areaBlock(area,membersFound));
+        const matchedPeople = new Map();
+        for (const person of members.get(area.id)) {
+          const subarea = subsById.get(person.subareaId);
+          const content = [name,subarea?.name,person.name,person.role,person.detail].filter(Boolean).join(' ');
+          if (!acceptsStatus(area.archived || subarea?.archived || person.archived) || !matches(fold(content))) continue;
+          const key = person.subareaId || '';
+          if (!matchedPeople.has(key)) matchedPeople.set(key,[]);
+          matchedPeople.get(key).push(person);
+          peopleCount++;
+        }
+        const children = [];
+        for (const subarea of areaSubs.get(area.id)) {
+          const rows = matchedPeople.get(subarea.id) || [];
+          if (rows.length || (acceptsStatus(area.archived || subarea.archived) && matches(name+' '+fold(subarea.name)))) {
+            children.push(subareaBlock(area,subarea,rows));
+          }
+        }
+        const direct = matchedPeople.get('') || [];
+        if (direct.length || children.length || (acceptsStatus(area.archived) && matches(name))) {
+          articles.push(areaBlock(area,direct,children));
+        }
       }
       const filtered = !!(filters.query || filters.area || filters.status!=='active');
       const count = articles.length+(articles.length===1?' área':' áreas')+' · '+peopleCount+(peopleCount===1?' persona':' personas');
@@ -211,7 +276,7 @@
       '<section class="panel jt-panel" aria-label="'+groups[scope]+'"><div class="jt-sections" role="group" aria-label="Tipo de área">'+
       Object.entries(groups).map(([value,label])=>'<button type="button" data-team-scope="'+value+'" aria-pressed="'+(value===scope)+'">'+label+'</button>').join('')+'</div>'+
       '<div class="jt-filters" role="search" aria-label="Buscar y filtrar el directorio"><label class="jt-query"><span class="jt-label">Buscar</span><span class="jt-search-box">'+icon('search',16)+
-      '<input type="search" data-team-query placeholder="Área, persona o cargo" value="'+esc(filters.query)+'" autocomplete="off"></span></label>'+
+      '<input type="search" data-team-query placeholder="Área, subárea, persona, cargo o detalle" value="'+esc(filters.query)+'" autocomplete="off"></span></label>'+
       '<label><span class="jt-label">Área</span><select data-team-area-filter><option value="">Todas las áreas</option>'+scoped.map(area=>
         '<option value="'+esc(area.id)+'"'+(filters.area===area.id?' selected':'')+'>'+esc(area.name)+'</option>').join('')+'</select></label>'+
       '<label><span class="jt-label">Estado</span><select data-team-status>'+statusChoices.map(([key,text])=>
@@ -255,7 +320,9 @@
       }
       if (!editable(ctx)) return;
       if (button.hasAttribute('data-team-add-area')) openForm(stage,ctx,'area',null,'',scope,button);
-      else if (button.hasAttribute('data-team-add-person')) openForm(stage,ctx,'person',null,button.dataset.teamAddPerson,scope,button);
+      else if (button.hasAttribute('data-team-add-subarea')) openForm(stage,ctx,'subarea',null,button.dataset.teamAddSubarea,scope,button);
+      else if (button.hasAttribute('data-team-add-person')) openForm(stage,ctx,'person',null,button.dataset.teamAddPerson,scope,button,button.dataset.subareaId);
+      else if (button.hasAttribute('data-team-edit-subarea')) openForm(stage,ctx,'subarea',subsById.get(button.dataset.teamEditSubarea),'',scope,button);
       else if (button.hasAttribute('data-team-edit-area')) openForm(stage,ctx,'area',areasById.get(button.dataset.teamEditArea),'',scope,button);
       else if (button.hasAttribute('data-team-edit-person')) openForm(stage,ctx,'person',peopleById.get(button.dataset.teamEditPerson),'',scope,button);
     };

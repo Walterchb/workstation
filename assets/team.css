@@ -69,3 +69,13 @@ button.jt-person:hover {background:#edf4f3;border-color:#a2c5bd}
   .jt-actions .jt-edit {width:38px}
   .jt-person {min-height:36px}
 }
+.jt-subarea {margin:12px 0 0 8px;padding:2px 0 4px 14px;border-inline-start:2px solid var(--line)}
+.jt-subarea-head {display:flex;align-items:center;gap:8px;min-width:0}
+.jt-subarea-head h4 {margin:0;font-size:.85rem;font-weight:650;color:var(--ink);overflow-wrap:anywhere}
+.jt-person-detail {color:var(--muted);font-size:.76rem;line-height:1.45;white-space:pre-wrap}
+.jt-dialog textarea {box-sizing:border-box;width:100%;min-height:70px;resize:vertical;padding:8px 10px;font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:4px;background:var(--paper,#fff)}
+.jt-parent-area {margin:0;color:var(--muted);font-size:.84rem}
+@media(max-width:600px){
+  .jt-area-head,.jt-subarea-head {flex-wrap:wrap}
+  .jt-subarea {margin-inline-start:2px;padding-inline-start:10px}
+}

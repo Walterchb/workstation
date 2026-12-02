@@ -175,8 +175,12 @@
     return `<ul class="ji-achieved">${goals.map(g => `<li>${mark(g.color)}<div><b>${esc(g.title)}</b><p>${esc(g.result)}</p><small>${esc(shortDate(g.achievedOn, true))}</small></div></li>`).join('')}</ul>`;
   }
 
+  function commentHTML(task) {
+    return window.JMentions ? window.JMentions.render(task,'comment') : esc(task.comment);
+  }
+
   function evidenceList(s, list, interactive) {
-    return `<ol class="ji-evidence">${list.map(t => `<li><time datetime="${esc(t.date)}">${esc(shortDate(t.date))}</time><div>${interactive ? `<button class="ji-textbtn" data-task="${esc(t.id)}">${esc(t.title)}</button>` : `<b>${esc(t.title)}</b>`}<p>${esc(t.comment)}</p><small>${esc(stages[executionStage(t)].single)} · ${esc(s.goalsById.get(t.goalId)?.title || unassignedGoal)}</small></div></li>`).join('')}</ol>`;
+    return `<ol class="ji-evidence">${list.map(t => `<li><time datetime="${esc(t.date)}">${esc(shortDate(t.date))}</time><div>${interactive ? `<button class="ji-textbtn" data-task="${esc(t.id)}">${esc(t.title)}</button>` : `<b>${esc(t.title)}</b>`}<p>${commentHTML(t)}</p><small>${esc(stages[executionStage(t)].single)} · ${esc(s.goalsById.get(t.goalId)?.title || unassignedGoal)}</small></div></li>`).join('')}</ol>`;
   }
 
   function analysisView(el, ctx) {
@@ -324,6 +328,29 @@
     return JSON.stringify([task.goalId, title]);
   }
 
+  // Los índices guardados pertenecen al comentario original. En los extractos se
+  // compactan los espacios y sólo se conservan las menciones visibles completas.
+  function reportCommentMentions(task, visible, truncated) {
+    const refs = window.JMentions?.forField(task,'comment') || [];
+    if (!refs.length) return [];
+    const normalize = text => truncated ? text.replace(/\s+/g,' ') : text;
+    const limit = visible.length - (truncated ? 1 : 0);
+    let original = task.comment.length - task.comment.trimStart().length;
+    let offset = 0;
+    const result = [];
+    for (const ref of refs) {
+      if (ref.start < original) continue;
+      const start = offset + normalize(task.comment.slice(original,ref.start)).length;
+      const label = normalize(ref.label);
+      const end = start + 1 + label.length;
+      if (end > limit) break;
+      result.push({...ref,label,start,end});
+      original = ref.end;
+      offset = end;
+    }
+    return result;
+  }
+
   function commentHistory(s, fullHistory) {
     const byActivity = new Map();
     let total = 0;
@@ -362,7 +389,7 @@
       }
     }
 
-    const rows = [], joins = [];
+    const rows = [], joins = [], mentions = [];
     let shortened = false;
     const withYear = s.range.from.slice(0,4) !== s.range.to.slice(0,4);
     groups.forEach((group,i) => {
@@ -380,13 +407,14 @@
         if (truncated) shortened = true;
         joins.push(j>0);
         rows.push([title+'\n'+objective, shortDate(task.date,withYear)+'\n'+stages[executionStage(task)].single, comment]);
+        mentions.push(reportCommentMentions(task,comment,truncated));
       }
     });
     const abbreviated = rows.length < total || shortened;
     const subtitle = rows.length < total ? `${rows.length} de ${total} comentarios del período. Selección cronológica por actividad.` :
       shortened ? `${label(total,'comentario','comentarios')} del período. Los textos largos aparecen abreviados.` : '';
     return {title:'Seguimiento por actividad', kind:'comments', subtitle, abbreviated,
-      columns:['Actividad y objetivo','Fecha y estado','Comentario registrado'], widths:[.28,.18,.54],rows,joins};
+      columns:['Actividad y objetivo','Fecha y estado','Comentario registrado'], widths:[.28,.18,.54],rows,joins,mentions};
   }
 
   function managementReport(s, period, author = null, fullHistory = false) {
@@ -438,7 +466,7 @@
     let takeaway = '';
     if (!s.tasks.length && !milestones.length) takeaway = s.spaces.length
       ? 'En este período se registraron únicamente espacios sin objetivo.' : 'No se registraron actividades ni resultados en el período.';
-    const footnote = 'Las horas corresponden a tramos cerrados. El cumplimiento del plan se calcula con la casilla «¿Se hizo?».';
+    const footnote = 'Las horas corresponden a tramos cerrados. El cumplimiento del plan se calcula con la casilla «Hecho».';
     return {period,from:s.range.from,to:s.range.to,title:reportTitles[period],periodLabel:dateText,author,takeaway,metrics,sections,footnote,abbreviatedComments:!!history?.abbreviated,
       filename:`Informe_${({day:'diario',week:'semanal',month:'mensual',custom:'de_gestion'})[period]}_${s.range.from}${s.range.from===s.range.to?'':'_'+s.range.to}.pdf`};
   }
@@ -448,7 +476,8 @@
       if (section.kind !== 'comments') return '<tr>'+row.map(cell=>`<td>${esc(cell)}</td>`).join('')+'</tr>';
       const [title,...objective] = row[0].split('\n');
       const [date,stage] = row[1].split('\n');
-      return `<tr class="ji-comment-row ${section.joins[i] ? 'ji-repeat' : ''}"><td><div class="ji-comment-key"><b>${esc(title)}</b><small>${esc(objective.join('\n'))}</small></div></td><td><time>${esc(date)}</time><small>${esc(stage)}</small></td><td>${esc(row[2])}</td></tr>`;
+      const comment = commentHTML({comment:row[2],mentions:section.mentions?.[i]});
+      return `<tr class="ji-comment-row ${section.joins[i] ? 'ji-repeat' : ''}"><td><div class="ji-comment-key"><b>${esc(title)}</b><small>${esc(objective.join('\n'))}</small></div></td><td><time>${esc(date)}</time><small>${esc(stage)}</small></td><td>${comment}</td></tr>`;
     };
     return `<section class="ji-paper-section"><h3>${esc(section.title)}</h3>${section.subtitle ? `<p>${esc(section.subtitle)}</p>` : ''}
       <div class="ji-paper-scroll"><table><colgroup>${section.widths.map(w => `<col style="width:${Math.round(w*100)}%">`).join('')}</colgroup>
@@ -538,8 +567,7 @@
       if (!entry.activities.has(key)) entry.activities.set(key, {key, title:task.title.trim(), records:[], minutes:0, next:null, latest:''});
       const activity = entry.activities.get(key);
       const first = segments[0].start;
-      const future = task.date + ' ' + first > cutoff;
-      activity.records.push({record:task, segments, first, future});
+      activity.records.push({record:task, segments, first});
       activity.minutes += minutes;
       const started = segments.filter(s => task.date + ' ' + s.start <= cutoff).at(-1);
       if (started) {
@@ -584,9 +612,6 @@
   }
 
   function recordTimeline(group, ctx) {
-    const faIcon = window.JUI.faIcon;
-    const field = (iconName,label,value) =>
-      `<div title="${esc(label)}"><dt>${faIcon(iconName,12)}<span class="ji-log-label">${esc(label)}</span></dt><dd>${esc(value)}</dd></div>`;
     const dates = new Map();
     for (const item of [...group.records].sort(recordOrder)) {
       if (!dates.has(item.record.date)) dates.set(item.record.date,[]);
@@ -597,19 +622,18 @@
     return [...dates].map(([date,entries]) => {
       const dateLabel = esc(shortDate(date,true));
       const start = sequence + 1;
-      const items = entries.map(({record, segments, future}) => {
-        const times = segments.map(segment => segment.start + '–' + (segment.end || 'sin cierre')).join(' · ');
+      const items = entries.map(({record, segments}) => {
+        const times = segments.map(segment =>
+          '<span>'+esc(segment.start)+'–'+esc(segment.end || 'sin cierre')+'</span>').join('');
         sequence++;
         return `<li class="ji-log-item" data-history-record="${esc(record.id)}">
-          <span class="ji-log-number" data-history-number aria-hidden="true">${sequence}</span>
-          <div class="ji-log-entry"><div class="ji-log-meta"><dl class="ji-log-fields">
-            ${field('clock','Horario',times)}${field('folder','Categoría',record.category)}${field('circle-half-stroke','Estado del registro',record.status)}
-            ${future ? field('calendar-days','Planificación','Programado') : ''}${record.done ? field('circle-check','Casilla de cumplimiento','Hecho') : ''}</dl>
+          <div class="ji-log-stamp"><span class="ji-log-number" data-history-number aria-hidden="true">${sequence}</span>
+            <div class="ji-log-times" role="group" aria-label="Horario">${times}</div></div>
+          <div class="ji-log-entry"><dl class="ji-log-evidence"><div><dt>Contexto</dt><dd>${annotation(record,'context')}</dd></div><div><dt>Comentario</dt><dd>${annotation(record,'comment')}</dd></div></dl>
           <button type="button" class="ji-open-log" data-open-goal-record="${esc(record.id)}" aria-label="Abrir registro ${sequence} de ${esc(record.title)} del ${dateLabel}">Abrir registro ${ctx.icon('arrow-up-right',13)}</button></div>
-          <dl class="ji-log-evidence"><div><dt>Contexto</dt><dd>${annotation(record,'context')}</dd></div><div><dt>Comentario</dt><dd>${annotation(record,'comment')}</dd></div></dl></div>
         </li>`;
       }).join('');
-      return `<section class="ji-log-day" data-history-date="${esc(date)}"><h4>${faIcon('calendar-days',13)}<time datetime="${esc(date)}">${dateLabel}</time></h4><ol start="${start}" aria-label="Registros del ${dateLabel} en orden de inicio">${items}</ol></section>`;
+      return `<section class="ji-log-day" data-history-date="${esc(date)}"><h4>${window.JUI.faIcon('calendar-days',13)}<time datetime="${esc(date)}">${dateLabel}</time></h4><ol start="${start}" aria-label="Registros del ${dateLabel} en orden de inicio">${items}</ol></section>`;
     }).join('');
   }
 

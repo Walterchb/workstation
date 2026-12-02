@@ -189,7 +189,7 @@ test('Renombrar o archivar respeta los vínculos explícitos y la clasificación
   view.open('explicito');
   assert.deepEqual(view.newTask(),{goalId:'explicito',category:renamed});
   assert.match(view.html,/Financiamiento &amp; deuda/);
-  assert.match(view.timeline('explicito','revisión'),/Coordinación/);
+  assert.doesNotMatch(view.timeline('explicito','revisión'),/Coordinación/);
   assert.match(view.html,/data-activity-history="revisión"/);
   model.setCategoryArchived(state,'mercados',true,'gestion',true);
   view.render();
@@ -232,7 +232,7 @@ test('Los registros de un título cuentan una vez y conservan sus fechas, coment
   const timeline = view.timeline('compartido','mismo título');
   assert.deepEqual([...timeline.matchAll(/data-history-date="([^"]+)"/g)].map(x=>x[1]),['2026-11-26','2026-11-27']);
   assert.deepEqual([...timeline.matchAll(/data-history-record="([^"]+)"/g)].map(x=>x[1]),['dos','antes','uno']);
-  assert.match(timeline,/09:00–09:15 · 10:00–10:30/);
+  assert.match(timeline,/<span>09:00–09:15<\/span><span>10:00–10:30<\/span>/);
   assert.match(timeline,/Comentario completo\.\nSegunda línea &lt;literal&gt; &amp; final\./);
   assert.match(timeline,/Ajuste pendiente/);
   assert.doesNotMatch(timeline,/Sin horario|data-history-record="sin-hora"/);
@@ -283,13 +283,13 @@ test('La secuencia de filas es continua por actividad y sigue la fecha y primera
     {id:'primero',segments:[{start:'14:00',end:'15:00'},{start:'07:00',end:'10:00'}]},
     {id:'excluido',segments:[]}
   ]);
-  assert.deepEqual([...timeline.matchAll(/data-history-record="([^"]+)">\s*<span[^>]*data-history-number[^>]*>(\d+)</g)].map(m=>m.slice(1)),
+  assert.deepEqual([...timeline.matchAll(/data-history-record="([^"]+)">\s*<div class="ji-log-stamp"><span[^>]*data-history-number[^>]*>(\d+)</g)].map(m=>m.slice(1)),
     [['primero','1'],['intermedio','2'],['último','3']]);
   assert.deepEqual([...timeline.matchAll(/<ol start="(\d+)"/g)].map(m=>m[1]),['1','3']);
-  assert.match(timeline,/07:00–10:00 · 14:00–15:00/);
+  assert.match(timeline,/<span>07:00–10:00<\/span><span>14:00–15:00<\/span>/);
 });
 
-test('Tramos futuros y abiertos conservan horarios y estado sin añadir tiempo a la dedicación', () => {
+test('El historial resume cada registro con la secuencia y sus horas; los tramos futuros y abiertos no suman dedicación', () => {
   const tomorrow = model.shiftDate(model.today(),1);
   const {view,timeline} = checkHistory([
     {date:'2023-03-20',segments:[{start:'08:00',end:''}],comment:'Se abrió la revisión.',done:true},
@@ -297,11 +297,9 @@ test('Tramos futuros y abiertos conservan horarios y estado sin añadir tiempo a
   ]);
   assert.match(timeline,/08:00–sin cierre/);
   assert.match(timeline,/13:00–16:00/);
-  assert.match(timeline,/<dd>Programado<\/dd>/);
-  for (const name of ['clock','folder','circle-half-stroke','circle-check','calendar-days']) {
-    assert.match(timeline,new RegExp('fa-solid fa-'+name+'" aria-hidden="true"'));
-  }
-  assert.match(timeline,/<span class="ji-log-label">Horario<\/span><\/dt><dd>08:00–sin cierre<\/dd>/);
+  assert.match(timeline,/fa-solid fa-calendar-days/);
+  assert.doesNotMatch(timeline,/Estado del registro|Categoría|Hecho|Programado|fa-circle-check|fa-folder|fa-clock/);
+  assert.match(timeline,/data-history-number[^>]*>1<\/span>\s*<div class="ji-log-times"[^>]*><span>08:00–sin cierre<\/span>/);
   assert.match(view.rows()[0][2],/>0 min</);
 });
 

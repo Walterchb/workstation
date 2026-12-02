@@ -319,7 +319,7 @@
   display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 12px;
 }
 .ji-activity-browser > header { justify-content: space-between; margin: 0 0 9px; }
-.ji-history-totals, .ji-activity-summary, .ji-log-meta, .ji-log-empty { color: var(--muted); font-size: .76rem; }
+.ji-history-totals, .ji-activity-summary, .ji-log-empty { color: var(--muted); font-size: .76rem; }
 .ji-goal-sheet-link, .ji-open-log {
   display: inline-flex; align-items: center; gap: 4px; color: var(--teal-deep);
   background: transparent; border: 0; padding: 4px 0; font-weight: 650; font-size: .77rem;
@@ -344,23 +344,18 @@
 .ji-log-day h4 { display: flex; align-items: center; gap: 6px; margin: 8px 0 1px; font-size: .82rem; line-height: 1.5; font-weight: 700; }
 .ji-log-day h4 > svg { color: #59717d; flex: none; }
 .ji-log-day ol { list-style: none; margin: 0; padding: 0; }
-.ji-log-item { display:grid; grid-template-columns: max-content minmax(0,1fr); gap: 10px; padding: 7px 0 11px; }
+.ji-log-item { display:grid; grid-template-columns: 5.5rem minmax(0,1fr); gap: 12px; padding: 9px 0; }
 .ji-log-item + .ji-log-item { border-top: 1px dashed var(--line); }
+.ji-log-stamp { display:flex; flex-direction:column; align-items:flex-start; gap:5px; }
+.ji-log-times { display:grid; gap:2px; color:#4e6471; font-size:.75rem; line-height:1.35; font-variant-numeric:tabular-nums; }
 .ji-log-number {
   display: grid; place-items: center; align-self: start; inline-size: max-content; min-inline-size: 1.8rem;
   aspect-ratio: 1; padding-inline: .22rem; border-radius: 4px; background: #edf0f2; color: #354956;
   font-size: .91rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
 }
-.ji-log-entry { min-width:0; }
-.ji-log-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
-.ji-log-fields { flex: 1 1 25rem; display: flex; flex-wrap: wrap; gap: 4px 14px; min-width: 0; margin: 0; }
-.ji-log-fields > div { display: inline-flex; align-items: flex-start; gap: 5px; min-width: 0; max-width: 100%; }
-.ji-log-fields dt { flex: none; display: flex; align-items: center; height: 1.5em; color: #637883; }
-.ji-log-fields dd { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
-.ji-log-fields > div:first-child dd { color: #344f5e; font-weight: 650; font-variant-numeric: tabular-nums; }
-.ji-log-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ji-open-log { margin-inline-start: auto; }
-.ji-log-evidence { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); gap: 12px; margin: 4px 0 0; }
+.ji-log-entry { min-width:0; display:grid; align-content:start; gap:3px; }
+.ji-open-log { justify-self:end; }
+.ji-log-evidence { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); gap: 12px; margin: 0; }
 .ji-log-evidence > div + div { padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
 .ji-log-evidence dt { color: #526572; font-size: .75rem; font-weight: 650; margin: 0 0 3px; }
 .ji-log-evidence dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; line-height: 1.5; }
@@ -382,9 +377,7 @@
   .ji-activity-summary { grid-column: 2; font-size: .72rem; }
   .ji-record-timeline { padding: 3px 9px 6px; }
   .ji-log-day h4 { margin: 10px 0 0; }
-  .ji-log-item { padding: 6px 0 9px; gap: 7px; }
-  .ji-log-meta { gap: 2px 6px; }
-  .ji-log-fields { gap: 3px 9px; }
+  .ji-log-item { grid-template-columns:4.5rem minmax(0,1fr); padding: 7px 0; gap: 7px; }
   .ji-log-evidence { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
   .ji-log-evidence > div + div { padding-inline-start: 8px; }
   .ji-log-evidence dt { margin-bottom: 2px; }

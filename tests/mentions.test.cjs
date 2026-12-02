@@ -86,7 +86,7 @@ test('el desplegable escribe texto y conserva la identidad seleccionada aunque h
   window.JUI=ui;
   const people=[
     {id:'p1',kind:'person',name:'Ana',areaName:'Legal',areaId:'a1'},
-    {id:'p2',kind:'person',name:'Ana',areaName:'Riesgos',areaId:'a2'}
+    {id:'p2',kind:'person',name:'Ana',areaName:'Riesgos',areaId:'a2',subareaId:'sub2',subareaName:'Crédito'}
   ];
   window.JTeamModel={entries:()=>people};
   let refs=[]; node.value='Hola '; node.selectionStart=node.selectionEnd=5;
@@ -94,11 +94,21 @@ test('el desplegable escribe texto y conserva la identidad seleccionada aunque h
   emit('focusin'); emit('beforeinput'); node.setRangeText('@A',5,5); emit('input');
   const choices=dialog.children[0].children;
   assert.deepEqual(choices.map(row=>row.dataset.mentionId),['p1','p2']);
-  assert.deepEqual(choices.map(row=>row.children[1].children[1].textContent),['Legal','Riesgos']);
+  assert.deepEqual(choices.map(row=>row.children[1].children[1].textContent),['Legal','Riesgos / Crédito']);
   assert.ok(choices.every(row=>row.children[2].textContent === 'Persona' && row.children[0].innerHTML.includes('<svg')));
   emit('keydown',{key:'ArrowDown'});emit('keydown',{key:'Enter'});
   assert.equal(node.value,'Hola @Ana ');
-  assert.deepEqual(refs,[{field:'comment',kind:'person',id:'p2',label:'Ana',start:5,end:9,areaId:'a2',areaName:'Riesgos'}]);
+  assert.deepEqual(refs,[{field:'comment',kind:'person',id:'p2',label:'Ana',start:5,end:9,areaId:'a2',areaName:'Riesgos',subareaId:'sub2',subareaName:'Crédito'}]);
+
+  people.push({kind:'subarea',id:'sub2',name:'Crédito',areaId:'a2',areaName:'Riesgos'},
+    {kind:'subarea',id:'sub3',name:'Crédito',areaId:'a3',areaName:'Consultoría',scope:'external'});
+  emit('beforeinput'); node.setRangeText('@Créd',10,10); emit('input');
+  const teams=dialog.children[0].children;
+  assert.deepEqual(teams.map(row=>row.dataset.mentionId),['sub3','sub2','p2']);
+  assert.equal(teams[0].children[2].textContent,'Subárea');
+  assert.equal(teams[0].children[1].children[1].textContent,'Consultoría (externa)');
+  emit('keydown',{key:'Enter'});
+  assert.deepEqual(refs[1],{field:'comment',kind:'subarea',id:'sub3',label:'Crédito',start:10,end:18,areaId:'a3',areaName:'Consultoría'});
   menu.destroy();
 });
 
@@ -112,4 +122,65 @@ test('los distintivos colorean sólo los rangos enlazados y escapan contenido, a
   assert.match(html,/data-mention-kind="area"[^>]*>@Legal<\/mark>, @Ana y &lt;em&gt;texto&lt;\/em&gt;/);
   assert.equal((html.match(/<mark /g)||[]).length,2);
   assert.equal(globalThis.JMentions.render({...task,kind:'space'},'context'),'@Ana &gt; @Legal, @Ana y &lt;em&gt;texto&lt;/em&gt;');
+});
+
+test('los rangos nativos siguen la edición y se liberan al redibujar o cerrar el editor', () => {
+  const registry = new Map();
+  Object.assign(window,{CSS:{highlights:registry},Highlight:Set});
+  const dialog = new EventTarget();
+  dialog.append=()=>{};
+  const node = {tagName:'TEXTAREA', value:'Para @Ana y @Mesa', isConnected:true,
+    createValueRange(start,end){ return {start,end,disconnect(){this.closed=true;}}; }};
+  let refs = [mention('person','p','Ana',5,'comment'),mention('subarea','s','Mesa',12,'comment')];
+  const menu = bind(dialog,{field:()=> 'comment',read:()=>refs});
+  menu.refresh(node);
+  const a=[...registry.get('wm-mention-person')][0], team=[...registry.get('wm-mention-subarea')][0];
+  assert.deepEqual([a.start,a.end,team.start,team.end],[5,9,12,17]);
+  menu.refresh(node);
+  assert.equal(registry.get('wm-mention-person').size,1);
+
+  const next='🗂️ '+node.value;
+  refs=rebase(refs,'comment',node.value,next,{start:0,end:0});
+  node.value=next;
+  menu.refresh(node);
+  assert.ok(a.closed && team.closed);
+  const moved=[...registry.get('wm-mention-subarea')][0];
+  assert.equal(node.value.slice(moved.start,moved.end),'@Mesa');
+  node.isConnected=false;
+  menu.prune();
+  assert.ok(moved.closed);
+  assert.equal(registry.size,0);
+  node.isConnected=true;
+  menu.refresh(node);
+  menu.destroy();
+  assert.equal(registry.size,0);
+});
+
+test('un motor que rechaza el segundo rango continúa con el espejo sin dejar un resaltado parcial', () => {
+  class Element extends EventTarget {
+    constructor(){super();this.style={};this.dataset={};this.classList=new Set();this.classList.remove=this.classList.delete;}
+    append(){} after(sibling){this.sibling=sibling;} remove(){this.removed=true;} setAttribute(){}
+    getBoundingClientRect(){return {top:0,left:0,width:250,height:55};}
+  }
+  global.document={createElement:()=>new Element()};
+  global.getComputedStyle=()=>({});
+  let count=0;
+  class PartialHighlight extends Set {
+    add(range){if (++count===2) throw new TypeError(); return super.add(range);}
+  }
+  const registry=new Map();
+  Object.assign(window,{CSS:{highlights:registry},Highlight:PartialHighlight});
+  const dialog=new Element(), node=new Element();
+  const ranges=[];
+  Object.assign(node,{tagName:'TEXTAREA',value:'@Ana @Mesa',parentElement:new Element(),clientWidth:250,clientHeight:55,
+    createValueRange(){const range={disconnect(){this.closed=true;}};ranges.push(range);return range;}});
+  const menu=bind(dialog,{field:()=> 'comment', read:()=>[mention('person','p','Ana',0,'comment'),mention('subarea','s','Mesa',5,'comment')]});
+  menu.refresh(node);
+  assert.equal(registry.size,0);
+  assert.ok(ranges.length===2 && ranges.every(range=>range.closed));
+  assert.equal(node.sibling.className,'jmention-mirror');
+  menu.refresh(node);
+  assert.equal(count,2);
+  menu.destroy();
+  assert.ok(node.sibling.removed);
 });

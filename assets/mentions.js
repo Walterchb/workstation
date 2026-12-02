@@ -7,7 +7,7 @@
   let listNumber = 0;
 
   function validRef(text, ref) {
-    return typeof text === 'string' && ref && fields.includes(ref.field) && ['area','person'].includes(ref.kind) &&
+    return typeof text === 'string' && ref && fields.includes(ref.field) && ['area','subarea','person'].includes(ref.kind) &&
       typeof ref.id === 'string' && !!ref.id && typeof ref.label === 'string' && !!ref.label &&
       Number.isInteger(ref.start) && Number.isInteger(ref.end) && ref.start >= 0 && ref.end <= text.length &&
       ref.end === ref.start + 1 + ref.label.length && text.slice(ref.start,ref.end) === '@'+ref.label &&
@@ -25,12 +25,18 @@
 
   function forField(task, field) {
     if (task.kind === 'space' || !fields.includes(field) || !Array.isArray(task.mentions)) return [];
-    return task.mentions.filter(ref => ref?.field === field && validRef(task[field],ref))
-      .sort((a,b)=>a.start-b.start);
+    const refs = task.mentions.filter(ref => ref?.field === field && validRef(task[field],ref)).sort((a,b)=>a.start-b.start);
+    let end = 0;
+    return refs.filter(ref => {
+      if (ref.start < end) return false;
+      end = ref.end;
+      return true;
+    });
   }
 
   function badgeText(ref) {
-    return ref.kind === 'area' ? 'Área' : ref.areaName ? 'Persona · '+ref.areaName : 'Persona';
+    if (ref.kind === 'area') return 'Área';
+    return [ref.kind === 'subarea' ? 'Subárea' : 'Persona',ref.areaName,ref.subareaName].filter(Boolean).join(' · ');
   }
 
   // Los offsets corresponden al texto original. Un @ escrito a mano puede coincidir con un nombre real.
@@ -47,21 +53,42 @@
     return html+esc(text.slice(end));
   }
 
-  function copyTypography(node, layer) {
+  function copyTextLayout(node, layer) {
     const style = getComputedStyle(node);
-    for (const prop of ['fontFamily','fontSize','fontWeight','fontStyle','fontStretch','lineHeight','letterSpacing',
-      'wordSpacing','textIndent','textAlign','textTransform','direction','tabSize','paddingTop','paddingRight',
-      'paddingBottom','paddingLeft','whiteSpace','wordBreak','overflowWrap']) layer.style[prop] = style[prop];
+    for (const prop of ['fontFamily','fontSize','fontWeight','fontStyle','fontStretch','fontVariant','fontKerning',
+      'fontFeatureSettings','fontVariationSettings','lineHeight','letterSpacing','wordSpacing','textIndent',
+      'textAlign','textTransform','direction','tabSize','wordBreak','hyphens','textRendering','paddingTop',
+      'paddingRight','paddingBottom','paddingLeft']) layer.style[prop] = style[prop];
+    // El ajuste está en el editor interno del textarea. El estilo del elemento exterior
+    // puede indicar “normal” aunque el navegador esté conservando espacios y saltos de línea.
+    layer.style.whiteSpace = node.wrap === 'off' ? 'pre' : 'pre-wrap';
+    layer.style.overflowWrap = node.wrap === 'off' ? 'normal' : 'break-word';
+    layer.style.unicodeBidi = 'plaintext';
+  }
+
+  function viewportSize(node,box,dimension) {
+    // clientWidth descuenta la barra nativa pero está redondeado. Recuperar la
+    // fracción evita que una palabra al borde salte a otra línea en una sola capa.
+    return (dimension === 'width' ? node.clientWidth : node.clientHeight) + box[dimension] - Math.round(box[dimension]);
   }
 
   // Mide la línea de escritura, incluso si la celda autoajustada es más alta que la pantalla.
   function caretBox(node, cell) {
     if (node.tagName !== 'TEXTAREA') return cell;
+    if (typeof node.createValueRange === 'function') {
+      let caret;
+      try {
+        caret = node.createValueRange(node.selectionEnd,node.selectionEnd);
+        const bounds = caret.getBoundingClientRect?.();
+        if (bounds?.height) return bounds;
+      } catch { /* Algunos motores sólo implementan parte de la API de rangos. */ }
+      finally { caret?.disconnect?.(); }
+    }
     const measure = document.createElement('div'), point = document.createElement('span');
     measure.className = 'jmention-measure';
     measure.setAttribute('aria-hidden','true');
-    copyTypography(node,measure);
-    measure.style.width = node.clientWidth+'px';
+    copyTextLayout(node,measure);
+    measure.style.width = viewportSize(node,cell,'width')+'px';
     measure.style.top = cell.top+node.clientTop-node.scrollTop+'px';
     measure.style.left = cell.left+node.clientLeft-node.scrollLeft+'px';
     const split = node.selectionEnd;
@@ -127,7 +154,7 @@
     const normalized = fold(query), terms = normalized.split(' ').filter(Boolean);
     return entries.filter(entry => {
       const scope = entry.scope === 'external' ? 'externa' : 'interna';
-      const haystack = fold([entry.name,entry.areaName,entry.role,scope].filter(Boolean).join(' '));
+      const haystack = fold([entry.name,entry.areaName,entry.subareaName,entry.role,scope].filter(Boolean).join(' '));
       return !entry.archived && terms.every(term => haystack.includes(term));
     }).sort((a,b) => Number(fold(b.name).startsWith(normalized)) - Number(fold(a.name).startsWith(normalized)) ||
       a.name.localeCompare(b.name,'es') || (a.areaName || '').localeCompare(b.areaName || '','es') ||
@@ -140,64 +167,112 @@
     list.className = 'jmention-list';
     list.dataset.mentionList = '';
     list.setAttribute('role','listbox');
-    list.setAttribute('aria-label','Personas y áreas');
+    list.setAttribute('aria-label','Personas, áreas y subáreas');
     list.hidden = true;
     dialog.append(list);
     let fieldNode = null, choices = [], selected = 0, applying = false;
     const before = new WeakMap(), previous = new WeakMap();
 
-    // Sobre el textarea nativo sólo se dibujan los fondos de las menciones. El propio
-    // control conserva el texto, el cursor, la selección, el scroll y el tirador de altura.
-    const mirrors = new Map();
+    const painted = new Map(), useMirror = new WeakSet();
+    const registry = window.CSS?.highlights;
     const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
       for (const {target} of entries) {
         if (target.isConnected) fitMirror(target);
-        else removeMirror(target);
+        else clearPaint(target);
       }
       if (fieldNode) position();
     }) : null;
 
-    function removeMirror(node) {
-      const mirror = mirrors.get(node);
-      if (!mirror) return;
-      resize?.unobserve(node);
-      mirror.remove();
-      mirrors.delete(node);
-      node.parentElement?.classList.remove('jmention-host');
+    function clearPaint(node) {
+      const paint = painted.get(node);
+      if (!paint) return;
+      if (paint.ranges) {
+        for (const {group,range,registered} of paint.ranges) {
+          const highlight = registry.get(group);
+          if (registered) highlight?.delete(range);
+          if (highlight?.size === 0) registry.delete(group);
+          range.disconnect?.();
+        }
+      } else {
+        resize?.unobserve(node);
+        paint.mirror.remove();
+        node.parentElement?.classList.remove('jmention-host');
+      }
+      painted.delete(node);
+    }
+
+    function syncScroll(node,paint) {
+      // El scroll del espejo nunca puede quedar limitado por su propio scrollHeight.
+      paint.content.style.transform = 'translate('+(-node.scrollLeft)+'px,'+(-node.scrollTop)+'px)';
     }
 
     function fitMirror(node) {
-      const mirror = mirrors.get(node);
-      if (!mirror) return;
-      copyTypography(node,mirror);
-      mirror.style.width = node.clientWidth+'px';
-      mirror.style.height = node.clientHeight+'px';
-      mirror.style.left = (node.offsetLeft+node.clientLeft)+'px';
-      mirror.style.top = (node.offsetTop+node.clientTop)+'px';
-      mirror.scrollLeft = node.scrollLeft;
-      mirror.scrollTop = node.scrollTop;
+      const paint = painted.get(node);
+      if (!paint?.mirror) return;
+      const {mirror,content} = paint;
+      const parent = node.parentElement, box = node.getBoundingClientRect(), host = parent.getBoundingClientRect();
+      copyTextLayout(node,content);
+      mirror.style.width = viewportSize(node,box,'width')+'px';
+      mirror.style.height = viewportSize(node,box,'height')+'px';
+      mirror.style.left = (box.left-host.left-parent.clientLeft+parent.scrollLeft+node.clientLeft)+'px';
+      mirror.style.top = (box.top-host.top-parent.clientTop+parent.scrollTop+node.clientTop)+'px';
+      syncScroll(node,paint);
     }
 
     function refresh(node) {
       if (node.tagName !== 'TEXTAREA') return;
       const field = opts.field(node);
       const task = field && {[field]:node.value, mentions:opts.read(node)};
-      if (!task || !forField(task,field).length) { removeMirror(node); return; }
-      let mirror = mirrors.get(node);
-      if (!mirror) {
-        mirror = document.createElement('span');
+      const refs = task ? forField(task,field) : [];
+      if (!refs.length) { clearPaint(node); return; }
+      let paint = painted.get(node);
+      if (!useMirror.has(node) && registry && window.Highlight && typeof node.createValueRange === 'function') {
+        // El propio motor pinta estos offsets dentro del control, incluso si la palabra
+        // cambia de línea, aparece una barra o cambia la fuente mientras se escribe.
+        const key = refs.map(ref=>ref.kind+':'+ref.start+':'+ref.end).join('|');
+        if (paint?.key === key && paint.value === node.value) return;
+        clearPaint(node);
+        const ranges = [];
+        painted.set(node,{key,value:node.value,ranges});
+        try {
+          for (const ref of refs) {
+            const group = 'wm-mention-'+ref.kind;
+            const range = node.createValueRange(ref.start,ref.end);
+            const item = {group,range,registered:false};
+            ranges.push(item);
+            if (!registry.has(group)) registry.set(group,new window.Highlight());
+            registry.get(group).add(range);
+            item.registered = true;
+          }
+          return;
+        } catch {
+          clearPaint(node);
+          useMirror.add(node);
+          paint = null;
+        }
+      }
+      if (!paint) {
+        const mirror = document.createElement('span'), content = document.createElement('span');
         mirror.className = 'jmention-mirror';
+        content.className = 'jmention-content';
         mirror.setAttribute('aria-hidden','true');
+        mirror.append(content);
         node.parentElement.classList.add('jmention-host');
         node.after(mirror);
-        mirrors.set(node,mirror);
+        paint = {mirror,content};
+        painted.set(node,paint);
         resize?.observe(node);
       }
-      const markup = render(task,field)+'\u200b';
-      if (mirror._markup === markup) return;
-      mirror.innerHTML = markup;
-      mirror._markup = markup;
+      const markup = render(task,field);
+      if (paint.markup !== markup) {
+        paint.content.innerHTML = markup;
+        paint.markup = markup;
+      }
       fitMirror(node);
+    }
+
+    function prune() {
+      for (const node of painted.keys()) if (!node.isConnected) clearPaint(node);
     }
 
     function close() {
@@ -261,7 +336,7 @@
         const empty = document.createElement('div');
         empty.setAttribute('role','option');
         empty.setAttribute('aria-disabled','true');
-        empty.textContent = entries.length ? 'Sin coincidencias en Equipo.' : 'Agrega un área o una persona en Equipo para poder mencionarla.';
+        empty.textContent = entries.length ? 'Sin coincidencias en Equipo.' : 'Agrega un área, una subárea o una persona en Equipo para mencionarla.';
         list.replaceChildren(empty);
         position();
         return;
@@ -278,16 +353,17 @@
         const name = document.createElement('strong'), type = document.createElement('span');
         glyph.className = 'jmention-glyph';
         glyph.setAttribute('aria-hidden','true');
-        glyph.innerHTML = window.JUI.icon(entry.kind === 'area' ? 'building' : 'user',15);
+        glyph.innerHTML = window.JUI.icon(entry.kind === 'area' ? 'building' : entry.kind === 'subarea' ? 'org-chart' : 'user',15);
         name.textContent = entry.name;
         type.className = 'jmention-type';
-        type.textContent = entry.kind === 'area' ? (entry.scope === 'external' ? 'Área externa' : 'Área interna') : 'Persona';
+        type.textContent = entry.kind === 'area' ? (entry.scope === 'external' ? 'Área externa' : 'Área interna') : entry.kind === 'subarea' ? 'Subárea' : 'Persona';
         copy.className = 'jmention-choice';
         copy.append(name);
-        if (entry.kind === 'person' && entry.areaName) {
+        if (entry.kind !== 'area' && entry.areaName) {
           const area = document.createElement('small');
           const nameWithScope = entry.scope === 'external' ? entry.areaName+' (externa)' : entry.areaName;
-          area.textContent = [entry.role,nameWithScope].filter(Boolean).join(' · ');
+          const path = [nameWithScope,entry.kind === 'person' && entry.subareaName].filter(Boolean).join(' / ');
+          area.textContent = [entry.role,path].filter(Boolean).join(' · ');
           copy.append(area);
         }
         row.append(glyph,copy,type);
@@ -311,7 +387,8 @@
       node.setRangeText(insert,t.start,t.end,'end');
       const refs = rebase(opts.read(node) || [],field,old,node.value,t);
       const ref = {field,kind:entry.kind,id:entry.id,label:entry.name,start:t.start,end:t.start+label.length};
-      if (entry.kind === 'person') Object.assign(ref,{areaId:entry.areaId,areaName:entry.areaName});
+      if (entry.kind !== 'area') Object.assign(ref,{areaId:entry.areaId,areaName:entry.areaName});
+      if (entry.kind === 'person' && entry.subareaId) Object.assign(ref,{subareaId:entry.subareaId,subareaName:entry.subareaName});
       refs.push(ref);
       opts.write(node,refs);
       previous.set(node,node.value);
@@ -365,24 +442,29 @@
       if (row) choose(Number(row.dataset.mentionIndex));
     });
     dialog.addEventListener('scroll',e => {
-      const mirror = mirrors.get(e.target);
-      if (mirror) { mirror.scrollLeft = e.target.scrollLeft; mirror.scrollTop = e.target.scrollTop; }
+      const paint = painted.get(e.target);
+      if (paint?.mirror) syncScroll(e.target,paint);
       if (fieldNode && (e.target === fieldNode || e.target.contains?.(fieldNode))) position();
     },true);
-    window.addEventListener('resize',position);
+    function reflow() {
+      for (const [node,paint] of painted) if (paint.mirror) fitMirror(node);
+      position();
+    }
+    document.fonts?.addEventListener('loadingdone',reflow);
+    window.addEventListener('resize',reflow);
     window.visualViewport?.addEventListener('resize',position);
     window.visualViewport?.addEventListener('scroll',position);
     function destroy() {
       close();
       resize?.disconnect();
-      for (const mirror of mirrors.values()) mirror.remove();
-      mirrors.clear();
-      window.removeEventListener('resize',position);
+      for (const node of painted.keys()) clearPaint(node);
+      document.fonts?.removeEventListener('loadingdone',reflow);
+      window.removeEventListener('resize',reflow);
       window.visualViewport?.removeEventListener('resize',position);
       window.visualViewport?.removeEventListener('scroll',position);
     }
     dialog.addEventListener('close',destroy,{once:true});
-    return {close,refresh,destroy};
+    return {close,refresh,prune,destroy};
   }
 
   globalThis.JMentions = Object.freeze({bind,render,cleanTask,forField,trimTask,copy,rebase,token,matches});

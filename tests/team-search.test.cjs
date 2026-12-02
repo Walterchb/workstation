@@ -15,8 +15,9 @@ function directory() {
       {id:'prior',name:'Operaciones anteriores',archived:true},
       {id:'ext',name:'Legal',scope:'external',archived:false}
     ],
+    subareas:[{id:'subrisk',areaId:'risk',name:'Derivados',archived:false}],
     people:[
-      {id:'ana',areaId:'risk',name:'Ana Pérez',role:'Jefa de Crédito',archived:false},
+      {id:'ana',areaId:'risk',name:'Ana Pérez',role:'Jefa de Crédito',subareaId:'subrisk',detail:'Liquidación interbancaria\nCierre <10:30>',archived:false},
       {id:'beatriz',areaId:'risk',name:'Beatriz',role:'Analista',archived:false},
       {id:'sofia',areaId:'legal',name:'Sofía',role:'Gerente',archived:true},
       {id:'hugo',areaId:'prior',name:'Hugo',archived:false},
@@ -76,4 +77,17 @@ test('Archivados encuentra personas archivadas en áreas activas y miembros de �
   assert.equal(stage.querySelector('[data-team-status]').value,'active');
   assert.equal(stage.querySelector('[data-team-reset]').hidden,true);
   assert.doesNotMatch(stage.querySelector('[data-team-results]').innerHTML,/Hugo|Sofía/);
+});
+
+test('una búsqueda por detalle o subárea recupera la ficha con su jerarquía visible en lectura', () => {
+  const {filter} = directory();
+  const html = filter('query','liquidacion CIerre');
+  assert.match(html,/data-team-area="risk"/);
+  assert.match(html,/data-team-subarea="subrisk"/);
+  assert.match(html,/Ana Pérez/);
+  assert.match(html,/Liquidación interbancaria\nCierre &lt;10:30&gt;/);
+  assert.doesNotMatch(html,/Beatriz|Gerente|Socia|data-team-(edit|add)-/);
+  const bySubarea = filter('query','derivados');
+  assert.match(bySubarea,/Ana Pérez/);
+  assert.doesNotMatch(bySubarea,/Beatriz/);
 });
