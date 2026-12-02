@@ -35,7 +35,45 @@ const minute = time => Number(time.slice(0,2))*60 + Number(time.slice(3));
 function base(item,type,day) {
   return {type,id:item.id,title:str(item.title),date:date(day)};
 }
-function taskRecord(item,goals) {
+function teamIndex(team) {
+  const index = items => new Map(array(items).filter(entry => entry && str(entry.id) && str(entry.name))
+    .map(entry => [entry.id,entry]));
+  return {person:index(team?.people),area:index(team?.areas)};
+}
+
+// La referencia apunta a un texto y a una identidad. Sólo enviamos esos datos,
+// no el directorio ni propiedades arbitrarias de sus registros.
+function taskMentions(item,team) {
+  const entries=[], seen=new Set();
+  for (const ref of array(item.mentions)) {
+    if (!ref || !['context','comment'].includes(ref.field) || !['person','area'].includes(ref.kind)) continue;
+    const entity=team[ref.kind].get(ref.id), label=str(ref.label), field=str(item[ref.field]);
+    if (!entity || !label || !Number.isSafeInteger(ref.start) || !Number.isSafeInteger(ref.end) ||
+        ref.start<0 || ref.end!==ref.start+label.length+1 || field.slice(ref.start,ref.end)!=='@'+label ||
+        /[\p{L}\p{M}\p{N}_]/u.test(field.slice(0,ref.start).slice(-1)) ||
+        /[\p{L}\p{M}\p{N}_]/u.test(field.slice(ref.end,ref.end+1))) continue;
+    const area=ref.kind==='person' ? team.area.get(ref.areaId) : undefined;
+    const key=JSON.stringify([ref.field,ref.start,ref.end,ref.kind,ref.id]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push({kind:ref.kind,id:entity.id,field:ref.field,start:ref.start,end:ref.end,label,name:entity.name,
+      ...(area ? {areaId:area.id,areaName:area.name,areaAtMention:str(ref.areaName)||area.name} : {})});
+  }
+  return entries.sort((a,b)=>orderByText(a.field,b.field) || a.start-b.start);
+}
+function mentionTerms(ref) {
+  return [ref.name,ref.label,ref.areaName,ref.areaAtMention].filter(Boolean).map(words).join(' ');
+}
+function matchingMentions(refs,text) {
+  const value=str(text).trim(), terms=words(value).split(' ').filter(Boolean);
+  if (!value) return refs;
+  return refs.filter(ref=>{
+    if (ref.id===value || ref.areaId===value) return true;
+    const names=new Set(mentionTerms(ref).split(' '));
+    return terms.length && terms.every(term=>names.has(term));
+  });
+}
+function taskRecord(item,goals,team) {
   const space = item.kind === 'space';
   const record = base(item,space ? 'space' : 'task',item.date);
   const segments = [];
@@ -48,6 +86,10 @@ function taskRecord(item,goals) {
   }
   segments.sort((a,b)=>orderByText(a.start,b.start));
   Object.assign(record,{context:str(item.context),comment:str(item.comment),status:str(item.status),segments,closedMinutes});
+  if (!space && team && item.mentions?.length) {
+    const mentions=taskMentions(item,team);
+    if (mentions.length) record.mentions=mentions;
+  }
   const legacyNotes=[...new Set([str(item.note),str(item.notes)].filter(value=>value && value!==record.comment))];
   if (legacyNotes.length) record.notes=legacyNotes.join('\n');
   if (!space) Object.assign(record,{goal:goals.get(item.goalId) || '',category:str(item.category),
@@ -131,7 +173,7 @@ const phraseLengths = [...new Set([...equivalents.keys()].map(term=>term.split('
 const insignificant = new Set('a al de del el la las los un una unos unas en para por con y o que cual cuales'.split(' '));
 const searchFields = {
   title:6, goal:5, context:5, comment:5, body:5, notes:5, topic:4, result:4, description:4,
-  category:3, calendar:3, status:2, priority:2, origin:2, kind:2, location:2, id:1
+  category:3, calendar:3, status:2, priority:2, origin:2, kind:2, location:2, mentions:5, id:1
 };
 
 function searchGroups(tokens) {
@@ -168,8 +210,10 @@ function searchVariants(terms,alternatives) {
   return variants;
 }
 function searchableFields(row,lookForReview) {
-  return Object.keys(searchFields).filter(key=>typeof row[key]==='string' && row[key])
+  const fields=Object.keys(searchFields).filter(key=>typeof row[key]==='string' && row[key])
     .map(key=>({key,text:' '+words(row[key])+' ',review:lookForReview ? reviewSignal(row[key]) : ''}));
+  for (const ref of row.mentions || []) fields.push({key:'mentions',text:' '+mentionTerms(ref)+' ',review:''});
+  return fields;
 }
 function matchTerms(fields,groups) {
   let score=0;
@@ -259,12 +303,17 @@ function excerpt(value,limit,terms) {
   const start=Math.max(0,Math.min(value.length-limit,anchor-Math.floor(limit/4)));
   return (start ? '…' : '') + value.slice(start,start+limit) + (start+limit<value.length ? '…' : '');
 }
-function present(row,terms,detail) {
+function present(row,terms,detail,matchedRefs) {
   const result={}, excerptFields=[];
   for (const [key,value] of Object.entries(row)) {
     if (key==='segments') {
       result.segments=value.slice(0,24);
       if (value.length>24) { result.totalSegments=value.length; excerptFields.push(key); }
+    } else if (key==='mentions') {
+      // Retener co-menciones para distinguir quién entregó y quién recibió.
+      const ordered=matchedRefs ? [...matchedRefs,...value.filter(ref=>!matchedRefs.has(ref))] : value;
+      result.mentions=ordered.slice(0,detail?32:12);
+      if (value.length>result.mentions.length) excerptFields.push(key);
     } else if (typeof value==='string' && key!=='id') {
       const isLong=['body','description','result','context','comment','notes'].includes(key);
       const detailLimit=row.type==='task' || row.type==='space' ? 4500 : 6000;
@@ -308,22 +357,24 @@ export function queryWorkspace(document,query={},scope='all',today='') {
   const allowed=scopeTypes.get(scope);
   if (!allowed) throw new Error('El ámbito de consulta no es válido.');
   const type=query.type || 'all';
-  if (type !== 'all' && !scopeTypes.get('all').includes(type) && !catalogScopes.has(type)) throw new Error('El tipo de consulta no es válido.');
+  const mentionsOnly=type==='mentions';
+  if (type !== 'all' && !mentionsOnly && !scopeTypes.get('all').includes(type) && !catalogScopes.has(type)) throw new Error('El tipo de consulta no es válido.');
   const from=date(query.from),to=date(query.to);
   if ((query.from && !from) || (query.to && !to) || (from && to && from>to)) throw new Error('Revisa el intervalo de consulta.');
   const offset=query.offset ?? 0;
   if (!Number.isSafeInteger(offset) || offset<0) throw new Error('La página de consulta no es válida.');
   const status=words(query.status),terms=words(query.text).split(' ').filter(Boolean),day=date(today);
-  const variants=searchVariants(terms,query.alternatives), matches=new Map(), partialTerms=new Map();
+  const variants=mentionsOnly ? [] : searchVariants(terms,query.alternatives), matches=new Map(), partialTerms=new Map();
+  const matchedRefs=new Map();
   const lookForReview=variants.some(variant=>variant.groups.some(group=>group.reviewCandidates));
-  const wants = kind => allowed.includes(kind) && (type==='all' || kind===type);
+  const wants = kind => allowed.includes(kind) && (type==='all' || kind===type || (mentionsOnly && kind==='task'));
   const doc=document || {}, rows=[], seen=new Map();
   if (catalogScopes.has(type)) return readCatalog(doc,type,variants,status,scope,offset);
   if (query.selection?.kind==='calendar' && query.selection.mode==='partial') {
     return {error:'La selección de calendarios es demasiado extensa. Pide el nombre del calendario antes de calcular totales.',records:[]};
   }
   const visible = viewPredicate(query.selection,doc);
-  if (type!=='all' && !allowed.includes(type)) {
+  if (type!=='all' && !allowed.includes(mentionsOnly?'task':type)) {
     return {total:0,summary:summarize([]),records:[],hasMore:false,nextOffset:null,scopeRestricted:true};
   }
   function collect(list,kindFor,toRecord) {
@@ -338,7 +389,14 @@ export function queryWorkspace(document,query={},scope='all',today='') {
       const original=toRecord(item);
       if (!matchesDates(original,from,to)) continue;
       const row=query.projectRecord ? query.projectRecord(original) : original;
-      if (!row || !matchesStatus(row,status)) continue;
+      if (!row) continue;
+      if (mentionsOnly) {
+        // El estado del bloque no indica si llegó una respuesta. Incluir también registros culminados.
+        if (!row.date || (day && row.date>day)) continue;
+        const selected=matchingMentions(row.mentions || [],query.text);
+        if (!selected.length) continue;
+        matchedRefs.set(row,new Set(selected));
+      } else if (!matchesStatus(row,status)) continue;
       if (variants.length) {
         const fields=searchableFields(row,lookForReview);
         let best=null;
@@ -364,8 +422,8 @@ export function queryWorkspace(document,query={},scope='all',today='') {
     }
   }
   if (wants('task') || wants('space')) {
-    const goals=labelMap(doc.goals,'title');
-    collect(doc.tasks,item=>item.kind==='space'?'space':'task',item=>taskRecord(item,goals));
+    const goals=labelMap(doc.goals,'title'), team=teamIndex(doc.team);
+    collect(doc.tasks,item=>item.kind==='space'?'space':'task',item=>taskRecord(item,goals,team));
   }
   if (wants('goal')) collect(doc.goals,()=>'goal',goalRecord);
   if (wants('note')) collect(doc.notes,()=>'note',item=>noteRecord(item,day));
@@ -391,7 +449,10 @@ export function queryWorkspace(document,query={},scope='all',today='') {
   let chars=0;
   for (const row of rows.slice(offset,offset+pageSize)) {
     const match=matches.get(row);
-    const preview=present(row,match ? [...match.matchedTerms,...match.matchedEquivalents,...match.matchedSignals] : terms,!!query.id && query.detail!==false);
+    const selected=matchedRefs.get(row);
+    const anchors=selected ? [...new Set([...selected].map(ref=>words(ref.label)).filter(Boolean))] :
+      match ? [...match.matchedTerms,...match.matchedEquivalents,...match.matchedSignals] : terms;
+    const preview=present(row,anchors,!!query.id && query.detail!==false,selected);
     if (match) {
       preview.matchedFields=match.matchedFields;
       if (match.matchedEquivalents.length) preview.matchedEquivalents=match.matchedEquivalents;

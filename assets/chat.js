@@ -158,6 +158,13 @@
   }
 
   function exampleItems(context) {
+    if (context.view === 'Equipo' && (scope === 'all' || scope === 'tasks')) {
+      return [
+        ['clock','Respuestas pendientes','Según mis actividades, ¿de quién sigo esperando información y qué le pedí?'],
+        ['mail','Envíos de la semana','¿Qué envié esta semana y a qué personas o áreas? Incluye la fecha de cada envío.'],
+        ['check-circle','Respuestas recibidas','¿Qué solicitudes ya tuvieron respuesta y en qué registro quedó anotada?']
+      ];
+    }
     if (!context.from && !context.to) return examples[scope];
     const periodItems = {
       all:[

@@ -6,7 +6,7 @@
   const store=window.JStore;
   const mobileEdit=window.JMobileEdit;
   const root=document.getElementById('root');
-  const titles={agenda:'Actividades',calendar:'Calendario',notes:'Notas',goals:'Objetivos',analysis:'Análisis',chat:'Chat',categories:'Categorías'};
+  const titles={agenda:'Actividades',calendar:'Calendario',notes:'Notas',goals:'Objetivos',team:'Equipo',analysis:'Análisis',chat:'Chat',categories:'Categorías'};
   let view='agenda', date=model.today(), calendarMonth=date.slice(0,7);
   let session=null, state=null, saving=false, clockHandle;
   const mark='<img src="./assets/icons/mark.svg" width="37" height="37" alt="">';
@@ -339,6 +339,7 @@
     else if(view==='calendar') window.JWorkCalendar.render(el,getContext());
     else if(view==='chat') window.JChat.render(el,getContext());
     else if(view==='categories') window.JCategories.render(el,getContext());
+    else if(view==='team') window.JTeam.render(el,getContext());
     else window.JInsights.render(el,getContext(),view);
     if(session?.mode==='cloud') window.JChatWidget.update(view,getContext());
     updateContext(el); renderCalendar(); updateProfile(); updateStatus(); updateDateTools();
@@ -366,7 +367,7 @@
   function shell() {
     root.innerHTML='<div class="app-shell"><button type="button" class="backdrop" aria-label="Cerrar navegación"></button><aside id="side-menu" class="rail" aria-label="Menú de Workance">'+
       '<div class="brandbar">'+mark+'<span>Workance</span><button class="close-menu" aria-label="Cerrar menú">'+icon('x')+'</button></div>'+
-      '<nav class="rail-nav" aria-label="Vistas principales">'+[['agenda','clipboard'],['calendar','calendar'],['notes','notes-board'],['goals','target'],['analysis','bar-chart'],['chat','sparkles']].map(([v,i])=>'<button data-view="'+v+'">'+icon(i,19)+titles[v]+'</button>').join('')+'</nav>'+
+      '<nav class="rail-nav" aria-label="Vistas principales">'+[['agenda','clipboard'],['calendar','calendar'],['notes','notes-board'],['goals','target'],['team','team'],['analysis','bar-chart'],['chat','sparkles']].map(([v,i])=>'<button data-view="'+v+'">'+icon(i,19)+titles[v]+'</button>').join('')+'</nav>'+
       '<section class="cal-wrap" aria-label="Calendario de jornadas"></section>'+
       '<div class="rail-bottom"><div class="rail-user"><button class="profile-trigger" data-profile type="button" aria-label="Editar perfil" aria-haspopup="dialog"><span class="monogram" aria-hidden="true"></span><span class="usercopy"><b></b><span class="account-mode" role="status"></span></span>'+icon('pencil',13)+'</button>'+
       '<button data-logout aria-label="Cerrar sesión" title="Cerrar sesión">'+icon('logout',18)+'</button></div></div></aside>'+

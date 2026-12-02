@@ -63,7 +63,7 @@
                 <input name="title" type="text" maxlength="180" required placeholder="Ej. Revisar el reporte de posición" value="${esc(activity.title)}" autocomplete="off">
               </label>
               <label class="je-field je-wide"><span>Contexto</span>
-                <textarea name="context" rows="2" maxlength="2000" placeholder="¿Qué necesitas avanzar exactamente?">${esc(activity.context)}</textarea>
+                <textarea name="context" rows="2" maxlength="2000">${esc(activity.context)}</textarea>
               </label>
               <label class="je-field"><span>Fecha</span><input name="date" type="date" required value="${esc(activity.date)}"></label>
               <label class="je-field" data-activity-field><span>Prioridad</span><select name="priority">${selectOptions(priorities,activity.priority)}</select></label>
@@ -81,7 +81,7 @@
               <label class="je-field"><span>Estado</span><select name="status">${selectOptions(statuses,activity.status)}</select></label>
               <label class="je-check"><input name="done" type="checkbox"${activity.done ? ' checked' : ''}><span>Hecho</span></label>
               <label class="je-field je-wide"><span>Comentarios y evidencia</span>
-                <textarea name="comment" rows="3" placeholder="Ej. Envié la consulta al área comercial y recibí su confirmación.">${esc(activity.comment)}</textarea>
+                <textarea name="comment" rows="3">${esc(activity.comment)}</textarea>
               </label>
             </div>
           </section>
@@ -119,12 +119,21 @@
     const saveButton = dialog.querySelector('.je-save');
     let busy = false;
     let continuationOpen = false;
+    let mentionRefs = (activity.mentions || []).map(ref => ({...ref}));
+    const mentionMenu = window.JMentions.bind(dialog,{
+      state:()=>ctx.state,
+      field:node=> !busy && fields.kind.value !== 'space' && (node === fields.context || node === fields.comment) ? node.name : null,
+      read:()=>mentionRefs,
+      write:(_,refs)=>{ mentionRefs = refs; }
+    });
 
     function showKind() {
       const space = fields.kind.value === 'space';
       for (const field of dialog.querySelectorAll('[data-activity-field]')) field.hidden = space;
       dialog.querySelector('[data-title-label]').textContent = space ? 'Nombre del espacio' : 'Actividad';
       fields.title.placeholder = space ? 'Ej. Almuerzo' : 'Ej. Revisar el reporte de posición';
+      fields.context.placeholder = space ? 'Contexto del espacio' : '¿Qué necesitas avanzar? Usa @ para mencionar a un área o persona.';
+      fields.comment.placeholder = space ? 'Comentario del espacio' : 'Ej. Solicité el reporte a @Tesorería.';
       dialog.querySelector('#je-heading').textContent = space ? (existing ? 'Editar espacio' : 'Nuevo espacio') :
         (existing ? 'Editar actividad' : 'Nueva actividad');
       if (!existing) saveButton.textContent = space ? 'Crear espacio' : 'Crear actividad';
@@ -141,6 +150,7 @@
     showKind();
 
     function selectTab(name, focusTab = false) {
+      mentionMenu.close();
       dialog.querySelectorAll('[data-tab]').forEach(button => {
         const selected = button.dataset.tab === name;
         button.setAttribute('aria-selected', String(selected));
@@ -190,10 +200,10 @@
     }
 
     function readActivity() {
-      return {...activity, title:fields.title.value.trim(), context:fields.context.value.trim(),
+      return window.JMentions.trimTask({...activity, title:fields.title.value.trim(), context:fields.context.value,
         date:fields.date.value, priority:fields.priority.value, category:fields.category.value,
         origin:fields.origin.value, kind:fields.kind.value, goalId:fields.kind.value === 'space' ? '' : fields.goalId.value, status:fields.status.value,
-        done:fields.done.checked, comment:fields.comment.value.trim(), segments:readSegments()};
+        done:fields.done.checked, comment:fields.comment.value, mentions:mentionRefs, segments:readSegments()});
     }
 
     function validFields() {
@@ -246,6 +256,7 @@
         following = model.task({title:updated.title, context:updated.context, goalId:updated.goalId, kind:updated.kind,
           category:model.categoryForNewTask(ctx.state,updated.category), priority:updated.priority, origin:'Planificada', date:fields.nextDate.value,
           status:'Pendiente',done:false,comment:'',segments:[]});
+        window.JMentions.copy(updated,following);
       }
       function apply(state) {
         const index = ensureCurrent(state);

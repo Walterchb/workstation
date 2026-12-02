@@ -138,7 +138,8 @@
             <div><dt>Mayús + flecha</dt><dd>Extender la selección una celda</dd></div>
             <div><dt>${commandKey} + Mayús + flecha</dt><dd>Extender hasta el borde de los datos</dd></div>
             <div><dt>${commandKey} + C</dt><dd>Copiar las celdas seleccionadas</dd></div>
-            <div><dt>F2 / doble clic</dt><dd>Editar dentro de la celda</dd></div>
+            <div><dt>Clic o toque</dt><dd>Escribir en el punto elegido del texto</dd></div>
+            <div><dt>F2</dt><dd>Alternar entre texto y selección de celda conservando los cambios</dd></div>
             <div><dt>${commandKey} + V en selección</dt><dd>Pegar por filas y columnas</dd></div>
             <div><dt>${commandKey} + V al editar texto</dt><dd>Pegar párrafos en una celda</dd></div>
             <div><dt>Esc al editar</dt><dd>Recuperar su contenido anterior</dd></div>
@@ -194,14 +195,35 @@
       if (panel === 'details') drawPanel();
     });
 
+    const rowForCell = cell => draft.rows[Number(cell.closest('tr[data-index]').dataset.index)];
+    const mentions = window.JMentions.bind(dialog,{
+      state:() => ctx.state,
+      field:cell => {
+        if (busy || pending || ctx.canEdit?.() === false || !cell.matches('textarea[data-col="2"],textarea[data-col="7"]')) return null;
+        return rowForCell(cell).kind === 'space' ? null : fields[Number(cell.dataset.col)];
+      },
+      read:cell => rowForCell(cell).mentions || [],
+      write:(cell,refs) => {
+        const row = rowForCell(cell);
+        if (refs.length) row.mentions = refs;
+        else delete row.mentions;
+      }
+    });
+
     function finishEdit(cancel=false) {
       if (!editing) return;
-      const {cell,original,segments} = editing;
+      const {cell,original,segments,originalMentions} = editing;
       editing=null; dialog.dataset.cellMode='navigate';
       cell.classList.remove('jsheet-editing');
+      mentions.close();
       if (cancel && cell.isConnected) {
         if (cell.type==='checkbox') cell.checked=original;
         else cell.value=original;
+        if (originalMentions) {
+          const row = rowForCell(cell);
+          if (originalMentions.length) row.mentions = originalMentions;
+          else delete row.mentions;
+        }
         if (segments) {
           const index=Number(cell.closest('[data-index]').dataset.index);
           draft.rows[index].segments=segments;
@@ -272,6 +294,9 @@
       const row=draft.rows[Number(cell.closest('[data-index]').dataset.index)];
       editing={cell,original:cell.type==='checkbox' ? cell.checked : cell.value,
         segments:cell.type==='time' ? row.segments.map(part=>({...part})) : null};
+      if (cell.matches('textarea[data-col="2"],textarea[data-col="7"]')) {
+        editing.originalMentions = (row.mentions || []).map(ref=>({...ref}));
+      }
       cell.classList.add('jsheet-editing'); dialog.dataset.cellMode='edit';
       if (cell.tagName==='TEXTAREA' && caret!=='keep') {
         cell.setSelectionRange(caret==='replace' ? 0 : cell.value.length,cell.value.length);
@@ -281,14 +306,19 @@
 
     function updateTip() {
       const tip=$('.jsheet-tip');
+      const editButton=btn('edit-cell');
+      editButton.textContent=editing ? 'Seleccionar celda' : 'Editar celda';
+      editButton.title=editing ? 'Conservar el texto y seleccionar esta celda para operar en la hoja (F2)' : 'Editar el contenido de la celda seleccionada (F2)';
       const column=document.activeElement?.dataset?.col;
       const {top,bottom,left,right}=selectedBounds();
       const rows=bottom-top+1, cols=right-left+1;
+      const canMention = editing && [2,7].includes(Number(editing.cell.dataset.col)) && rowForCell(editing.cell).kind !== 'space';
+      const editHint = canMention ? 'Escribe @ para mencionar a una persona o un área.' : 'Editando texto.';
       const text=selection ? ((selection.kind==='row' && rows===1 ? 'Fila '+(top+1)+' seleccionada' :
         rows+' '+(rows===1?'fila':'filas')+' × '+cols+' '+(cols===1?'columna':'columnas'))+'. '+commandKey+' + C para copiar.') :
-        editing ? (editing.cell.tagName==='TEXTAREA' ? 'Editando texto. Pega párrafos en esta celda. Enter confirma y Esc recupera el valor anterior.' : 'Editando la celda. Enter confirma y Esc recupera el valor anterior.') :
-        (column==='2' || column==='7') ? 'Pega una columna de Excel para repartirla entre actividades. F2 permite pegar párrafos en esta celda.' :
-        'Usa las flechas para moverte. Escribe para reemplazar o pulsa F2 para editar el texto.';
+        editing ? (editing.cell.tagName==='TEXTAREA' ? editHint+' F2 selecciona la celda. Esc recupera el texto anterior.' : 'Editando la celda. Enter confirma y Esc recupera el valor anterior.') :
+        (column==='2' || column==='7') ? 'Celda seleccionada. Pega una columna de Excel entre actividades, o pulsa F2 para escribir dentro de esta celda.' :
+        'Celda seleccionada. Usa las flechas para moverte. Escribe para reemplazar o pulsa F2 para editar.';
       if (tip.textContent!==text) tip.textContent=text;
     }
 
@@ -823,7 +853,8 @@
       }
       if (key === 'edit-cell') {
         const cell=focusCell(selected,lastColumn,selectedSegment);
-        if (cell) startEdit(cell,'end');
+        if (editing) finishEdit();
+        else if (cell) startEdit(cell,'end');
         return;
       }
       if (key === 'mode-plan' || key === 'mode-full') {
@@ -994,7 +1025,9 @@
       const row=Number(cell.closest('[data-index]').dataset.index);
       const col=Number(cell.dataset.col), seg=Number(cell.dataset.seg || 0);
       if (key==='F2') {
-        event.preventDefault(); startEdit(cell,'end');
+        event.preventDefault();
+        if (editing) finishEdit();
+        else startEdit(cell,'end');
         if (cell.matches('output')) feedback('La duración se calcula con las horas de los tramos.');
         return;
       }
@@ -1003,7 +1036,11 @@
       }
       if (event.altKey && key==='Enter' && !command && cell.tagName==='TEXTAREA') {
         event.preventDefault(); startEdit(cell,'end');
-        cell.setRangeText('\n',cell.selectionStart,cell.selectionEnd,'end'); readCell(cell); return;
+        if (cell.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,inputType:'insertLineBreak'}))) {
+          cell.setRangeText('\n',cell.selectionStart,cell.selectionEnd,'end');
+          cell.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertLineBreak'}));
+        }
+        return;
       }
       if (key==='Enter' && command && !event.altKey) {
         event.preventDefault(); finishEdit(); newAt(row+(event.shiftKey?0:1)); return;
@@ -1036,7 +1073,7 @@
 
     dialog.addEventListener('focusin',event=>{
       const cell=event.target.closest('[data-col]');
-      if (editing && editing.cell!==cell) finishEdit();
+      if (editing && editing.cell!==cell && !event.target.closest('[data-act="edit-cell"]')) finishEdit();
       if (cell) {
         lastColumn=Number(cell.dataset.col);
         btn('edit-cell').disabled=lastColumn===6;
@@ -1053,10 +1090,25 @@
       const cell=event.target.closest('[data-col]');
       if (!cell || pending || busy) return;
       clearSelection();
-      if (cell.tagName==='SELECT' || cell.type==='time') {
+      // El navegador coloca el cursor y selecciona palabras al arrastrar o hacer doble clic.
+      if (cell.tagName==='SELECT' || cell.type==='time' || (cell.tagName==='TEXTAREA' && event.pointerType!=='touch')) {
         startEdit(cell);
       }
     });
+    // Un toque con desplazamiento sigue desplazando la hoja. Tap y menú contextual
+    // sí editan el texto, también cuando el iPhone ofrece pegar por pulsación larga.
+    function editPointedText(event) {
+      if (busy || pending) return;
+      const cell = event.target.closest('textarea[data-col]');
+      if (cell) startEdit(cell);
+      else if (event.type === 'click') {
+        // En filas con varios tramos puede quedar área libre debajo del texto.
+        const field = event.target.closest('td')?.querySelector('textarea[data-col]');
+        if (field) { field.focus({preventScroll:true}); startEdit(field,'end'); }
+      }
+    }
+    dialog.addEventListener('click',editPointedText);
+    dialog.addEventListener('contextmenu',editPointedText);
     dialog.addEventListener('beforeinput',event=>{
       const cell=event.target.closest('textarea[data-col]');
       if (!cell || editing || pending || busy || event.isComposing) return;

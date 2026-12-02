@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const shapes = {
+    team:'<circle cx="9" cy="7" r="3"/><path d="M2.5 20v-1.5a6.5 6.5 0 0 1 13 0V20M15 4.5a3 3 0 0 1 0 5.7m3.5 3a5 5 0 0 1 3 4.7V20"/>',
     mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5.5 10.5V12a6.5 6.5 0 0 0 13 0v-1.5M12 18.5V22m-3.5 0h7"/>',
     bell:'<path d="M18 8a6 6 0 0 0-12 0c0 6-2.5 7.5-3 9h18c-.5-1.5-3-3-3-9zM10 20a2.25 2.25 0 0 0 4 0"/>',
     'notes-board':'<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7v7m5-7v4m5-4v9"/>',

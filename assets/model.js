@@ -163,7 +163,10 @@
 
   function planKey(activity) {
     const normalize = value => value.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es-PE');
-    return JSON.stringify([activity.kind || 'activity', normalize(activity.title), normalize(activity.context), activity.goalId]);
+    // Dos homónimos pueden quedar escritos igual y referirse a personas de áreas distintas.
+    const references = activity.mentions?.length ? globalThis.JMentions.forField(activity,'context').map(ref =>
+      [normalize(activity.context.slice(0,ref.start)).length,ref.kind,ref.id]) : [];
+    return JSON.stringify([activity.kind || 'activity', normalize(activity.title), normalize(activity.context), activity.goalId, references]);
   }
 
   function reusableActivities(state, source, destination) {
@@ -184,8 +187,10 @@
     for (const {activity, reason} of rows) {
       if (reason || !selectedIds.has(activity.id)) continue;
       const {title, context, goalId, category, priority} = activity;
-      state.tasks.push(task({date:destination, title, context, goalId, kind:activity.kind || 'activity',
-        category:categoryForNewTask(state,category), priority}));
+      const reused = task({date:destination, title, context, goalId, kind:activity.kind || 'activity',
+        category:categoryForNewTask(state,category), priority});
+      if (activity.mentions?.length) globalThis.JMentions.copy(activity, reused);
+      state.tasks.push(reused);
       count++;
     }
     return count;
@@ -275,6 +280,7 @@
     requireValue(isRecord(state) && state.version === 1 && Array.isArray(state.goals) && Array.isArray(state.tasks),
       'El formato de la agenda no es válido.');
     if (state.notes !== undefined) validateNotes(state.notes);
+    if (state.team !== undefined) globalThis.JTeamModel.validate(state);
     if (state.calendars !== undefined || state.events !== undefined || state.eventCategories !== undefined) globalThis.JCalendarModel.validate(state);
     if (state.profile !== undefined) validateProfile(state.profile);
     const catalog = categoryList(state);

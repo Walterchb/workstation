@@ -115,6 +115,11 @@
       if (!Object.hasOwn(status, token)) throw fieldError('El estado debe ser Pendiente, En proceso o Culminado.', rowIndex, field);
       row.status = status[token];
     } else {
+      // Un pegado de hoja de cálculo contiene texto, sin la identidad de la mención.
+      if (row.mentions && (field === 'context' || field === 'comment')) {
+        row.mentions = row.mentions.filter(ref => ref.field !== field);
+        if (!row.mentions.length) delete row.mentions;
+      }
       row[field] = text;
     }
   }
@@ -237,6 +242,7 @@
         if (row.status === 'Culminado') throw fieldError('Completa la hora de fin antes de marcar la actividad como culminada.', rowIndex, 'end', open);
         row.status = 'En proceso';
       }
+      if (row.mentions) globalThis.JMentions.cleanTask(row);
       return [row];
     });
   }

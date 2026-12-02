@@ -1,7 +1,7 @@
 /* Contexto de la pantalla desde la que se consulta el chat. */
 (() => {
   'use strict';
-  const names = {agenda:'Actividades', analysis:'Análisis', calendar:'Calendario', notes:'Notas', goals:'Objetivos', categories:'Categorías'};
+  const names = {agenda:'Actividades', analysis:'Análisis', calendar:'Calendario', notes:'Notas', goals:'Objetivos', team:'Equipo', categories:'Categorías'};
 
   function read(view, date, stage, state) {
     if (!names[view] || !stage) return {};

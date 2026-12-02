@@ -185,6 +185,9 @@ html:has(dialog.jsheet[open]) { overflow: hidden; }
 .jsheet-table .jsheet-row-selected th .jsheet-between { color: white; }
 .jsheet-table :is(textarea,select,input[type=time]) { display: block; width: 100%; max-width: none; font: inherit; color: #183d4d; line-height: 1.35; border: 1px solid transparent; border-radius: 0; background-color: transparent; }
 .jsheet-table textarea { padding: 8px; min-height: 47px; height: 100%; resize: vertical; }
+/* Una celda enfocada con las flechas recibe comandos de hoja. El caret aparece
+   cuando el texto realmente admite inserción en la posición indicada. */
+.jsheet .jsheet-table textarea:focus:not(.jsheet-editing) { caret-color: transparent; }
 .jsheet-table td.jsheet-c-title textarea { font-weight: 650; }
 .jsheet-space-label { display: inline-block; margin: 5px 8px 0; padding: 1px 6px; border-radius: 3px; background: #f2eadb; color: #765221; font-size: .68rem; font-weight: 700; }
 .jsheet-table textarea::placeholder { color: #70838a; font-weight: 450; }

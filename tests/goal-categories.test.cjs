@@ -53,6 +53,22 @@ function screen(state) {
   const el = {
     querySelector(selector) { return control(selector); },
     querySelectorAll(selector) {
+      if (selector === '[data-history-for]') {
+        const branches = this.innerHTML.split('<section class="ji-activity-browser"').slice(1);
+        return branches.map(fragment => {
+          const id = /data-history-for="([^"]+)"/.exec(fragment)[1];
+          const browser = control('browser='+id, {historyFor:id});
+          browser.querySelectorAll = () => [...fragment.matchAll(/<details [^>]*data-activity-history="([^"]+)"([^>]*)>/g)].map(([,key,attrs]) => {
+            const details = control('details='+id+':'+key, {activityHistory:key});
+            details.isConnected = true;
+            details.open = /\bopen\b/.test(attrs);
+            const body = control('timeline='+id+':'+key);
+            details.querySelector = () => body;
+            return details;
+          });
+          return browser;
+        });
+      }
       const name = {'[data-goal]':'goal', '[data-scope]':'scope'}[selector];
       if (!name) return [];
       const attr = selector.slice(1,-1);
@@ -83,11 +99,22 @@ function screen(state) {
       select.fire('change');
     },
     scope(value) { click('data-scope='+value); },
-    open(id) {
+    expand(id) {
       assert.ok(this.ids().includes(id),'El objetivo debe estar visible');
       controls.get('.ji-directory-table').fire('click',{
         closest(selector) { return selector === '[data-goal-row]' ? {dataset:{goalRow:id}} : null; }
       });
+    },
+    open(id) {
+      if (!controls.has('browser='+id)) this.expand(id);
+      controls.get('browser='+id).fire('click',{closest:()=>({
+        dataset:{goalDetail:id}, hasAttribute:name=>name==='data-goal-detail'
+      })});
+    },
+    timeline(id,key) {
+      const details = control('details='+id+':'+key);
+      details.open = true; details.fire('toggle');
+      return control('timeline='+id+':'+key).innerHTML;
     },
     back() { click('[data-goals-back]'); },
     newTask() { click('[data-create-task]'); return taskDefaults; },
@@ -106,7 +133,7 @@ test('La lista conserva los objetivos históricos y homónimos por ID, con una f
   assert.match(rows.get('compartido'),/Control de gestión/);
   assert.match(rows.get('compartido'),/Mercado de capitales/);
   assert.match(rows.get('compartido'),/>1 h</);
-  assert.match(rows.get('compartido').replace(/<[^>]*>/g,''),/\b2 actividades\b/);
+  assert.match(rows.get('compartido').replace(/<[^>]*>/g,''),/\b1 actividad\b/);
   assert.match(rows.get('explicito'),/Mercado de capitales/);
   assert.doesNotMatch(rows.get('explicito'),/Coordinación/);
   assert.match(rows.get('sin-historial'),/Sin categoría/);
@@ -126,7 +153,7 @@ test('Categoría y estado se combinan y volver del detalle recupera la selecció
   view.scope('En curso');
   assert.deepEqual(view.ids(),['compartido']);
   view.open('compartido');
-  assert.match(view.html,/Historial del objetivo/);
+  assert.match(view.html,/data-history-for="compartido"/);
   view.back();
   assert.deepEqual(view.ids(),['compartido']);
   view.scope('Alcanzado');
@@ -155,7 +182,8 @@ test('Renombrar o archivar respeta los vínculos explícitos y la clasificación
   view.open('explicito');
   assert.deepEqual(view.newTask(),{goalId:'explicito',category:renamed});
   assert.match(view.html,/Financiamiento &amp; deuda/);
-  assert.match(view.html,/Coordinación · Pendiente/);
+  assert.match(view.timeline('explicito','revisión'),/Coordinación/);
+  assert.match(view.html,/data-activity-history="revisión"/);
   model.setCategoryArchived(state,'mercados',true,'gestion',true);
   view.render();
   assert.match(view.html,/Financiamiento &amp; deuda \(archivada\)/);
@@ -172,4 +200,48 @@ test('Un historial vacío abre el índice sin escribir en el documento', () => {
   const view = screen(state);
   assert.deepEqual(view.ids(),[]);
   assert.deepEqual(state,model.empty());
+});
+
+
+test('Los registros de un título cuentan una vez y conservan sus fechas, comentarios completos y tramos', () => {
+  const state = fixture();
+  state.tasks[0].title = '  Mismo   título ';
+  state.tasks[1].title = 'MISMO TI\u0301TULO';
+  state.tasks[0].date = '2026-11-27'; state.tasks[1].date = '2026-11-26';
+  state.tasks[0].context = 'Ajuste pendiente';
+  state.tasks[0].comment = 'Comentario completo.\nSegunda línea <literal> & final.';
+  state.tasks[1].comment = 'Primer envío';
+  state.tasks.push(model.task({id:'antes', title:'Mismo título', goalId:'compartido', category:'Mercado de capitales',
+    date:'2026-11-27', context:'Revisión',comment:'Otra respuesta', segments:[{start:'08:30',end:'08:45'}]}));
+  state.tasks.push(model.task({id:'sin-hora', title:'Mismo título', goalId:'compartido', category:'Mercado de capitales',
+    date:'2026-11-27'}));
+  state.tasks.push(model.task({id:'otro', title:'Mismo título', goalId:'explicito', category:'Coordinación',
+    date:'2026-11-27',comment:'Un comentario de otro objetivo'}));
+  const view = screen(state);
+  view.expand('compartido');
+  assert.match(view.html,/aria-expanded="true"/);
+  assert.equal((view.html.match(/<details [^>]*data-activity-history=/g)||[]).length,1);
+  assert.match(view.html,/1 actividad · 4 registros/);
+  const timeline = view.timeline('compartido','mismo título');
+  assert.deepEqual([...timeline.matchAll(/data-history-date="([^"]+)"/g)].map(x=>x[1]),['2026-11-26','2026-11-27']);
+  assert.deepEqual([...timeline.matchAll(/data-history-record="([^"]+)"/g)].map(x=>x[1]),['dos','antes','uno','sin-hora']);
+  assert.match(timeline,/09:00–09:15 · 10:00–10:30/);
+  assert.match(timeline,/Comentario completo\.\nSegunda línea &lt;literal&gt; &amp; final\./);
+  assert.match(timeline,/Ajuste pendiente/);
+  assert.match(timeline,/Sin horario/);
+  assert.match(timeline,/Sin contexto ni comentario/);
+  assert.doesNotMatch(timeline,/Un comentario de otro objetivo/);
+  view.render();
+  assert.match(view.html,/data-activity-history="mismo título" open/);
+  view.open('compartido'); view.back();
+  assert.match(view.html,/data-activity-history="mismo título" open/);
+  insights.reset(); view.render();
+  assert.doesNotMatch(view.html,/data-activity-history=/);
+});
+
+test('El despliegue de un objetivo sin registros conserva el acceso a su ficha', () => {
+  const view = screen(fixture());
+  view.expand('sin-historial');
+  assert.match(view.html,/Todavía no hay actividades vinculadas/);
+  assert.match(view.html,/data-goal-detail="sin-historial"/);
 });

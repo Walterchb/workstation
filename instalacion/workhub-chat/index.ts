@@ -83,7 +83,45 @@ const minute = time => Number(time.slice(0,2))*60 + Number(time.slice(3));
 function base(item,type,day) {
   return {type,id:item.id,title:str(item.title),date:date(day)};
 }
-function taskRecord(item,goals) {
+function teamIndex(team) {
+  const index = items => new Map(array(items).filter(entry => entry && str(entry.id) && str(entry.name))
+    .map(entry => [entry.id,entry]));
+  return {person:index(team?.people),area:index(team?.areas)};
+}
+
+// La referencia apunta a un texto y a una identidad. Sólo enviamos esos datos,
+// no el directorio ni propiedades arbitrarias de sus registros.
+function taskMentions(item,team) {
+  const entries=[], seen=new Set();
+  for (const ref of array(item.mentions)) {
+    if (!ref || !['context','comment'].includes(ref.field) || !['person','area'].includes(ref.kind)) continue;
+    const entity=team[ref.kind].get(ref.id), label=str(ref.label), field=str(item[ref.field]);
+    if (!entity || !label || !Number.isSafeInteger(ref.start) || !Number.isSafeInteger(ref.end) ||
+        ref.start<0 || ref.end!==ref.start+label.length+1 || field.slice(ref.start,ref.end)!=='@'+label ||
+        /[\p{L}\p{M}\p{N}_]/u.test(field.slice(0,ref.start).slice(-1)) ||
+        /[\p{L}\p{M}\p{N}_]/u.test(field.slice(ref.end,ref.end+1))) continue;
+    const area=ref.kind==='person' ? team.area.get(ref.areaId) : undefined;
+    const key=JSON.stringify([ref.field,ref.start,ref.end,ref.kind,ref.id]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    entries.push({kind:ref.kind,id:entity.id,field:ref.field,start:ref.start,end:ref.end,label,name:entity.name,
+      ...(area ? {areaId:area.id,areaName:area.name,areaAtMention:str(ref.areaName)||area.name} : {})});
+  }
+  return entries.sort((a,b)=>orderByText(a.field,b.field) || a.start-b.start);
+}
+function mentionTerms(ref) {
+  return [ref.name,ref.label,ref.areaName,ref.areaAtMention].filter(Boolean).map(words).join(' ');
+}
+function matchingMentions(refs,text) {
+  const value=str(text).trim(), terms=words(value).split(' ').filter(Boolean);
+  if (!value) return refs;
+  return refs.filter(ref=>{
+    if (ref.id===value || ref.areaId===value) return true;
+    const names=new Set(mentionTerms(ref).split(' '));
+    return terms.length && terms.every(term=>names.has(term));
+  });
+}
+function taskRecord(item,goals,team) {
   const space = item.kind === 'space';
   const record = base(item,space ? 'space' : 'task',item.date);
   const segments = [];
@@ -96,6 +134,10 @@ function taskRecord(item,goals) {
   }
   segments.sort((a,b)=>orderByText(a.start,b.start));
   Object.assign(record,{context:str(item.context),comment:str(item.comment),status:str(item.status),segments,closedMinutes});
+  if (!space && team && item.mentions?.length) {
+    const mentions=taskMentions(item,team);
+    if (mentions.length) record.mentions=mentions;
+  }
   const legacyNotes=[...new Set([str(item.note),str(item.notes)].filter(value=>value && value!==record.comment))];
   if (legacyNotes.length) record.notes=legacyNotes.join('\n');
   if (!space) Object.assign(record,{goal:goals.get(item.goalId) || '',category:str(item.category),
@@ -179,7 +221,7 @@ const phraseLengths = [...new Set([...equivalents.keys()].map(term=>term.split('
 const insignificant = new Set('a al de del el la las los un una unos unas en para por con y o que cual cuales'.split(' '));
 const searchFields = {
   title:6, goal:5, context:5, comment:5, body:5, notes:5, topic:4, result:4, description:4,
-  category:3, calendar:3, status:2, priority:2, origin:2, kind:2, location:2, id:1
+  category:3, calendar:3, status:2, priority:2, origin:2, kind:2, location:2, mentions:5, id:1
 };
 
 function searchGroups(tokens) {
@@ -216,8 +258,10 @@ function searchVariants(terms,alternatives) {
   return variants;
 }
 function searchableFields(row,lookForReview) {
-  return Object.keys(searchFields).filter(key=>typeof row[key]==='string' && row[key])
+  const fields=Object.keys(searchFields).filter(key=>typeof row[key]==='string' && row[key])
     .map(key=>({key,text:' '+words(row[key])+' ',review:lookForReview ? reviewSignal(row[key]) : ''}));
+  for (const ref of row.mentions || []) fields.push({key:'mentions',text:' '+mentionTerms(ref)+' ',review:''});
+  return fields;
 }
 function matchTerms(fields,groups) {
   let score=0;
@@ -307,12 +351,17 @@ function excerpt(value,limit,terms) {
   const start=Math.max(0,Math.min(value.length-limit,anchor-Math.floor(limit/4)));
   return (start ? '…' : '') + value.slice(start,start+limit) + (start+limit<value.length ? '…' : '');
 }
-function present(row,terms,detail) {
+function present(row,terms,detail,matchedRefs) {
   const result={}, excerptFields=[];
   for (const [key,value] of Object.entries(row)) {
     if (key==='segments') {
       result.segments=value.slice(0,24);
       if (value.length>24) { result.totalSegments=value.length; excerptFields.push(key); }
+    } else if (key==='mentions') {
+      // Retener co-menciones para distinguir quién entregó y quién recibió.
+      const ordered=matchedRefs ? [...matchedRefs,...value.filter(ref=>!matchedRefs.has(ref))] : value;
+      result.mentions=ordered.slice(0,detail?32:12);
+      if (value.length>result.mentions.length) excerptFields.push(key);
     } else if (typeof value==='string' && key!=='id') {
       const isLong=['body','description','result','context','comment','notes'].includes(key);
       const detailLimit=row.type==='task' || row.type==='space' ? 4500 : 6000;
@@ -356,22 +405,24 @@ function queryWorkspace(document,query={},scope='all',today='') {
   const allowed=scopeTypes.get(scope);
   if (!allowed) throw new Error('El ámbito de consulta no es válido.');
   const type=query.type || 'all';
-  if (type !== 'all' && !scopeTypes.get('all').includes(type) && !catalogScopes.has(type)) throw new Error('El tipo de consulta no es válido.');
+  const mentionsOnly=type==='mentions';
+  if (type !== 'all' && !mentionsOnly && !scopeTypes.get('all').includes(type) && !catalogScopes.has(type)) throw new Error('El tipo de consulta no es válido.');
   const from=date(query.from),to=date(query.to);
   if ((query.from && !from) || (query.to && !to) || (from && to && from>to)) throw new Error('Revisa el intervalo de consulta.');
   const offset=query.offset ?? 0;
   if (!Number.isSafeInteger(offset) || offset<0) throw new Error('La página de consulta no es válida.');
   const status=words(query.status),terms=words(query.text).split(' ').filter(Boolean),day=date(today);
-  const variants=searchVariants(terms,query.alternatives), matches=new Map(), partialTerms=new Map();
+  const variants=mentionsOnly ? [] : searchVariants(terms,query.alternatives), matches=new Map(), partialTerms=new Map();
+  const matchedRefs=new Map();
   const lookForReview=variants.some(variant=>variant.groups.some(group=>group.reviewCandidates));
-  const wants = kind => allowed.includes(kind) && (type==='all' || kind===type);
+  const wants = kind => allowed.includes(kind) && (type==='all' || kind===type || (mentionsOnly && kind==='task'));
   const doc=document || {}, rows=[], seen=new Map();
   if (catalogScopes.has(type)) return readCatalog(doc,type,variants,status,scope,offset);
   if (query.selection?.kind==='calendar' && query.selection.mode==='partial') {
     return {error:'La selección de calendarios es demasiado extensa. Pide el nombre del calendario antes de calcular totales.',records:[]};
   }
   const visible = viewPredicate(query.selection,doc);
-  if (type!=='all' && !allowed.includes(type)) {
+  if (type!=='all' && !allowed.includes(mentionsOnly?'task':type)) {
     return {total:0,summary:summarize([]),records:[],hasMore:false,nextOffset:null,scopeRestricted:true};
   }
   function collect(list,kindFor,toRecord) {
@@ -386,7 +437,14 @@ function queryWorkspace(document,query={},scope='all',today='') {
       const original=toRecord(item);
       if (!matchesDates(original,from,to)) continue;
       const row=query.projectRecord ? query.projectRecord(original) : original;
-      if (!row || !matchesStatus(row,status)) continue;
+      if (!row) continue;
+      if (mentionsOnly) {
+        // El estado del bloque no indica si llegó una respuesta. Incluir también registros culminados.
+        if (!row.date || (day && row.date>day)) continue;
+        const selected=matchingMentions(row.mentions || [],query.text);
+        if (!selected.length) continue;
+        matchedRefs.set(row,new Set(selected));
+      } else if (!matchesStatus(row,status)) continue;
       if (variants.length) {
         const fields=searchableFields(row,lookForReview);
         let best=null;
@@ -412,8 +470,8 @@ function queryWorkspace(document,query={},scope='all',today='') {
     }
   }
   if (wants('task') || wants('space')) {
-    const goals=labelMap(doc.goals,'title');
-    collect(doc.tasks,item=>item.kind==='space'?'space':'task',item=>taskRecord(item,goals));
+    const goals=labelMap(doc.goals,'title'), team=teamIndex(doc.team);
+    collect(doc.tasks,item=>item.kind==='space'?'space':'task',item=>taskRecord(item,goals,team));
   }
   if (wants('goal')) collect(doc.goals,()=>'goal',goalRecord);
   if (wants('note')) collect(doc.notes,()=>'note',item=>noteRecord(item,day));
@@ -439,7 +497,10 @@ function queryWorkspace(document,query={},scope='all',today='') {
   let chars=0;
   for (const row of rows.slice(offset,offset+pageSize)) {
     const match=matches.get(row);
-    const preview=present(row,match ? [...match.matchedTerms,...match.matchedEquivalents,...match.matchedSignals] : terms,!!query.id && query.detail!==false);
+    const selected=matchedRefs.get(row);
+    const anchors=selected ? [...new Set([...selected].map(ref=>words(ref.label)).filter(Boolean))] :
+      match ? [...match.matchedTerms,...match.matchedEquivalents,...match.matchedSignals] : terms;
+    const preview=present(row,anchors,!!query.id && query.detail!==false,selected);
     if (match) {
       preview.matchedFields=match.matchedFields;
       if (match.matchedEquivalents.length) preview.matchedEquivalents=match.matchedEquivalents;
@@ -964,7 +1025,7 @@ type GetEnv = (name:string)=>string|undefined;
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info',
   'Access-Control-Allow-Methods':'POST, OPTIONS','Cache-Control':'no-store'};
 const scopes=new Set(['all','tasks','notes','calendar','goals']);
-const queryTypes=['all','task','space','note','event','goal','calendars','eventCategories','taskCategories','remembered','planning','none'];
+const queryTypes=['all','task','space','note','event','goal','calendars','eventCategories','taskCategories','remembered','planning','mentions','none'];
 const dateInLima=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Lima',year:'numeric',month:'2-digit',day:'2-digit'});
 const recordTypes=['task','space','goal','note','event'];
 
@@ -1091,10 +1152,10 @@ function publicKey(get:GetEnv) {
 }
 const searchTool={
   type:'function',name:'consultar',strict:true,
-  description:'Busca registros de Workance en el ámbito elegido. Lee una página y calcula totales sobre todas las coincidencias. Para ampliar un registro de este turno usa source; para recuperar una referencia del historial elige type=remembered y su índice de memoria (source=0 para releer el grupo por páginas). Usa type=planning para recomendar cómo ocupar una fecha, priorizar o armar un plan con antecedentes. from/to son el día o período objetivo. Una consulta literal de agenda usa task/event. type=none permite aclaraciones sin datos.',
+  description:'Busca registros de Workance en el ámbito elegido. Lee una página y calcula totales sobre todas las coincidencias. Para ampliar un registro de este turno usa source; para recuperar una referencia del historial elige type=remembered y su índice de memoria (source=0 para releer el grupo por páginas). Usa type=planning para recomendar cómo ocupar una fecha, priorizar o armar un plan con antecedentes. from/to son el día o período objetivo. Usa type=mentions para localizar menciones verificadas de personas o áreas en comentarios y contextos de actividades, con fechas hasta hoy y referencias por ID. Una consulta literal de agenda usa task/event. type=none permite aclaraciones sin datos.',
   parameters:{type:'object',properties:{
-    type:{type:'string',enum:queryTypes,description:'task = actividad, space = espacio contabilizado, goal = objetivo, note = nota, event = reunión o evento. Para nombres o colores configurados (incluso sin registros), usa calendars, eventCategories o taskCategories.'},
-    text:{type:'string',description:'Palabras distintivas o nombre del objetivo/categoría/calendario. Incluye la entidad principal o un concepto. Sigue las sugerencias si la búsqueda queda vacía y verifica las coincidencias por afinidad en el texto original. Vacío para revisar todo el intervalo.'},
+    type:{type:'string',enum:queryTypes,description:'task = actividad, space = espacio contabilizado, goal = objetivo, note = nota, event = reunión o evento. mentions = actividades con menciones explícitas, incluso si su bloque está culminado. Para nombres o colores configurados (incluso sin registros), usa calendars, eventCategories o taskCategories.'},
+    text:{type:'string',description:'Palabras distintivas o nombre del objetivo/categoría/calendario. Incluye la entidad principal o un concepto. Sigue las sugerencias si la búsqueda queda vacía y verifica las coincidencias por afinidad en el texto original. Para mentions usa sólo el nombre de la persona o área (o su id exacto). Para preguntas por cualquier persona, envía text vacío y status vacío; lee los hechos en comentarios y contextos. Vacío para revisar todo el intervalo.'},
     useViewFilters:{type:'boolean',description:'true si se consulta la selección visible («aquí», «con estos filtros»); false si se pide otro objetivo o calendario, todos los registros, o un tema independiente.'},
     alternatives:{type:'array',items:{type:'string'},maxItems:3,description:'Hasta tres reformulaciones breves con el mismo significado, por ejemplo una sigla y su desarrollo. Usa [] para totales sin búsqueda por tema, nombres exactos o cuando no haya equivalencia fiable.'},
     from:{type:'string',description:'Fecha inicial inclusiva YYYY-MM-DD o cadena vacía para no limitar.'},
@@ -1141,6 +1202,7 @@ function instructions(scope:Scope,today:string,planning:boolean) {
     'Para «ese», «el segundo» o «redáctalo para gerencia», conserva el frente y el período del intercambio al que se refiere. Las referencias de memoria se pueden recuperar por índice con type=remembered, nunca se citan directamente. Si una referencia cambió o desapareció, usa lo confirmado en la consulta actual. Revisa ambos períodos cuando te pidan comparar.',
     'Busca con palabras distintivas. Si conoces una sigla o una expresión equivalente, propón hasta tres formulaciones fieles en alternatives en la misma búsqueda. Evita suposiciones sobre siglas ambiguas, incorporar otro tema o ampliar el universo de un conteo exacto. No envíes alternatives al buscar un ID. matchedSignals, matchedFields y matchedEquivalents orientan a un registro pero no demuestran su estado. Un envío para revisión acredita ese envío; confirma con comentarios posteriores si sigue pendiente. Para explicar avances, decisiones o bloqueos lee los detalles necesarios, coloca lo anterior y lo último en orden y distingue solicitado, en espera y resuelto. Reúne jornadas de un mismo frente solo con un vínculo documentado. Si el horario no define qué comentario es posterior, conserva la incertidumbre.',
     'Consulta por períodos, términos y tipo de registro adecuados. Si no encuentras algo, prueba menos términos. Para un avance por fecha busca actividades y sus comentarios; un filtro temporal sobre objetivos sólo recupera objetivos con fecha de logro. Si se pregunta quién tiene algo pendiente, puede que conste en el comentario aunque el bloque figure culminado. Para pendientes generales usa también el texto de los registros. Si la herramienta indica scopeRestricted, explica que el ámbito seleccionado excluye esos registros. Para pasos ambiguos, pregunta.',
+    'Para preguntas sobre quién debe información, a quién enviamos algo, quién respondió, o al nombrar @persona o @área, consulta type=mentions en el ámbito all/tasks. Usa el nombre de la persona o área; si se pregunta «quién» sin un nombre, usa text vacío. Lee también type=task por el asunto para comprobar respuestas posteriores que podrían estar sin etiquetar y para cubrir registros anteriores a las menciones. Contrasta las fechas antes de declarar una espera vigente. Una mención identifica a alguien en un campo, no indica por sí sola el papel de solicitante, responsable, remitente o destinatario. Atribuye una acción sólo si el contexto o comentario explicita quién pidió, envió o recibió qué. Distingue una solicitud abierta de información ya recibida, un envío realizado de una intención y entrega parcial de cierre. No infieras deudas de los checks o del estado del bloque; cita la evidencia. No enlaces intercambios sólo por nombre de actividad, fecha o persona. Para nombres iguales distingue el ID y el área registrada de cada aparición: start y end son posiciones UTF-16 en el campo original (context o comment), no dentro de un extracto. Si ese campo aparece en excerptFields, abre la fuente con source para leer el texto completo antes de atribuir remitente y destinatario. Si sigue ambiguo, indícalo o pregunta. Si faltan páginas o evidencia posterior, no califiques el listado de exhaustivo.',
     'Usa los agregados de summary calculados sobre todas las coincidencias para totales y tiempos, separando actividades y espacios. No extrapoles una página ni sumes consultas solapadas. Explicita si queda evidencia parcial o hay extractos. Horario planificado, check de ejecución y cierre del entregable no son equivalentes. Conserva discrepancias y la secuencia de comentarios. Sin registros equivale a falta de evidencia.',
     'Abre con la respuesta concreta. Para una pregunta sencilla bastan una o dos frases. En una consulta amplia, organiza la información con títulos Markdown breves (##), párrafos cortos y viñetas. Escoge los títulos según lo preguntado: por ejemplo, Avances y Pendientes solo cuando haya evidencia de ambos. Ordena por fecha cuando la secuencia aclare qué cambió. Usa negrita con moderación para datos decisivos. Usa tablas Markdown cortas únicamente para comparar elementos con atributos comunes. Evita portadas, separadores decorativos y repetir el contenido en una conclusión. Sitúa las citas junto al dato o fila que respaldan.',
     'Cita cada afirmación respaldada por un registro como [n], con el número _source que recibiste en este turno. Usa referencias individuales [1] [2]. No inventes fuentes, identificadores, enlaces o porcentajes. En un cálculo global distingue el total del subconjunto de ejemplos citables. Para que el usuario abra un registro, solo incluye su cita. Responde a partir de la herramienta sin revelar su protocolo.'
@@ -1208,7 +1270,7 @@ function dateBounds(message:string,today:string,view?:ViewContext):DateBounds|un
     return {from:view?.from,to:view?.to};
 }
 function boundQuery(query:Query,bounds?:DateBounds,planning=false) {
-  if(!bounds || !(planning ? [...recordTypes,'all','remembered'] : ['all','task','space','event','remembered']).includes(query.type)) return query;
+  if(!bounds || !(planning ? [...recordTypes,'all','remembered','mentions'] : ['all','task','space','event','remembered','mentions']).includes(query.type)) return query;
   const from=bounds.from && (!query.from || bounds.from>query.from)?bounds.from:query.from;
   const to=bounds.to && (!query.to || bounds.to<query.to)?bounds.to:query.to;
   return from && to && from>to?null:{...query,from,to};
@@ -1439,12 +1501,12 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
         const selection=planSelection || (q.useViewFilters?viewContext?.selection:undefined);
         let limits=bounds;
         let target=false;
-        if(activePlan && recordTypes.concat('all').includes(spec.type)) {
+        if(activePlan && recordTypes.concat('all','mentions').includes(spec.type)) {
           const agenda=activePlan.target;
           const number=ref?numbered.get(ref.type+'\u0000'+ref.id):undefined;
           const targetSource=number!==undefined && targetSources.has(number);
           const currentSource=number!==undefined && currentSources.has(number);
-          target=targetSource || !!q.from && q.from>=agenda.from && q.from<=agenda.to && (!q.to || q.to<=agenda.to);
+          target=targetSource || spec.type!=='mentions' && !!q.from && q.from>=agenda.from && q.from<=agenda.to && (!q.to || q.to<=agenda.to);
           const window=target ? agenda : activePlan.history;
           limits=currentSource && ref && !q.from && !q.to ? undefined : {from:window.from,to:window.to};
         }
@@ -1567,7 +1629,7 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
           const query=calls[0].name==='consultar'?parseQuery(calls[0].arguments || ''):null;
           if(live && query && query.type!=='none') yield {type:'status',stage:'searching'};
           const response=await consult(query);
-          if(activePlan) {plan.rounds=7;plan.outputTokens=3200;}
+          if(activePlan || query?.type==='mentions') {plan.rounds=7;plan.outputTokens=3200;}
           input.push({type:'function_call_output',call_id:calls[0].call_id,output:JSON.stringify(response)});
         }
         throw providerError();
