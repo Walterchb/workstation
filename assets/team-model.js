@@ -2,11 +2,15 @@
 (() => {
   'use strict';
   const MAX_NAME = 100;
+  const scopes = ['internal','external'];
   const names = new Intl.Collator('es-PE', {sensitivity:'base'});
   const fail = message => { throw new Error(message); };
 
   function directory(state) {
     return state.team === undefined ? {areas:[], people:[]} : state.team;
+  }
+  function scopeOf(area) {
+    return area.scope === undefined ? 'internal' : area.scope;
   }
   function cleanName(value) {
     if (typeof value !== 'string' || /[\u0000-\u001f\u007f]/.test(value)) fail('Escribe un nombre válido.');
@@ -20,6 +24,12 @@
       if (!names.compare(sorted[i-1],sorted[i])) fail(message);
     }
   }
+  function cleanRole(value) {
+    if (typeof value !== 'string' || /[\u0000-\u001f\u007f]/.test(value)) fail('Escribe un cargo válido.');
+    const role = value.normalize('NFC').trim().replace(/\s+/gu,' ');
+    if (role.length > MAX_NAME) fail('Escribe un cargo de hasta ' + MAX_NAME + ' caracteres.');
+    return role;
+  }
   function validate(state) {
     const team = directory(state);
     if (!team || !Array.isArray(team.areas) || !Array.isArray(team.people)) fail('El directorio de Equipo no es válido.');
@@ -29,10 +39,14 @@
       if (typeof entry.archived !== 'boolean' || cleanName(entry.name) !== entry.name) fail('Revisa el nombre y el estado de la entrada del directorio.');
       ids.add(entry.id);
     }
-    assertUnique(team.areas,'Ya existe un área con ese nombre. Si está archivada, puedes reactivarla.');
+    if (team.areas.some(area => !scopes.includes(scopeOf(area)))) fail('Elige un área interna o externa.');
+    for (const scope of scopes) {
+      assertUnique(team.areas.filter(area => scopeOf(area) === scope),'Ya existe un área con ese nombre en este grupo. Revisa también las áreas archivadas.');
+    }
     const byArea = new Map(team.areas.map(area => [area.id,[]]));
     for (const person of team.people) {
       if (!byArea.has(person.areaId)) fail('Selecciona un área del directorio para esta persona.');
+      if (person.role !== undefined && cleanRole(person.role) !== person.role) fail('Revisa el cargo de esta persona.');
       byArea.get(person.areaId).push(person);
     }
     for (const people of byArea.values()) {
@@ -42,10 +56,10 @@
   function entries(state, {includeArchived=false}={}) {
     const {areas, people} = directory(state);
     const byArea = new Map(areas.map(area => [area.id,area]));
-    const result = areas.map(area => ({...area,kind:'area',areaId:area.id,areaName:area.name}));
+    const result = areas.map(area => ({...area,scope:scopeOf(area),kind:'area',areaId:area.id,areaName:area.name}));
     for (const person of people) {
       const area = byArea.get(person.areaId);
-      if (area) result.push({...person,kind:'person',areaName:area.name,archived:person.archived || area.archived});
+      if (area) result.push({...person,kind:'person',scope:scopeOf(area),areaName:area.name,archived:person.archived || area.archived});
     }
     return includeArchived ? result : result.filter(entry => !entry.archived);
   }
@@ -66,6 +80,13 @@
       const area = team.areas.find(item => item.id === values.areaId);
       if (!area || (area.archived && area.id !== existing?.areaId)) fail('Selecciona un área activa para esta persona.');
       entry.areaId = area.id;
+      if (values.role !== undefined) {
+        const role = cleanRole(values.role);
+        if (role) entry.role = role;
+        else delete entry.role;
+      }
+    } else {
+      entry.scope = values.scope === undefined ? scopeOf(entry) : values.scope;
     }
     const rows = existing ? team[key].map(item => item.id === id ? entry : item) : [...team[key],entry];
     const updated = {...team,[key]:rows};
@@ -85,5 +106,5 @@
     validate({team:updated});
     state.team = updated;
   }
-  globalThis.JTeamModel = Object.freeze({MAX_NAME,directory,validate,entries,resolve,save,setArchived});
+  globalThis.JTeamModel = Object.freeze({MAX_NAME,directory,scopeOf,validate,entries,resolve,save,setArchived});
 })();

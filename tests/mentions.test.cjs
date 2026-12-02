@@ -35,6 +35,17 @@ test('desplaza referencias únicamente al editar fuera de su texto y mantiene ho
   assert.deepEqual(rebase([first],'context','@Ana','@Ana',{start:0,end:4}),[]);
 });
 
+test('el selector distingue homónimos por cargo, área y procedencia', () => {
+  const entries = [
+    {kind:'person',id:'ext',name:'Ana Pérez',areaName:'Legal',scope:'external',role:'Socia'},
+    {kind:'person',id:'int',name:'Ana Pérez',areaName:'Legal',scope:'internal',role:'Abogada'},
+    {kind:'area',id:'areaext',name:'Legal',scope:'external'}
+  ];
+  assert.deepEqual(matches(entries,'Ana Pérez').map(x=>x.id), ['int','ext']);
+  assert.deepEqual(matches(entries,'legal socia').map(x=>x.id), ['ext']);
+  assert.deepEqual(matches(entries,'ana interna').map(x=>x.id), ['int']);
+});
+
 test('trim, reutilizar, renombrar y retirar texto mantienen las referencias de cada campo', () => {
   const from = {context:'  Ya consulté a @Sol 😃  ', comment:'@TI!', mentions:[
     {...mention('person','42','Sol',16),areaId:'legal',areaName:'Legal'},
@@ -96,7 +107,8 @@ test('los distintivos colorean sólo los rangos enlazados y escapan contenido, a
   const refs = [mention('person','p1','Ana',0), mention('area','a1','Legal',7)];
   const task = {context,mentions:[{...refs[0], areaName:'Legal" >'}, refs[1], refs[1], mention('area','no','Falsa',2)]};
   const html = globalThis.JMentions.render(task,'context');
-  assert.match(html,/data-mention-kind="person"[^>]*title="Persona · Legal&quot; &gt;"/);
+  assert.match(html,/data-mention-kind="person"[^>]*aria-description="Persona · Legal&quot; &gt;"/);
+  assert.doesNotMatch(html,/ title=/);
   assert.match(html,/data-mention-kind="area"[^>]*>@Legal<\/mark>, @Ana y &lt;em&gt;texto&lt;\/em&gt;/);
   assert.equal((html.match(/<mark /g)||[]).length,2);
   assert.equal(globalThis.JMentions.render({...task,kind:'space'},'context'),'@Ana &gt; @Legal, @Ana y &lt;em&gt;texto&lt;/em&gt;');

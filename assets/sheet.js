@@ -56,7 +56,7 @@
     if (col === 3) return '<input type="checkbox" ' + attrs + (row.done ? ' checked' : '') + '>';
     if (col === 4 || col === 5) {
       const value = row.segments[seg]?.[field] || '';
-      return '<input readonly type="time" step="60" data-seg="' + seg + '" ' + attrs + ' value="' + esc(value) + '">';
+      return '<input type="time" step="60" data-seg="' + seg + '" ' + attrs + ' value="' + esc(value) + '">';
     }
     if (col === 6) return '<output data-duration tabindex="-1" ' + attrs + '>' + hourCount(durationValue(row.segments)) + '</output>';
     const hint = col === 1 ? (row.kind === 'space' ? 'Ej. Almuerzo' : 'Escribe una actividad') : col === 2 ? 'Añade contexto' : '';
@@ -110,7 +110,6 @@
     let busy = false;
     let sourceDate = '';
     let reuseIds = new Set();
-    let planText = '', planPosition = 'here', planRows = [];
     const commandKey = /Mac|iPhone|iPad/i.test(navigator.platform || '') ? '⌘' : 'Ctrl';
 
     const icon = (name,size=16) => ctx.icon(name,size);
@@ -121,8 +120,7 @@
         <header class="jsheet-head"><div><h2 id="jsheet-title">Editar actividades</h2><p>${esc(dateLabel)}</p></div>
           <button class="icon-btn" type="button" data-act="cancel" aria-label="Cerrar edición">${icon('x',19)}</button></header>
         <div class="jsheet-command"><div class="jsheet-modes" role="group" aria-label="Vista de la hoja">
-          <button type="button" data-act="mode-plan">Planificar</button><button type="button" data-act="mode-full">Registro completo</button></div>
-          <button class="jsheet-paste-plan" type="button" data-act="import">${icon('list',15)}Pegar plan</button></div>
+          <button type="button" data-act="mode-plan">Planificar</button><button type="button" data-act="mode-full">Registro completo</button></div></div>
         <div class="jsheet-tools" role="group" aria-label="Herramientas de la hoja">
           <div class="jsheet-tool-group"><button class="jsheet-add" type="button" data-act="append">${icon('plus')}Añadir fila</button>
             <button type="button" data-act="add-space" title="Registrar el tiempo de almuerzo, pausas u otros espacios sin objetivo">${icon('clock')}Añadir espacio</button>
@@ -144,7 +142,8 @@
             <div><dt>Mayús + flecha</dt><dd>Extender la selección una celda</dd></div>
             <div><dt>${commandKey} + Mayús + flecha</dt><dd>Extender hasta el borde de los datos</dd></div>
             <div><dt>${commandKey} + C</dt><dd>Copiar las celdas seleccionadas</dd></div>
-            <div><dt>Un clic o toque</dt><dd>Seleccionar la celda</dd></div>
+            <div><dt>Un clic o toque</dt><dd>Seleccionar una celda de texto o cambiar el estado, la casilla Hecho y las horas</dd></div>
+            <div><dt>Suprimir</dt><dd>Vaciar la celda o las celdas seleccionadas</dd></div>
             <div><dt>Doble clic o doble toque</dt><dd>Editar el texto en el punto elegido</dd></div>
             <div><dt>${commandKey} + Z</dt><dd>Deshacer el último cambio</dd></div>
             <div><dt>${commandKey} + Mayús + Z / Ctrl + Y</dt><dd>Rehacer el cambio</dd></div>
@@ -243,7 +242,8 @@
       if (row && !savedIds.has(row.id) && row.kind !== 'space') return row;
     }
 
-    const suggestions = window.JActivitySuggest.bind(dialog,ctx.state,suggestionRow,(cell,details) => {
+    const suggestionState = () => workingState(draft.rows.filter(row => savedIds.has(row.id)));
+    const suggestions = window.JActivitySuggest.bind(dialog,suggestionState,suggestionRow,(cell,details) => {
       const row = suggestionRow(cell);
       Object.assign(row,details);
       cell.value = details.title;
@@ -272,7 +272,7 @@
       const {cell,original,segments,originalMentions,historyMark} = editing;
       editing=null; dialog.dataset.cellMode='navigate';
       cell.classList.remove('jsheet-editing');
-      if (cell.tagName === 'TEXTAREA' || cell.type === 'time') cell.readOnly = true;
+      if (cell.tagName === 'TEXTAREA') cell.readOnly = true;
       suggestions.close();
       mentions.close();
       history.split();
@@ -354,7 +354,7 @@
       finishEdit(); clearSelection();
       const row=draft.rows[Number(cell.closest('[data-index]').dataset.index)];
       history.split();
-      if (cell.tagName === 'TEXTAREA' || cell.type === 'time') cell.readOnly = false;
+      if (cell.tagName === 'TEXTAREA') cell.readOnly = false;
       editing={cell,replaceSelected:caret==='replace',historyMark:history.mark(),original:cell.type==='checkbox' ? cell.checked : cell.value,
         segments:cell.type==='time' ? row.segments.map(part=>({...part})) : null};
       if (cell.matches('textarea[data-col="2"],textarea[data-col="7"]')) {
@@ -381,7 +381,7 @@
         rows+' '+(rows===1?'fila':'filas')+' × '+cols+' '+(cols===1?'columna':'columnas'))+'. '+commandKey+' + C para copiar.') :
         editing ? (editing.cell.tagName==='TEXTAREA' ? editHint+' F2 selecciona la celda. Esc recupera el texto anterior.' : 'Editando la celda. Enter confirma y Esc recupera el valor anterior.') :
         (column==='6') ? 'La duración se calcula a partir de los tramos de la actividad.' :
-        ['0','3','4','5'].includes(column) ? 'Celda seleccionada. Doble clic, doble toque o F2 para editar.' :
+        ['0','3','4','5'].includes(column) ? 'Un clic permite cambiar el valor. '+commandKey+' + Z deshace el cambio.' :
         'Un clic selecciona. Doble clic, doble toque o F2 para editar. Escribir reemplaza el contenido.';
       if (tip.textContent!==text) tip.textContent=text;
     }
@@ -434,7 +434,6 @@
       dialog.dataset.mode = mode;
       btn('mode-plan').setAttribute('aria-pressed',String(mode==='plan'));
       btn('mode-full').setAttribute('aria-pressed',String(mode==='full'));
-      btn('import').setAttribute('aria-expanded',String(panel==='import'));
       updateTip();
       const active = row?.segments.some(part => part.start && !part.end);
       const timer = btn('timer');
@@ -478,7 +477,6 @@
         tbody.querySelector('[data-index="' + index + '"]')?.classList.add('jsheet-current');
         refreshControls();
         if (panel === 'details') drawPanel();
-        if (panel === 'import') updatePlanPreview();
       } else if (panel === 'details' && extra.querySelector('[data-segment-pick]')) {
         extra.querySelector('[data-segment-pick]').value = String(selectedSegment);
       }
@@ -492,37 +490,8 @@
       ).join('') + '</select></label>';
     }
 
-    function workingState() {
-      return {...ctx.state,tasks:[...ctx.state.tasks.filter(item=>item.date!==draft.date),...draft.rows]};
-    }
-
-    function importAt(atEnd=false) {
-      const anchor = atEnd ? draft.rows.length-1 : selected;
-      return sheet.isUnused(draft,draft.rows[anchor]) ? anchor : anchor+1;
-    }
-
-    function updatePlanPreview() {
-      const holder = extra.querySelector('[data-plan-preview]');
-      if (!holder) return;
-      const submit = btn('insert-plan');
-      const index = importAt(planPosition==='end');
-      const here = extra.querySelector('[data-plan-position] option[value="here"]');
-      here.textContent = (sheet.isUnused(draft,selectedRow()) ? 'En la fila vacía ' : 'Debajo de la fila ') + (selected+1);
-      try {
-        planRows = sheet.readPlan(sheet.parseTSV(planText));
-        submit.disabled = !planRows.length;
-        if (!planRows.length) {
-          holder.textContent = planText.trim() ? 'No hay actividades para insertar.' : '';
-          return;
-        }
-        const count = planRows.length===1 ? '1 actividad' : planRows.length+' actividades';
-        const comments=planRows.some(row=>row.comment);
-        const preview = planRows.map((row,i)=>'<li><span>'+ (index+i+1) + '</span><strong>' +
-          esc(row.title) + '</strong><span>' + esc(row.context) + '</span>'+(comments?'<span>'+esc(row.comment||'')+'</span>':'')+'</li>').join('');
-        holder.innerHTML = '<p>' + count + ' desde la fila ' + (index+1) + '</p><ol'+(comments?' class="jsheet-plan-comments"':'')+'>' + preview + '</ol>';
-      } catch (err) {
-        planRows=[]; submit.disabled=true; holder.textContent=err.message;
-      }
+    function workingState(rows = draft.rows) {
+      return {...ctx.state,tasks:[...ctx.state.tasks.filter(item=>item.date!==draft.date),...rows]};
     }
 
     function reuseCard({activity,reason,segments,index},goals) {
@@ -578,16 +547,6 @@
     function drawPanel() {
       extra.hidden = !panel;
       if (!panel) { extra.replaceChildren(); return; }
-      if (panel === 'import') {
-        extra.innerHTML = '<div class="jsheet-extra-head"><strong>Pegar plan desde Excel</strong>' + action('hide-extra','Cerrar') +
-          '</div><label class="jsheet-import-label" for="jsheet-plan">Pega una actividad por fila. Puedes incluir Contexto y Comentarios como segunda y tercera columnas, con o sin encabezado.</label>' +
-          '<textarea id="jsheet-plan" data-plan-input rows="3" spellcheck="false"></textarea>' +
-          '<div class="jsheet-import-actions"><label>Ubicación <select data-plan-position>' + option('here',planPosition,'Fila seleccionada') +
-          option('end',planPosition,'Al final de la jornada') + '</select></label>' + action('insert-plan','Insertar actividades','plus') +
-          '</div><div data-plan-preview aria-live="polite"></div>';
-        extra.querySelector('[data-plan-input]').value=planText;
-        updatePlanPreview(); return;
-      }
       if (panel === 'details') {
         const row = selectedRow();
         if (!row) { panel = ''; drawPanel(); return; }
@@ -600,12 +559,13 @@
           detailSelect('kind','Tipo de fila',[['activity','Actividad'],['space','Espacio sin objetivo']]) +
           (space ? '' : detailSelect('goalId','Objetivo general',goals) + detailSelect('priority','Prioridad',model.priorities) +
           detailSelect('origin','Origen',model.origins) + detailSelect('category','Categoría',model.categoryOptions(ctx.state,row.category).map(category => [category.title, category.title + (category.archived ? ' (archivada)' : '')]))) +
+          (space ? '' : '<label class="jsheet-meeting" title="Excluir de las sugerencias de título y de Reutilizar"><input type="checkbox" data-detail="meeting"' + (row.meeting ? ' checked' : '') + '>Reunión</label>') +
           '</div><div class="jsheet-segments"><label>Tramo seleccionado <select data-segment-pick>' + segmentOptions +
           '</select></label>' + action('remove-segment','Quitar tramo') + '</div>';
         extra.querySelector('[data-act="remove-segment"]').disabled = !row.segments.length;
         return;
       }
-      const dates = [...new Set(ctx.state.tasks.filter(item=>item.date<draft.date).map(item=>item.date))].sort().reverse();
+      const dates = [...new Set(ctx.state.tasks.filter(item=>item.date<draft.date && !item.meeting).map(item=>item.date))].sort().reverse();
       if (!dates.includes(sourceDate)) sourceDate = dates[0] || '';
       if (!sourceDate) {
         extra.innerHTML = '<div class="jsheet-extra-head"><strong>Reutilizar actividades</strong>' + action('hide-extra','Cerrar') +
@@ -670,15 +630,18 @@
       // removal while Undo is redrawing its row, with the discarded DOM value.
       if (el.matches('select[data-col],input[type=checkbox][data-col]')) readCell(el);
       if (el.matches('[data-detail]')) {
-        selectedRow()[el.dataset.detail] = el.value;
+        if (el.dataset.detail === 'meeting') model.setMeeting(selectedRow(),el.checked);
+        else selectedRow()[el.dataset.detail] = el.value;
         if (el.dataset.detail === 'kind') {
-          if (el.value === 'space') selectedRow().goalId = '';
+          if (el.value === 'space') {
+            selectedRow().goalId = '';
+            model.setMeeting(selectedRow(),false);
+          }
           drawTable();
           extra.querySelector('[data-detail="kind"]').focus();
         }
         recordChange(); refreshSummary(); feedback();
       } else if (el.matches('[data-segment-pick]')) selectedSegment = Number(el.value);
-      else if (el.matches('[data-plan-position]')) { planPosition=el.value; updatePlanPreview(); }
       else if (el.matches('[data-source]')) {
         sourceDate = el.value; reuseIds.clear(); drawPanel();
         extra.querySelector('[data-source]').focus({preventScroll:true});
@@ -716,11 +679,10 @@
       feedback('Escribe el nombre del espacio y registra sus horas de inicio y cierre.');
     }
 
-    function insertPlan(rows,position,fromPreview=false) {
+    function insertPlan(rows,position) {
       const count = sheet.insertPlan(draft,position,rows);
       if (!count) return;
       selected=position; selectedSegment=0;
-      if (fromPreview) { planText=''; planRows=[]; panel=''; }
       drawPanel(); drawTable({col:1});
       feedback(count===1 ? 'Una actividad insertada.' : count+' actividades insertadas en el orden de Excel.');
     }
@@ -752,7 +714,7 @@
 
     function requestClose() {
       if (busy || pending) return;
-      if (dirty() || planText.trim()) showConfirm('discard');
+      if (dirty()) showConfirm('discard');
       else dialog.close();
     }
 
@@ -784,11 +746,6 @@
 
     async function save() {
       if (busy || pending) return;
-      if (planText.trim()) {
-        panel='import'; drawPanel(); refreshControls();
-        feedback('El plan pegado está en la vista previa. Insértalo en la hoja o borra el texto antes de guardar.',true);
-        (planRows.length ? btn('insert-plan') : extra.querySelector('[data-plan-input]')).focus(); return;
-      }
       if (!dirty()) { dialog.close(); return; }
       feedback();
       try {
@@ -823,13 +780,18 @@
       }
     }
 
+    function clipboardRowType(row) {
+      if (row.kind === 'space') return 'Espacio sin objetivo';
+      return row.meeting ? 'Reunión' : 'Actividad';
+    }
+
     function sheetTSV() {
-      const includeKind = draft.rows.some(row => row.kind === 'space' && !sheet.isUnused(draft,row));
+      const includeKind = draft.rows.some(row => (row.kind === 'space' || row.meeting) && !sheet.isUnused(draft,row));
       const lines = [includeKind ? [...columns,'Tipo de fila'] : columns];
       for (const row of draft.rows) {
         if (!row.title && !row.context && !row.comment && !row.segments.some(s=>s.start || s.end)) continue;
         const values = columns.map((_,col)=>exportValue(row,col));
-        if (includeKind) values.push(row.kind === 'space' ? 'Espacio sin objetivo' : 'Actividad');
+        if (includeKind) values.push(clipboardRowType(row));
         lines.push(values);
       }
       return asTSV(lines);
@@ -850,7 +812,7 @@
       }
       event.clipboardData.setData('text/plain',asTSV(lines));
       if (left === 0 && right === fields.length-1) {
-        const rowKinds = draft.rows.slice(top,bottom+1).map(row => row.kind === 'space' ? 'Espacio sin objetivo' : 'Actividad');
+        const rowKinds = draft.rows.slice(top,bottom+1).map(clipboardRowType);
         event.clipboardData.setData('application/x-workhub-row-kinds',JSON.stringify(rowKinds));
       }
       const cells=lines.map(row=>'<tr>'+row.map(s=>'<td style="border:1px solid #c8d4d8;padding:3px 6px;vertical-align:top">'+
@@ -889,7 +851,7 @@
           let kinds;
           try { kinds = JSON.parse(rowKinds); } catch { /* Se puede pegar el texto sin metadatos. */ }
           if (Array.isArray(kinds) && kinds.length === matrix.length &&
-              kinds.every(kind => ['Actividad','Espacio sin objetivo'].includes(kind))) {
+              kinds.every(kind => ['Actividad','Reunión','Espacio sin objetivo'].includes(kind))) {
             matrix = [[...columns,'Tipo de fila'],...matrix.map((row,i) => [...row,kinds[i]])];
           }
         }
@@ -904,7 +866,8 @@
         if (isPlan) {
           const rows=sheet.readPlan(matrix);
           if (!rows.length) { feedback('El bloque pegado no contiene actividades.'); return; }
-          select(index,seg); insertPlan(rows,importAt()); return;
+          select(index,seg);
+          insertPlan(rows,sheet.isUnused(draft,selectedRow()) ? index : index+1); return;
         }
         if (fullHeader && mode==='plan') { mode='full'; refreshControls(); }
         if (mode==='plan' && col===2 && matrix.some(line=>line.length>1)) {
@@ -975,14 +938,9 @@
         const rowIndex=Number(button.closest('[data-index]').dataset.index);
         clearSelection(); focusCell(rowIndex); selectBand('row'); return;
       }
-      if (key === 'insert-plan') {
-        if (planRows.length) insertPlan(planRows,importAt(planPosition==='end'),true);
-        return;
-      }
-      if (key === 'details' || key === 'reuse' || key === 'import' || key === 'hide-extra') {
+      if (key === 'details' || key === 'reuse' || key === 'hide-extra') {
         panel = key === 'hide-extra' || panel === key ? '' : key;
         drawPanel(); refreshControls();
-        if (panel==='import') extra.querySelector('[data-plan-input]').focus();
         if (key==='hide-extra') focusCell(selected);
         return;
       }
@@ -1097,6 +1055,19 @@
       focusCell(end.row,end.col,seg,extend);
     }
 
+    function clearSelectedCells() {
+      const range = selection;
+      const bounds = selectedBounds();
+      if (bounds.left === 6 && bounds.right === 6) {
+        feedback('La duración se calcula con las horas de los tramos.');
+        return;
+      }
+      finishEdit();
+      sheet.clearCells(draft,bounds,range ? null : selectedSegment);
+      drawTable({col:lastColumn,seg:selectedSegment});
+      if (range) setSelection(range.anchor,range.end,range.kind);
+    }
+
     function keyboard(event) {
       const key=event.key, command=event.ctrlKey || event.metaKey;
       const removeShortcut=command && !event.altKey && (key==='-' || key==='Subtract' || event.code==='NumpadSubtract');
@@ -1108,7 +1079,7 @@
         return;
       }
       if (!pending && !busy && command && !event.altKey &&
-          !event.target.closest('[data-plan-input],.jsheet-confirm')) {
+          !event.target.closest('.jsheet-confirm')) {
         const character = key.toLowerCase();
         if (character === 'z' || (character === 'y' && !event.shiftKey)) {
           event.preventDefault();
@@ -1122,6 +1093,13 @@
       if (!cell || pending || busy) return;
       const row=Number(cell.closest('[data-index]').dataset.index);
       const col=Number(cell.dataset.col), seg=Number(cell.dataset.seg || 0);
+      const clearKey = key==='Delete' || (commandKey==='⌘' && key==='Backspace');
+      if (clearKey && !command && !event.altKey && !event.shiftKey &&
+          !(editing?.cell === cell && cell.tagName === 'TEXTAREA')) {
+        event.preventDefault();
+        clearSelectedCells();
+        return;
+      }
       if (key==='F2') {
         event.preventDefault();
         if (editing) finishEdit();
@@ -1216,16 +1194,15 @@
       if (!cell || pending || busy) return;
       clearSelection();
       if (editing?.cell === cell) history.split();
-      else if (cell.tagName === 'SELECT' || cell.type === 'time') {
-        // Selects open on pointer down in some browsers; select the cell first.
-        event.preventDefault();
-        cell.focus({preventScroll:true});
+      else if (event.button === 0 && (cell.tagName === 'SELECT' || cell.type === 'time')) {
+        // Dejar que el navegador abra el selector y coloque el foco en la parte de la hora pulsada.
+        startEdit(cell);
       }
     });
     dialog.addEventListener('click',event=>{
       const cell = cellAt(event.target);
       if (!cell || pending || busy) { lastTap = null; return; }
-      if (event.target !== cell) cell.focus({preventScroll:true});
+      if (document.activeElement !== cell) cell.focus({preventScroll:true});
       // iOS may report a pair of taps as two independent clicks.
       const touch = event.pointerType === 'touch' && event.detail;
       const twice = event.detail === 2 || (touch && lastTap?.cell === cell &&
@@ -1235,16 +1212,16 @@
         if (twice) openTextAt(cell,event.target);
         return;
       }
-      if (editing?.cell === cell || cell.matches('output')) return;
-      // Zero-detail activation also supports keyboard and assistive technology.
-      if (!twice && event.detail) { event.preventDefault(); return; }
-      startEdit(cell);
       if (cell.type === 'checkbox') {
-        // A checkbox is already toggled when its click listener runs.
-        editing.original = rowForCell(cell).done;
-        if (event.target !== cell) { cell.checked = !editing.original; readCell(cell); }
-      } else if (cell.showPicker) {
-        try { cell.showPicker(); } catch { /* El control nativo ya acepta edición. */ }
+        // Al pulsar el espacio libre de la celda, ejecutar una sola activación nativa.
+        if (event.target !== cell) cell.click();
+        return;
+      }
+      if (cell.tagName === 'SELECT' || cell.type === 'time') {
+        startEdit(cell);
+        if (event.target !== cell && cell.showPicker) {
+          try { cell.showPicker(); } catch { /* El control sigue disponible con el teclado. */ }
+        }
       }
     });
     dialog.addEventListener('beforeinput',event=>{
@@ -1274,7 +1251,6 @@
     dialog.addEventListener('click',trackCommand(activate));
     dialog.addEventListener('input',event=>{
       if (event.target.matches('textarea[data-col],input[type=time][data-col]')) readCell(event.target,event);
-      if (event.target.matches('[data-plan-input]')) { planText=event.target.value; updatePlanPreview(); feedback(); }
     });
     dialog.addEventListener('change',trackCommand(updateField));
     dialog.addEventListener('paste',trackCommand(paste));
@@ -1289,7 +1265,7 @@
       else requestClose();
     });
     const warnBeforeReload = event => {
-      if (!dialog.open || (!dirty() && !planText.trim())) return;
+      if (!dialog.open || !dirty()) return;
       event.preventDefault();
       event.returnValue = '';
     };

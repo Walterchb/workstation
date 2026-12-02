@@ -161,6 +161,11 @@
     };
   }
 
+  function setMeeting(activity, checked) {
+    if (checked && activity.kind !== 'space') activity.meeting = true;
+    else delete activity.meeting;
+  }
+
   function planKey(activity) {
     const normalize = value => value.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es-PE');
     // Dos homónimos pueden quedar escritos igual y referirse a personas de áreas distintas.
@@ -171,9 +176,9 @@
 
   function reusableActivities(state, source, destination) {
     if (!isDate(source) || !isDate(destination) || source >= destination) return [];
-    const inDestination = new Set(state.tasks.filter(row => row.date === destination).map(planKey));
+    const inDestination = new Set(state.tasks.filter(row => row.date === destination && !row.meeting).map(planKey));
     const inSource = new Set();
-    return state.tasks.filter(row => row.date === source).map(activity => {
+    return state.tasks.filter(row => row.date === source && !row.meeting).map(activity => {
       const key = planKey(activity);
       const reason = inDestination.has(key) ? 'Ya está en esta jornada' : inSource.has(key) ? 'Repetida en el día de origen' : '';
       inSource.add(key);
@@ -309,6 +314,10 @@
       validateIdentity(activity, taskIds, 'actividad');
       requireValue(activity.kind === undefined || ['activity','space'].includes(activity.kind), 'Selecciona un tipo de fila válido.');
       requireValue(activity.kind !== 'space' || activity.goalId === '', 'Un espacio de tiempo debe quedar sin objetivo.');
+      if (activity.meeting !== undefined) {
+        requireValue(typeof activity.meeting === 'boolean' && !(activity.kind === 'space' && activity.meeting),
+          'La casilla Reunión corresponde a las actividades.');
+      }
       requireValue(hasText(activity.title), 'Escribe el nombre de la actividad.');
       requireValue(isDate(activity.date), 'Selecciona una fecha válida para la actividad.');
       requireValue(typeof activity.context === 'string' && typeof activity.comment === 'string',
@@ -347,7 +356,7 @@
   }
 
   globalThis.JModel = {
-    id, today, timeNow, shiftDate, formatDate, minutes, duration, empty, task, validate, reusableActivities, reuseActivities,
+    id, today, timeNow, shiftDate, formatDate, minutes, duration, empty, task, setMeeting, validate, reusableActivities, reuseActivities,
     profileLimits, validProfilePhoto, saveProfile, noteLanes, noteLimits,
     categoryList, categoryOptions, defaultCategory, categoryForNewTask, saveCategory, setCategoryArchived,
     categories: Object.freeze(categories), priorities: Object.freeze(priorities),

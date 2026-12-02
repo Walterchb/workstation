@@ -57,13 +57,56 @@ test('archivar un área suspende sus sugerencias sin cambiar el estado individua
   assert.throws(()=>M.save(state,'person',null,{name:'Carmen',areaId:area}),/archivadas/);
 });
 
-test('la vista en modo lectura permite consultar la lista y escapa el contenido de los nombres', () => {
+test('las áreas antiguas aparecen en Internas sin escribir, y los cargos y tipos viajan en el directorio', () => {
+  const state = JModel.empty();
+  state.team = {areas:[{id:'a',name:'Legal',archived:false}],people:[{id:'p',name:'Ana',archived:false,areaId:'a'}]};
+  const original = JSON.stringify(state);
+  M.validate(state);
+  assert.equal(M.resolve(state,'area','a').scope,'internal');
+  assert.equal(M.resolve(state,'person','p').scope,'internal');
+  assert.equal(JSON.stringify(state),original);
+  const outside = M.save(state,'area',null,{name:'Legal',scope:'external'});
+  const outsidePerson = M.save(state,'person',null,{name:'Ana',areaId:outside,role:'  Asesora   legal '});
+  let entry = M.resolve(state,'person',outsidePerson);
+  assert.deepEqual([entry.scope,entry.role,entry.areaName],['external','Asesora legal','Legal']);
+  const snapshot = JSON.stringify(state);
+  assert.throws(()=>M.save(state,'area',outside,{name:'LEGAL',scope:'internal'}),/área con ese nombre/);
+  assert.throws(()=>M.save(state,'area',outside,{name:'LEGAL',scope:'otra'}),/interna o externa/);
+  assert.throws(()=>M.save(state,'person',outsidePerson,{name:'Ana',areaId:outside,role:'a'.repeat(101)}),/cargo/);
+  assert.equal(JSON.stringify(state),snapshot);
+  M.save(state,'person',outsidePerson,{name:'Ana León',areaId:'a'});
+  entry = M.resolve(state,'person',outsidePerson);
+  assert.deepEqual([entry.scope,entry.role],['internal','Asesora legal']);
+  M.save(state,'person',outsidePerson,{name:'Ana León',areaId:outside,role:'  '});
+  assert.equal(M.resolve(state,'person',outsidePerson).role,undefined);
+  M.save(state,'area',outside,{name:'Auditoría',scope:'internal'});
+  assert.deepEqual([M.resolve(state,'person',outsidePerson).areaName,M.resolve(state,'person',outsidePerson).scope],['Auditoría','internal']);
+});
+
+test('el bloque Otras áreas abre un directorio accesible en lectura, con nombres y cargos escapados', () => {
   const state = JModel.empty();
   const area = M.save(state,'area',null,{name:'Mercado & Trading'});
-  M.save(state,'person',null,{name:'Ana <Gómez>',areaId:area});
+  const extArea = M.save(state,'area',null,{name:'Asesoría externa',scope:'external'});
+  M.save(state,'person',null,{name:'Ana <Gómez>',areaId:area,role:'Jefa <senior>'});
+  M.save(state,'person',null,{name:'Camila León',areaId:extArea});
   const stage = {querySelector:()=>null};
-  JTeam.render(stage,{state,canEdit:()=>false});
+  let next;
+  const ctx = {state,canEdit:()=>false,navigate:key=>{next=key;}};
+  JTeam.render(stage,ctx);
+  assert.match(stage.innerHTML,/data-team-open-areas/);
+  assert.doesNotMatch(stage.innerHTML,/Ana|Asesoría|data-team-area=/);
+  stage.onclick({target:{closest:()=>({})}});
+  assert.equal(next,'teamAreas');
+  JTeam.renderDirectory(stage,ctx);
   assert.match(stage.innerHTML,/Mercado &amp; Trading/);
   assert.match(stage.innerHTML,/Ana &lt;Gómez&gt;/);
+  assert.match(stage.innerHTML,/Jefa &lt;senior&gt;/);
+  assert.doesNotMatch(stage.innerHTML,/Camila/);
   assert.doesNotMatch(stage.innerHTML,/data-team-(add|edit)-/);
+  const click = (attribute,value)=>stage.onclick({target:{closest:()=>({hasAttribute:key=>key===attribute,dataset:{teamScope:value}})}});
+  click('data-team-scope','external');
+  assert.match(stage.innerHTML,/Camila León/);
+  assert.doesNotMatch(stage.innerHTML,/Trading/);
+  click('data-team-back');
+  assert.equal(next,'team');
 });

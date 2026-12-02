@@ -171,6 +171,23 @@
     }
   }
 
+  function clearCells(draft, bounds, segmentIndex = null) {
+    for (let index = bounds.top; index <= bounds.bottom; index++) {
+      const row = draft.rows[index];
+      for (let column = bounds.left; column <= bounds.right; column++) {
+        const field = fields[column];
+        if (field === 'start' || field === 'end') {
+          // Una selección de celdas abarca todos sus tramos. Si sólo hay foco,
+          // vaciar únicamente el tramo visible sobre el que se pulsó Suprimir.
+          const parts = segmentIndex === null ? row.segments : row.segments.slice(segmentIndex,segmentIndex+1);
+          for (const segment of parts) segment[field] = '';
+        } else {
+          setPastedValue(row,field,'',index,0);
+        }
+      }
+    }
+  }
+
   function paste(draft, startRow, startCol, table, segmentIndex = 0) {
     if (!Number.isInteger(startRow) || startRow < 0 || startRow > draft.rows.length ||
         !Number.isInteger(startCol) || startCol < 0 || startCol >= fields.length ||
@@ -193,11 +210,12 @@
       const row = rows[rowIndex] ? clone(rows[rowIndex]) : newRow(draft);
       if (typedSheet) {
         const type = label(source[fields.length]);
-        if (source.length !== fields.length + 1 || !['actividad','espacio sin objetivo'].includes(type)) {
-          throw fieldError('En Tipo de fila, usa Actividad o Espacio sin objetivo.',rowIndex,'title');
+        if (source.length !== fields.length + 1 || !['actividad','reunion','espacio sin objetivo'].includes(type)) {
+          throw fieldError('En Tipo de fila, usa Actividad, Reunión o Espacio sin objetivo.',rowIndex,'title');
         }
-        row.kind = type === 'actividad' ? 'activity' : 'space';
+        row.kind = type === 'espacio sin objetivo' ? 'space' : 'activity';
         if (row.kind === 'space') row.goalId = '';
+        model.setMeeting(row,type === 'reunion');
       }
       const segment = i === 0 && header < 0 && (startCol === 4 || startCol === 5) ? segmentIndex : 0;
       cells.forEach((value, j) => setPastedValue(row, fields[firstColumn + j], value, rowIndex, segment));
@@ -228,7 +246,7 @@
   }
 
   function emptyNewRow(row, defaultCategory) {
-    return !row.title.trim() && !row.context.trim() && !row.comment.trim() && !row.goalId && !row.done &&
+    return !row.title.trim() && !row.context.trim() && !row.comment.trim() && !row.goalId && !row.done && !row.meeting &&
       row.segments.length === 0 && row.status === 'Pendiente' && row.origin === 'Planificada' &&
       row.priority === 'Media' && row.category === defaultCategory;
   }
@@ -316,5 +334,5 @@
     state.tasks = tasks;
   }
 
-  globalThis.JSheetModel = {createDraft, createHistory, newRow, insertRow, moveRow, normalizeTime, parseTSV, paste, pasteTextColumn, readPlan, insertPlan, isUnused, applyDay};
+  globalThis.JSheetModel = {createDraft, createHistory, newRow, insertRow, moveRow, normalizeTime, parseTSV, clearCells, paste, pasteTextColumn, readPlan, insertPlan, isUnused, applyDay};
 })();

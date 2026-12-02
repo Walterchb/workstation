@@ -117,6 +117,12 @@ function screen(state) {
       details.open = true; details.fire('toggle');
       return control('timeline='+id+':'+key).innerHTML;
     },
+    openRecord(id, recordId) {
+      const button = {dataset:{openGoalRecord:recordId}, isConnected:true,
+        hasAttribute:name => name==='data-open-goal-record', focus() { this.focused = true; }};
+      controls.get('browser='+id).fire('click',{closest:()=>button});
+      return button;
+    },
     back() { click('[data-goals-back]'); },
     newTask() { click('[data-create-task]'); return taskDefaults; },
     clear() { click('[data-clear-goal-filters]'); },
@@ -254,87 +260,70 @@ function checkHistory(overrides) {
   const view = screen(state);
   view.expand('pruebas');
   const timeline = view.timeline('pruebas','conciliación');
-  const handoff = timeline.split('</aside>')[0];
   assert.equal(JSON.stringify(state),original);
-  return {view,timeline,handoff};
+  return {view,timeline};
 }
 
-test('Para retomar respalda el último comentario y el próximo paso explícito en su registro', () => {
-  const {handoff,timeline} = checkHistory([
-    {id:'nuevo',date:'2023-01-03',context:'Control de cifras',comment:'Se recibió el anexo. Siguiente paso: validar a las 10:30.'},
-    {id:'viejo',comment:'Para retomar: solicitar el anexo.'},
-    {id:'sin-horario',date:'2023-01-04',segments:[],comment:'Próximo paso: romper la secuencia.'}
+test('La actividad cerrada conserva las métricas y reserva las anotaciones para el despliegue', () => {
+  const {view,timeline} = checkHistory([
+    {context:'Conciliación interna',comment:'Recibimos el anexo de Tesorería.'}
   ]);
-  assert.match(handoff,/Último comentario · [^<]*3 ene[^<]*09:00/);
-  assert.match(handoff,/Se recibió el anexo/);
-  assert.match(handoff,/data-next-step[^]*validar a las 10:30\./);
-  assert.match(handoff,/data-task="nuevo"/);
-  assert.doesNotMatch(handoff,/solicitar|romper/);
-  assert.doesNotMatch(timeline,/romper|data-history-record="sin-horario"/);
-  assert.match(timeline,/Se recibió el anexo\. Siguiente paso: validar a las 10:30\./);
+  assert.doesNotMatch(view.html,/Actividades con horario|Conciliación interna|Recibimos el anexo|ji-activity-peek/);
+  assert.doesNotMatch(timeline,/data-handoff|Para retomar|Historial por fecha/);
+  assert.match(timeline,/Conciliación interna/);
+  assert.match(timeline,/Recibimos el anexo de Tesorería/);
+  view.open('pruebas');
+  assert.doesNotMatch(view.html,/Actividades con horario|data-handoff|Historial por fecha/);
 });
 
-test('Un comentario posterior cierra una espera anterior sin reactivarla y respeta la secuencia horaria', () => {
-  const {handoff} = checkHistory([
-    {id:'luego',segments:[{start:'15:00',end:'16:00'}],comment:'Recibimos el informe y lo enviamos al comité.'},
-    {id:'antes',comment:'Queda pendiente la recepción del informe.'}
+test('La secuencia de filas es continua por actividad y sigue la fecha y primera hora, con un solo número por registro', () => {
+  const {timeline} = checkHistory([
+    {id:'último',date:'2023-01-04'},
+    {id:'intermedio',segments:[{start:'11:00',end:'12:00'}]},
+    {id:'primero',segments:[{start:'14:00',end:'15:00'},{start:'07:00',end:'10:00'}]},
+    {id:'excluido',segments:[]}
   ]);
-  assert.match(handoff,/Recibimos el informe/);
-  assert.doesNotMatch(handoff,/antes|Queda pendiente|data-next-step/);
-  for (const text of ['Si se aprueba, falta enviar el documento.', 'Pregunta de Legal: falta confirmar la recepción?', 'No queda pendiente el acta.', 'Pendiente: firmar. Se canceló la firma.']) {
-    const {handoff} = checkHistory([{comment:text}]);
-    assert.doesNotMatch(handoff,/data-next-step/);
-  }
-  const {handoff:explicit} = checkHistory([{comment:'Falta confirmar la recepción a las 10:30.'}]);
-  assert.match(explicit,/data-next-step[^]*Falta confirmar la recepción a las 10:30\./);
+  assert.deepEqual([...timeline.matchAll(/data-history-record="([^"]+)">\s*<span[^>]*data-history-number[^>]*>(\d+)</g)].map(m=>m.slice(1)),
+    [['primero','1'],['intermedio','2'],['último','3']]);
+  assert.deepEqual([...timeline.matchAll(/<ol start="(\d+)"/g)].map(m=>m[1]),['1','3']);
+  assert.match(timeline,/07:00–10:00 · 14:00–15:00/);
 });
 
-test('Tramos intercalados conservan ambas anotaciones y no eligen un supuesto último avance', () => {
-  const {handoff,timeline} = checkHistory([
-    {id:'comite',comment:'Se solicitó revisión.',segments:[{start:'08:00',end:'09:00'},{start:'14:00',end:'15:00'}]},
-    {id:'oficina',comment:'Próximo paso: pedir visto bueno.',segments:[{start:'11:00',end:'12:00'}]}
-  ]);
-  assert.match(handoff,/Los tramos se intercalan/);
-  assert.match(handoff,/Se solicitó revisión/);
-  assert.match(handoff,/Próximo paso: pedir visto bueno/);
-  assert.doesNotMatch(handoff,/data-next-step|Último comentario/);
-  assert.match(timeline,/08:00–09:00 · 14:00–15:00/);
-});
-
-test('Un horario futuro se distingue del avance y un tramo abierto conserva la etiqueta sin cierre', () => {
+test('Tramos futuros y abiertos conservan horarios y estado sin añadir tiempo a la dedicación', () => {
   const tomorrow = model.shiftDate(model.today(),1);
-  const {handoff,view,timeline} = checkHistory([
-    {id:'hoy',date:'2023-03-20',segments:[{start:'08:00',end:''}],comment:'Se abrió la revisión.'},
-    {id:'futuro',date:tomorrow,comment:'Documento previsto',segments:[{start:'13:00',end:'16:00'}]}
+  const {view,timeline} = checkHistory([
+    {date:'2023-03-20',segments:[{start:'08:00',end:''}],comment:'Se abrió la revisión.'},
+    {date:tomorrow,comment:'Documento previsto',segments:[{start:'13:00',end:'16:00'}]}
   ]);
-  assert.match(handoff,/Se abrió la revisión/);
-  assert.match(handoff,/Siguiente tramo programado[^]*13:00–16:00/);
-  assert.doesNotMatch(handoff,/Documento previsto/);
   assert.match(timeline,/08:00–sin cierre/);
+  assert.match(timeline,/13:00–16:00/);
   assert.match(timeline,/class="ji-scheduled">Programado/);
   assert.match(view.rows()[0][2],/>0 min</);
-  const futureOnly = checkHistory([{date:tomorrow,comment:'Plan futuro',segments:[{start:'10:00',end:'11:00'}]}]);
-  assert.match(futureOnly.handoff,/primer tramo/);
-  assert.doesNotMatch(futureOnly.handoff,/Plan futuro|Último comentario/);
 });
 
-test('Una última jornada sin comentario conserva las fuentes del comentario y el contexto anteriores', () => {
-  const {handoff} = checkHistory([
-    {id:'escrito',comment:'Se envió el borrador.'},
-    {id:'contexto',date:'2023-01-03',context:'Revisión con Tesorería'},
-    {id:'vacio',date:'2023-01-04'}
-  ]);
-  assert.match(handoff,/Se envió el borrador\.<\/p><button[^>]*data-task="escrito"/);
-  assert.match(handoff,/Revisión con Tesorería<\/p><button[^>]*data-task="contexto"/);
-  assert.match(handoff,/El registro del [^<]*4 ene[^<]*no tiene contexto ni comentario/);
-  assert.doesNotMatch(handoff,/data-next-step/);
-});
-
-test('Una acción indicada en el contexto cita su propia fuente aun si el comentario previo pertenece a otro día', () => {
-  const {handoff} = checkHistory([
-    {id:'comentario',comment:'Se publicó la versión de trabajo.'},
-    {id:'referencia',date:'2023-01-03',context:'Próximo paso: revisar la obs. 1.1 con Tesorería.'}
-  ]);
-  assert.match(handoff,/data-next-step[^]*revisar la obs\. 1\.1 con Tesorería\.<\/p><button[^>]*data-task="referencia"/);
-  assert.match(handoff,/Se publicó la versión de trabajo\.<\/p><button[^>]*data-task="comentario"/);
+test('Abrir registro muestra todos los campos en lectura, vincula la mención y devuelve el foco al salir', () => {
+  const {view} = checkHistory([{id:'sesión',context:'Ver @Ana',comment:'Envío completo.\nSegunda línea <registro>',
+    priority:'Alta',origin:'Imprevista',status:'En proceso',done:false,meeting:true,
+    mentions:[{field:'context',kind:'person',id:'ana',label:'Ana',start:4,end:8}],
+    segments:[{start:'08:00',end:'08:20'},{start:'09:00',end:''}]}]);
+  const events = new Map();
+  const close = {addEventListener(type,fn){events.set('button:'+type,fn);},focus(){this.focused=true;}};
+  const dialog = {setAttribute(){},showModal(){this.open=true;},close(){this.open=false;events.get('close')();},
+    remove(){this.removed=true;},querySelector(selector){assert.equal(selector,'[data-close-record]');return close;},
+    addEventListener(type,fn){events.set(type,fn);}};
+  const previous = global.document;
+  try {
+    global.document={createElement(tag){assert.equal(tag,'dialog');return dialog;},body:{appendChild(node){assert.equal(node,dialog);}}};
+    const trigger=view.openRecord('pruebas','sesión');
+    assert.ok(dialog.open && close.focused);
+    for (const name of ['Conciliación','pruebas','Control de gestión','En proceso','Alta','Imprevista','2 de enero',
+      '08:20','09:00','Sin cierre','20 min','ID del registro · sesión','Hecho</dt><dd>No','Reunión</dt><dd>Sí',
+      'data-mention-kind="person"','Segunda línea &lt;registro&gt;']) assert.ok(dialog.innerHTML.includes(name),name);
+    assert.doesNotMatch(dialog.innerHTML,/<(?:form|textarea|input|select)\b|Editar|Guardar|contenteditable/i);
+    events.get('button:click')();
+    assert.ok(dialog.removed && trigger.focused && !dialog.open);
+  } finally {
+    if (previous) global.document=previous;
+    else delete global.document;
+  }
 });

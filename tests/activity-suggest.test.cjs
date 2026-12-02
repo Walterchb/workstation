@@ -30,3 +30,22 @@ test('Cada cuenta aporta su propio historial y al reutilizar sólo se aplican va
   assert.deepEqual(matches(history(model.empty()),'Compilar'),[]);
   assert.equal(state.tasks[0].category,'Coordinación');
 });
+
+test('Reunión excluye sólo el registro marcado de ambas listas, incluso cuando comparte título y contexto',() => {
+  const state = model.empty(), from = '2026-01-05', to = '2026-01-06';
+  const meeting = model.task({date:from,title:'Seguimiento',comment:'Se acordó el plazo',segments:[{start:'10:00',end:'10:25'}]});
+  model.setMeeting(meeting,true);
+  const ordinary = model.task({date:from,title:'Seguimiento'});
+  const onlyMeeting = model.task({date:from,title:'Comité extraordinario',meeting:true});
+  state.tasks = [meeting,ordinary,onlyMeeting,model.task({date:to,title:'Seguimiento',meeting:true})];
+  assert.doesNotThrow(()=>model.validate(state));
+  assert.deepEqual(history(state).map(item=>[item.details.title,item.date]),[['Seguimiento',from]]);
+  const options = model.reusableActivities(state,from,to);
+  assert.deepEqual(options.map(item=>[item.activity.id,item.reason]),[[ordinary.id,'']]);
+  assert.equal(model.reuseActivities(state,from,to,new Set([onlyMeeting.id,meeting.id,ordinary.id])),1);
+  assert.equal(model.minutes(meeting),25);
+  assert.equal(meeting.comment,'Se acordó el plazo');
+  model.setMeeting(onlyMeeting,false);
+  assert.equal(Object.hasOwn(onlyMeeting,'meeting'),false);
+  assert.equal(matches(history(state),'Comité')[0].details.title,'Comité extraordinario');
+});

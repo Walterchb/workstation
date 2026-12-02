@@ -6,7 +6,8 @@
   const store=window.JStore;
   const mobileEdit=window.JMobileEdit;
   const root=document.getElementById('root');
-  const titles={agenda:'Actividades',calendar:'Calendario',notes:'Notas',goals:'Objetivos',team:'Equipo',analysis:'Análisis',chat:'Chat',categories:'Categorías'};
+  const titles={agenda:'Actividades',calendar:'Calendario',notes:'Notas',goals:'Objetivos',team:'Equipo',teamAreas:'Otras áreas',analysis:'Análisis',chat:'Chat',categories:'Categorías'};
+  const parentViews={categories:'goals',teamAreas:'team'};
   let view='agenda', date=model.today(), calendarMonth=date.slice(0,7);
   let session=null, state=null, saving=false, clockHandle;
   const mark='<img src="./assets/icons/mark.svg" width="37" height="37" alt="">';
@@ -14,7 +15,7 @@
 
   function chatView() {
     if (session?.mode !== 'cloud' || !session.user?.id) return {};
-    return view === 'chat' ? lastChatView : window.JChatView.read(view,date,root.querySelector('.stage'),state);
+    return view === 'chat' ? lastChatView : window.JChatView.read(view === 'teamAreas' ? 'team' : view,date,root.querySelector('.stage'),state);
   }
   window.WorkStationChatContext = Object.freeze({get:chatView});
 
@@ -312,8 +313,8 @@
     if(view==='agenda') detail=root.querySelector('#work-modes [data-jd-mode][aria-pressed="true"]')?.textContent.trim();
     if(view==='analysis') detail=stage.querySelector('[data-period][aria-pressed="true"]')?.textContent.trim();
     if(view==='goals') detail=stage.querySelector('.ji-detail-head h1')?.textContent;
-    const name=view==='categories'?titles.goals:titles[view];
-    if(view==='categories') detail=titles.categories;
+    const name=titles[parentViews[view] || view];
+    if(parentViews[view]) detail=titles[view];
     const path=root.querySelector('.work-context');
     const separator='<span class="crumb-separator" aria-hidden="true">/</span>';
     path.innerHTML='<span class="crumb-home">Workance</span>'+separator+
@@ -327,7 +328,7 @@
     mobileEdit.sync(render);
     const el=root.querySelector('.stage');
     root.querySelectorAll('[data-view]').forEach(btn=>{
-      if(btn.dataset.view===(view==='categories'?'goals':view))btn.setAttribute('aria-current','page');
+      if(btn.dataset.view===(parentViews[view] || view))btn.setAttribute('aria-current','page');
       else btn.removeAttribute('aria-current');
     });
     el.onclick=null;el.onchange=null;
@@ -340,6 +341,7 @@
     else if(view==='chat') window.JChat.render(el,getContext());
     else if(view==='categories') window.JCategories.render(el,getContext());
     else if(view==='team') window.JTeam.render(el,getContext());
+    else if(view==='teamAreas') window.JTeam.renderDirectory(el,getContext());
     else window.JInsights.render(el,getContext(),view);
     if(session?.mode==='cloud') window.JChatWidget.update(view,getContext());
     updateContext(el); renderCalendar(); updateProfile(); updateStatus(); updateDateTools();

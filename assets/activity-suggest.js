@@ -12,7 +12,7 @@
     const unique = new Map();
     for (const task of state.tasks) {
       const title = (task.title || '').trim();
-      if (!title || task.kind === 'space') continue;
+      if (!title || task.kind === 'space' || task.meeting) continue;
       const search = normalize(title);
       const goalId = goals.has(task.goalId) ? task.goalId : '';
       const category = categories.has(task.category) ? task.category : fallback;
@@ -88,7 +88,7 @@
     function update(field) {
       close();
       if (!eligible(field) || !field.value.trim()) return;
-      items ??= history(state);
+      items ??= history(typeof state === 'function' ? state() : state);
       found = matches(items,field.value);
       if (!found.length) return;
       input = field;
@@ -117,7 +117,11 @@
       if (field && item && eligible(field)) apply(field,item.details);
     }
 
-    dialog.addEventListener('focusin', event => { if (eligible(event.target)) prepare(event.target); });
+    dialog.addEventListener('focusin', event => {
+      if (!eligible(event.target)) return;
+      items = null;
+      prepare(event.target);
+    });
     dialog.addEventListener('focusout', event => { if (input === event.target) close(); });
     dialog.addEventListener('input', event => { if (!event.isComposing) update(event.target); });
     dialog.addEventListener('compositionend', event => update(event.target));

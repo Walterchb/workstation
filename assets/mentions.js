@@ -41,7 +41,7 @@
       if (ref.start < end) continue;
       const hint = esc(badgeText(ref));
       html += esc(text.slice(end,ref.start))+'<mark class="jmention-tag" data-mention-kind="'+ref.kind+
-        '" title="'+hint+'" aria-description="'+hint+'">'+esc(text.slice(ref.start,ref.end))+'</mark>';
+        '" aria-description="'+hint+'">'+esc(text.slice(ref.start,ref.end))+'</mark>';
       end = ref.end;
     }
     return html+esc(text.slice(end));
@@ -126,10 +126,12 @@
   function matches(entries, query) {
     const normalized = fold(query), terms = normalized.split(' ').filter(Boolean);
     return entries.filter(entry => {
-      const haystack = fold(entry.name+' '+(entry.areaName || ''));
+      const scope = entry.scope === 'external' ? 'externa' : 'interna';
+      const haystack = fold([entry.name,entry.areaName,entry.role,scope].filter(Boolean).join(' '));
       return !entry.archived && terms.every(term => haystack.includes(term));
     }).sort((a,b) => Number(fold(b.name).startsWith(normalized)) - Number(fold(a.name).startsWith(normalized)) ||
-      a.name.localeCompare(b.name,'es') || (a.areaName || '').localeCompare(b.areaName || '','es'));
+      a.name.localeCompare(b.name,'es') || (a.areaName || '').localeCompare(b.areaName || '','es') ||
+      Number(a.scope === 'external') - Number(b.scope === 'external'));
   }
 
   function bind(dialog, opts) {
@@ -276,15 +278,16 @@
         const name = document.createElement('strong'), type = document.createElement('span');
         glyph.className = 'jmention-glyph';
         glyph.setAttribute('aria-hidden','true');
-        glyph.innerHTML = window.JUI.icon(entry.kind === 'area' ? 'building' : 'user',16);
+        glyph.innerHTML = window.JUI.icon(entry.kind === 'area' ? 'building' : 'user',15);
         name.textContent = entry.name;
         type.className = 'jmention-type';
-        type.textContent = entry.kind === 'area' ? 'Área' : 'Persona';
+        type.textContent = entry.kind === 'area' ? (entry.scope === 'external' ? 'Área externa' : 'Área interna') : 'Persona';
         copy.className = 'jmention-choice';
         copy.append(name);
         if (entry.kind === 'person' && entry.areaName) {
           const area = document.createElement('small');
-          area.textContent = entry.areaName;
+          const nameWithScope = entry.scope === 'external' ? entry.areaName+' (externa)' : entry.areaName;
+          area.textContent = [entry.role,nameWithScope].filter(Boolean).join(' · ');
           copy.append(area);
         }
         row.append(glyph,copy,type);

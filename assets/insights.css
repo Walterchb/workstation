@@ -319,7 +319,6 @@
   display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 12px;
 }
 .ji-activity-browser > header { justify-content: space-between; margin: 0 0 9px; }
-.ji-activity-browser h3 { font-size: .9rem; font-weight: 750; }
 .ji-history-totals, .ji-activity-summary, .ji-log-meta, .ji-log-empty { color: var(--muted); font-size: .76rem; }
 .ji-goal-sheet-link, .ji-open-log {
   display: inline-flex; align-items: center; gap: 4px; color: var(--teal-deep);
@@ -335,36 +334,19 @@
 .ji-activity-group > summary strong {
   font-size: .84rem; line-height: 1.4; font-weight: 650; overflow-wrap: anywhere;
 }
-.ji-activity-heading { display: grid; gap: 2px; min-width: 0; }
-.ji-activity-peek { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #425865; font-size: .78rem; }
-.ji-activity-peek > span:first-child { color: var(--muted); font-size: .73rem; font-weight: 600; margin-inline-end: 4px; }
-.ji-activity-group[open] .ji-activity-peek { display: none; }
 .ji-activity-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-variant-numeric: tabular-nums; }
 .ji-activity-summary > span { white-space: nowrap; }
 .ji-activity-group[open] > summary { border-bottom: 1px solid var(--line); background: #f5f9f8; }
 .ji-record-timeline { padding: 12px 16px 9px; }
-.ji-handoff {
-  padding: 10px 13px 12px; border: 1px solid #d1e2df; border-inline-start: 3px solid #287977;
-  border-radius: 4px; background: #f4f9f8;
-}
-.ji-handoff > header { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
-.ji-handoff h4, .ji-timeline-heading { font-size: .84rem; font-weight: 750; line-height: 1.4; margin: 0; }
-.ji-handoff h4 { color: #175654; }
-.ji-handoff-columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap: 10px 18px; }
-.ji-handoff-columns > div { min-width: 0; }
-.ji-handoff-note, .ji-handoff-next { min-width: 0; }
-.ji-handoff-note + .ji-handoff-note, .ji-handoff-next + .ji-handoff-next { margin-top: 7px; }
-.ji-handoff-note > span, .ji-handoff-next > span { color: #48636b; font-size: .74rem; font-weight: 650; }
-.ji-handoff-note p, .ji-handoff-next p { margin: 2px 0 0; font-size: .86rem; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
-.ji-handoff-hint { color: #455964; font-size: .79rem; margin: 4px 0 0; overflow-wrap: anywhere; }
-.ji-handoff-hint:first-child { margin-top: 0; }
-.ji-timeline-heading { margin: 13px 0 0; }
-.ji-log-day { display: grid; grid-template-columns: minmax(6rem,7.7rem) minmax(0,1fr); gap: 12px; }
+.ji-kpis.ji-goal-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.ji-kpis.ji-goal-kpis > .ji-metric:last-child { grid-column: auto; }
 .ji-log-day + .ji-log-day { border-top: 1px solid var(--line); }
-.ji-log-day h4 { margin: 12px 0 0; font-size: .8rem; line-height: 1.5; font-weight: 700; }
-.ji-log-day ul { list-style: none; margin: 0; padding: 0; }
-.ji-log-item { padding: 9px 0 12px; }
+.ji-log-day h4 { margin: 8px 0 0; font-size: .82rem; line-height: 1.5; font-weight: 700; }
+.ji-log-day ol { list-style: none; margin: 0; padding: 0; }
+.ji-log-item { display:grid; grid-template-columns: minmax(1.6rem,max-content) minmax(0,1fr); gap: 9px; padding: 6px 0 11px; }
 .ji-log-item + .ji-log-item { border-top: 1px dashed var(--line); }
+.ji-log-number { align-self: start; padding-top: 5px; color: var(--muted); font-size: .79rem; line-height: 1.3; font-weight: 650; font-variant-numeric: tabular-nums; }
+.ji-log-entry { min-width:0; }
 .ji-log-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .ji-log-meta > span:first-child { color: #344f5e; font-variant-numeric: tabular-nums; }
 .ji-log-meta .ji-scheduled { color: #3c617e; font-weight: 650; }
@@ -390,12 +372,35 @@
   .ji-activity-group > summary { grid-template-columns: auto minmax(0, 1fr); padding: 9px 8px; gap: 2px 4px; }
   .ji-activity-summary { grid-column: 2; font-size: .72rem; }
   .ji-record-timeline { padding: 3px 9px 6px; }
-  .ji-log-day { display: block; }
   .ji-log-day h4 { margin: 10px 0 0; }
   .ji-log-item { padding: 4px 0 9px; }
   .ji-log-meta { gap: 2px 6px; }
-  .ji-handoff { padding: 9px; }
+  .ji-log-item { grid-template-columns: minmax(1rem,max-content) minmax(0,1fr); gap: 4px; }
   .ji-log-evidence { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
   .ji-log-evidence > div + div { padding-inline-start: 8px; }
   .ji-log-evidence dt { margin-bottom: 2px; }
+}
+
+.ji-record-detail { width: min(620px,calc(100% - 24px)); }
+.ji-record-detail > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.ji-record-detail > header > div { min-width: 0; }
+.ji-record-detail header span, .ji-record-detail time, .ji-record-detail dt, .ji-record-id { color: var(--muted); font-size: .8rem; }
+.ji-record-detail header h2 { margin: 4px 0; font-size: 1.2rem; overflow-wrap: anywhere; }
+.ji-record-detail header .icon-btn { flex: none; }
+.ji-record-body { padding: 16px 20px; }
+.ji-record-body dl { margin: 0 0 16px; }
+.ji-record-facts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px 16px; }
+.ji-record-detail dd { margin: 3px 0 0; font-size: .88rem; line-height: 1.5; overflow-wrap: anywhere; }
+.ji-record-text { display: grid; gap: 12px; padding-block: 13px; border-block: 1px solid var(--line); }
+.ji-record-text dd { white-space: pre-wrap; }
+.ji-record-times { border-collapse: collapse; width: 100%; font-size: .83rem; font-variant-numeric: tabular-nums; }
+.ji-record-times caption { text-align: left; font-weight: 700; margin-bottom: 5px; }
+.ji-record-times :is(th,td) { padding: 5px 0; text-align: left; border-bottom: 1px solid var(--line); }
+.ji-record-times :is(th,td):last-child { text-align: right; }
+.ji-record-times thead { color: var(--muted); }
+.ji-record-times tfoot th { font-weight: 600; }
+.ji-record-id { margin: 14px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .ji-record-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .ji-record-body, .ji-record-detail > header { padding: 12px 14px; }
 }

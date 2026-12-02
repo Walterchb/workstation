@@ -70,6 +70,9 @@
               <label class="je-field je-wide" data-activity-field><span>Objetivo general</span><select name="goalId"><option value="">Sin objetivo</option>${goalOptions}</select></label>
               <label class="je-field" data-activity-field><span>Categoría</span><select name="category">${categoryOptions}</select></label>
               <label class="je-field" data-activity-field><span>Origen</span><select name="origin">${selectOptions(origins,activity.origin)}</select></label>
+              <label class="je-check je-wide" data-activity-field title="Excluir de las sugerencias de título y de Reutilizar">
+                <input name="meeting" type="checkbox"${activity.meeting ? ' checked' : ''}><span>Reunión</span>
+              </label>
             </div>
           </section>
           <section id="je-log" data-panel="log" role="tabpanel" aria-labelledby="je-log-tab">
@@ -202,10 +205,12 @@
     }
 
     function readActivity() {
-      return window.JMentions.trimTask({...activity, title:fields.title.value.trim(), context:fields.context.value,
+      const updated = window.JMentions.trimTask({...activity, title:fields.title.value.trim(), context:fields.context.value,
         date:fields.date.value, priority:fields.priority.value, category:fields.category.value,
         origin:fields.origin.value, kind:fields.kind.value, goalId:fields.kind.value === 'space' ? '' : fields.goalId.value, status:fields.status.value,
         done:fields.done.checked, comment:fields.comment.value, mentions:mentionRefs, segments:readSegments()});
+      model.setMeeting(updated, fields.meeting.checked);
+      return updated;
     }
 
     function validFields() {
@@ -258,6 +263,7 @@
         following = model.task({title:updated.title, context:updated.context, goalId:updated.goalId, kind:updated.kind,
           category:model.categoryForNewTask(ctx.state,updated.category), priority:updated.priority, origin:'Planificada', date:fields.nextDate.value,
           status:'Pendiente',done:false,comment:'',segments:[]});
+        model.setMeeting(following, updated.meeting);
         window.JMentions.copy(updated,following);
       }
       function apply(state) {

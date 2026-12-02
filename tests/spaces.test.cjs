@@ -57,3 +57,24 @@ test('Las hojas copiadas para Excel conservan el tipo y aceptan también las och
   assert.throws(() => sheet.paste(draft,0,0,[[...header,'Tipo de fila'],[...values,'x']]), /Tipo de fila/);
   assert.deepEqual(draft.rows,snapshot);
 });
+
+test('La casilla de reunión se guarda, viaja al copiar la fila completa y se limpia al convertirla en espacio', () => {
+  const state = model.empty();
+  const draft = sheet.createDraft(state,date);
+  const row = sheet.insertRow(draft,0);
+  model.setMeeting(row,true);
+  assert.equal(sheet.isUnused(draft,row),false);
+  row.title='Revisión';
+  const header=['Estado','Actividades','Contexto','Hecho','Hora de inicio','Hora de cierre','Duración','Comentarios','Tipo de fila'];
+  function pasteAs(index,type) {
+    sheet.paste(draft,index,0,[header,['Pendiente','Revisión','','No','','','','',type]]);
+  }
+  pasteAs(1,'Reunión');
+  sheet.applyDay(state,draft);
+  assert.deepEqual(state.tasks.map(item=>item.meeting),[true,true]);
+  const edit = sheet.createDraft(state,date);
+  sheet.paste(edit,0,0,[header,['Pendiente','Almuerzo','','No','','','','','Espacio sin objetivo'],
+    ['Pendiente','Revisión','','No','','','','','Actividad']]);
+  sheet.applyDay(state,edit);
+  assert.deepEqual(state.tasks.map(item=>[item.kind,item.meeting]),[['space',undefined],['activity',undefined]]);
+});
