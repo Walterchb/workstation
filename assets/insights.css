@@ -335,23 +335,45 @@
 .ji-activity-group > summary strong {
   font-size: .84rem; line-height: 1.4; font-weight: 650; overflow-wrap: anywhere;
 }
+.ji-activity-heading { display: grid; gap: 2px; min-width: 0; }
+.ji-activity-peek { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #425865; font-size: .78rem; }
+.ji-activity-peek > span:first-child { color: var(--muted); font-size: .73rem; font-weight: 600; margin-inline-end: 4px; }
+.ji-activity-group[open] .ji-activity-peek { display: none; }
 .ji-activity-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-variant-numeric: tabular-nums; }
 .ji-activity-summary > span { white-space: nowrap; }
 .ji-activity-group[open] > summary { border-bottom: 1px solid var(--line); background: #f5f9f8; }
-.ji-record-timeline { padding: 4px 16px 8px; }
-.ji-log-day { display: grid; grid-template-columns: minmax(6.5rem, 8rem) minmax(0, 1fr); gap: 10px; }
+.ji-record-timeline { padding: 12px 16px 9px; }
+.ji-handoff {
+  padding: 10px 13px 12px; border: 1px solid #d1e2df; border-inline-start: 3px solid #287977;
+  border-radius: 4px; background: #f4f9f8;
+}
+.ji-handoff > header { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+.ji-handoff h4, .ji-timeline-heading { font-size: .84rem; font-weight: 750; line-height: 1.4; margin: 0; }
+.ji-handoff h4 { color: #175654; }
+.ji-handoff-columns { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap: 10px 18px; }
+.ji-handoff-columns > div { min-width: 0; }
+.ji-handoff-note, .ji-handoff-next { min-width: 0; }
+.ji-handoff-note + .ji-handoff-note, .ji-handoff-next + .ji-handoff-next { margin-top: 7px; }
+.ji-handoff-note > span, .ji-handoff-next > span { color: #48636b; font-size: .74rem; font-weight: 650; }
+.ji-handoff-note p, .ji-handoff-next p { margin: 2px 0 0; font-size: .86rem; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
+.ji-handoff-hint { color: #455964; font-size: .79rem; margin: 4px 0 0; overflow-wrap: anywhere; }
+.ji-handoff-hint:first-child { margin-top: 0; }
+.ji-timeline-heading { margin: 13px 0 0; }
+.ji-log-day { display: grid; grid-template-columns: minmax(6rem,7.7rem) minmax(0,1fr); gap: 12px; }
 .ji-log-day + .ji-log-day { border-top: 1px solid var(--line); }
-.ji-log-day h4 { margin: 12px 0 0; font-size: .83rem; font-weight: 710; }
+.ji-log-day h4 { margin: 12px 0 0; font-size: .8rem; line-height: 1.5; font-weight: 700; }
 .ji-log-day ul { list-style: none; margin: 0; padding: 0; }
-.ji-log-item { padding: 9px 0 11px; }
+.ji-log-item { padding: 9px 0 12px; }
 .ji-log-item + .ji-log-item { border-top: 1px dashed var(--line); }
 .ji-log-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
 .ji-log-meta > span:first-child { color: #344f5e; font-variant-numeric: tabular-nums; }
-.ji-open-log { margin-left: auto; }
-.ji-log-evidence { display: grid; gap: 7px; margin: 5px 0 0; }
-.ji-log-evidence > div { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr); gap: 5px; }
-.ji-log-evidence dt { color: #556c76; font-weight: 650; font-size: .76rem; }
-.ji-log-evidence dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; line-height: 1.45; }
+.ji-log-meta .ji-scheduled { color: #3c617e; font-weight: 650; }
+.ji-open-log { margin-inline-start: auto; }
+.ji-log-evidence { display: grid; grid-template-columns: minmax(0,2fr) minmax(0,3fr); gap: 12px; margin: 4px 0 0; }
+.ji-log-evidence > div + div { padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
+.ji-log-evidence dt { color: #526572; font-size: .75rem; font-weight: 650; margin: 0 0 3px; }
+.ji-log-evidence dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; line-height: 1.5; }
+.ji-field-empty { color: #73838c; }
 .ji-log-empty { margin: 5px 0; line-height: 1.45; }
 .ji-activity-browser :is(summary,button):focus-visible, .ji-goal-link:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
 @media (hover: hover) {
@@ -372,6 +394,8 @@
   .ji-log-day h4 { margin: 10px 0 0; }
   .ji-log-item { padding: 4px 0 9px; }
   .ji-log-meta { gap: 2px 6px; }
-  .ji-log-evidence > div { display: block; }
+  .ji-handoff { padding: 9px; }
+  .ji-log-evidence { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 8px; }
+  .ji-log-evidence > div + div { padding-inline-start: 8px; }
   .ji-log-evidence dt { margin-bottom: 2px; }
 }

@@ -149,7 +149,7 @@
         dd.textContent=value;
       });
       facts.hidden=!values.some(Boolean);
-      note.textContent=task?.comment?.trim() ? task.comment : '';
+      note.innerHTML=task?.comment?.trim() ? window.JMentions.render(task,'comment') : '';
       comment.hidden=!note.textContent;
       info.scrollTop=0;
       popup.style.setProperty('--event-accent',slot.node.style.getPropertyValue('--event-accent'));

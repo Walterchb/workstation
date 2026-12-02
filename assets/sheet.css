@@ -185,9 +185,29 @@ html:has(dialog.jsheet[open]) { overflow: hidden; }
 .jsheet-table .jsheet-row-selected th .jsheet-between { color: white; }
 .jsheet-table :is(textarea,select,input[type=time]) { display: block; width: 100%; max-width: none; font: inherit; color: #183d4d; line-height: 1.35; border: 1px solid transparent; border-radius: 0; background-color: transparent; }
 .jsheet-table textarea { padding: 8px; min-height: 47px; height: 100%; resize: vertical; }
+.jsheet[data-fit-content] .jsheet-table textarea[data-col] {
+  min-height: max(var(--jsheet-min-row-height,47px),var(--jsheet-content-height,0px));
+  overflow-y: hidden;
+}
+.jsheet[data-mode=plan] { --jsheet-min-row-height: 49px; }
+.jsheet .jsheet-table textarea.jsheet-height-probe {
+  position: absolute; inset: 0 auto auto 0; visibility: hidden; pointer-events: none;
+  height: 0; min-height: 0; max-height: none; overflow: hidden; resize: none;
+}
+.jsheet-tools [data-fit-rows][aria-pressed=true] { background: #e5f1ed; border-color: #bbd5c9; color: #065e52; }
 /* Una celda enfocada con las flechas recibe comandos de hoja. El caret aparece
    cuando el texto realmente admite inserción en la posición indicada. */
 .jsheet .jsheet-table textarea:focus:not(.jsheet-editing) { caret-color: transparent; }
+.jsheet .jsheet-table :is(input,select,output)[data-col]:not(.jsheet-editing),
+.jsheet .jsheet-table textarea:read-only,
+.jsheet-table td:has(> textarea:read-only) {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='23' height='23' viewBox='0 0 23 23'%3E%3Cpath d='M9 2h5v7h7v5h-7v7H9v-7H2V9h7z' fill='white' stroke='%23304853' stroke-width='1.4'/%3E%3C/svg%3E") 11 11, crosshair;
+}
+.jsheet-table textarea { touch-action: manipulation; }
+.jsheet-table textarea.jsheet-editing { cursor: text; }
+@media (any-pointer:fine) and (forced-colors:none) {
+  .jsheet-table textarea.jsheet-editing { cursor: url("./icons/text-cursor.svg") 9 11, text; }
+}
 .jsheet-table td.jsheet-c-title textarea { font-weight: 650; }
 .jsheet-space-label { display: inline-block; margin: 5px 8px 0; padding: 1px 6px; border-radius: 3px; background: #f2eadb; color: #765221; font-size: .68rem; font-weight: 700; }
 .jsheet-table textarea::placeholder { color: #70838a; font-weight: 450; }

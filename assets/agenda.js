@@ -181,7 +181,7 @@
     const done = `<label class="jd-done"><input type="checkbox" data-jd-field="done" ${attrs} aria-label="Hecho: ${taskName}" ${task.done ? "checked" : ""} ${disabled ? "disabled" : ""}></label>`;
     return '<div class="jd-event-fields">' + headers.map(([key,label]) => {
       const content = key === "status" ? status : key === "done" ? done :
-        `<span class="jd-field-value" title="${esc(values[key])}">${esc(values[key])}</span>`;
+        `<span class="jd-field-value" title="${esc(values[key])}">${key === "comments" && task.comment ? window.JMentions.render(task,"comment") : esc(values[key])}</span>`;
       return `<div class="jd-field jd-field-${key}"><span class="jd-field-label">${label}</span>${content}</div>`;
     }).join("") + '</div>';
   }
@@ -189,7 +189,7 @@
   function eventHead(task,entry,place) {
     const name = entry ? task.title + ", " + entryRange(entry) : task.title;
     return `<div class="jd-event-head"><button type="button" class="jd-event-title" data-jd-detail ${identity(task,entry,place)} aria-label="Ver detalle de ${esc(name)}" title="${esc(task.title)}">${task.kind === "space" ? '<span class="jd-space-label">Espacio</span>' : ""}${esc(task.title)}</button>
-      ${task.context ? `<p class="jd-event-context" title="${esc(task.context)}"><span>${esc(task.context)}</span></p>` : ""}</div>`;
+      ${task.context ? `<p class="jd-event-context" title="${esc(task.context)}"><span>${window.JMentions.render(task,"context")}</span></p>` : ""}</div>`;
   }
 
   function lineBudget(height,content,entry) {
@@ -279,8 +279,8 @@
     probe.className = "jd-measure";
     probe.setAttribute("aria-hidden","true");
     probe.innerHTML = entries.map(({task}) => `<div class="jd-probe-card"><div class="jd-probe-title">${esc(task.title)}</div><i class="jd-probe-control"></i>
-      ${task.context ? `<div class="jd-probe-context">${esc(task.context)}</div>` : ""}
-      ${task.comment ? `<div class="jd-probe-comment">${esc(task.comment)}</div>` : ""}</div>`).join("");
+      ${task.context ? `<div class="jd-probe-context">${window.JMentions.render(task,"context")}</div>` : ""}
+      ${task.comment ? `<div class="jd-probe-comment">${window.JMentions.render(task,"comment")}</div>` : ""}</div>`).join("");
     grid.append(probe);
     try {
       return [...probe.children].map((card,i) => {
@@ -409,7 +409,7 @@
     dialog.setAttribute("style",taskPaint(task,goals));
     dialog.innerHTML = `<header class="jd-detail-heading"><h2 id="jd-detail-title">${esc(task.title)}</h2><button type="button" class="jd-detail-close icon-btn" aria-label="Cerrar detalle">${ctx.icon("x",17)}</button></header>
       <div class="jd-detail-sub">${meta.map(value=>"<span>"+esc(value)+"</span>").join(" · ")}</div>
-      <p class="jd-detail-context">${esc(task.context || "Sin contexto registrado.")}</p>${taskFields(task,entry,"detail")}
+      <p class="jd-detail-context">${task.context ? window.JMentions.render(task,"context") : "Sin contexto registrado."}</p>${taskFields(task,entry,"detail")}
       <div class="jd-detail-actions">${mode === "week" ? '<button type="button" class="btn" data-from-week>Abrir jornada</button>' : ""}
       <button type="button" class="btn" data-edit-this ${fieldsDisabled() ? "disabled" : ""}>${ctx.icon("pencil",15)} Editar ${task.kind === "space" ? "espacio" : "actividad"}</button></div>`;
     dialog.querySelector(".jd-detail-close").onclick = closeDetail;

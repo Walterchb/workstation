@@ -29,6 +29,50 @@
       .sort((a,b)=>a.start-b.start);
   }
 
+  function badgeText(ref) {
+    return ref.kind === 'area' ? 'Área' : ref.areaName ? 'Persona · '+ref.areaName : 'Persona';
+  }
+
+  // Los offsets corresponden al texto original. Un @ escrito a mano puede coincidir con un nombre real.
+  function render(task, field) {
+    const text = task[field] || '', esc = window.JUI.esc;
+    let html = '', end = 0;
+    for (const ref of forField(task,field)) {
+      if (ref.start < end) continue;
+      const hint = esc(badgeText(ref));
+      html += esc(text.slice(end,ref.start))+'<mark class="jmention-tag" data-mention-kind="'+ref.kind+
+        '" title="'+hint+'" aria-description="'+hint+'">'+esc(text.slice(ref.start,ref.end))+'</mark>';
+      end = ref.end;
+    }
+    return html+esc(text.slice(end));
+  }
+
+  function copyTypography(node, layer) {
+    const style = getComputedStyle(node);
+    for (const prop of ['fontFamily','fontSize','fontWeight','fontStyle','fontStretch','lineHeight','letterSpacing',
+      'wordSpacing','textIndent','textAlign','textTransform','direction','tabSize','paddingTop','paddingRight',
+      'paddingBottom','paddingLeft','whiteSpace','wordBreak','overflowWrap']) layer.style[prop] = style[prop];
+  }
+
+  // Mide la línea de escritura, incluso si la celda autoajustada es más alta que la pantalla.
+  function caretBox(node, cell) {
+    if (node.tagName !== 'TEXTAREA') return cell;
+    const measure = document.createElement('div'), point = document.createElement('span');
+    measure.className = 'jmention-measure';
+    measure.setAttribute('aria-hidden','true');
+    copyTypography(node,measure);
+    measure.style.width = node.clientWidth+'px';
+    measure.style.top = cell.top+node.clientTop-node.scrollTop+'px';
+    measure.style.left = cell.left+node.clientLeft-node.scrollLeft+'px';
+    const split = node.selectionEnd;
+    point.textContent = '\u200b';
+    measure.append(node.value.slice(0,split),point,node.value.slice(split));
+    node.closest('dialog').append(measure);
+    const rect = point.getBoundingClientRect();
+    measure.remove();
+    return rect;
+  }
+
   function copy(from, to) {
     const shared = fields.filter(field => from[field] === to[field]);
     const refs = (to.mentions || []).filter(ref => !shared.includes(ref.field));
@@ -100,6 +144,60 @@
     let fieldNode = null, choices = [], selected = 0, applying = false;
     const before = new WeakMap(), previous = new WeakMap();
 
+    // Sobre el textarea nativo sólo se dibujan los fondos de las menciones. El propio
+    // control conserva el texto, el cursor, la selección, el scroll y el tirador de altura.
+    const mirrors = new Map();
+    const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
+      for (const {target} of entries) {
+        if (target.isConnected) fitMirror(target);
+        else removeMirror(target);
+      }
+      if (fieldNode) position();
+    }) : null;
+
+    function removeMirror(node) {
+      const mirror = mirrors.get(node);
+      if (!mirror) return;
+      resize?.unobserve(node);
+      mirror.remove();
+      mirrors.delete(node);
+      node.parentElement?.classList.remove('jmention-host');
+    }
+
+    function fitMirror(node) {
+      const mirror = mirrors.get(node);
+      if (!mirror) return;
+      copyTypography(node,mirror);
+      mirror.style.width = node.clientWidth+'px';
+      mirror.style.height = node.clientHeight+'px';
+      mirror.style.left = (node.offsetLeft+node.clientLeft)+'px';
+      mirror.style.top = (node.offsetTop+node.clientTop)+'px';
+      mirror.scrollLeft = node.scrollLeft;
+      mirror.scrollTop = node.scrollTop;
+    }
+
+    function refresh(node) {
+      if (node.tagName !== 'TEXTAREA') return;
+      const field = opts.field(node);
+      const task = field && {[field]:node.value, mentions:opts.read(node)};
+      if (!task || !forField(task,field).length) { removeMirror(node); return; }
+      let mirror = mirrors.get(node);
+      if (!mirror) {
+        mirror = document.createElement('span');
+        mirror.className = 'jmention-mirror';
+        mirror.setAttribute('aria-hidden','true');
+        node.parentElement.classList.add('jmention-host');
+        node.after(mirror);
+        mirrors.set(node,mirror);
+        resize?.observe(node);
+      }
+      const markup = render(task,field)+'\u200b';
+      if (mirror._markup === markup) return;
+      mirror.innerHTML = markup;
+      mirror._markup = markup;
+      fitMirror(node);
+    }
+
     function close() {
       if (fieldNode) {
         fieldNode.removeAttribute('aria-activedescendant');
@@ -115,14 +213,19 @@
       const cell = fieldNode.getBoundingClientRect(), host = dialog.getBoundingClientRect(), vp = window.visualViewport;
       const top = Math.max(vp?.offsetTop || 0,host.top)+5;
       const bottom = Math.min(vp ? vp.height + vp.offsetTop : innerHeight,host.bottom)-5;
-      if (cell.bottom <= top || cell.top >= bottom || cell.left >= host.right || cell.right <= host.left) { close(); return; }
-      const width = Math.min(Math.max(cell.width,260),host.width-12,360);
+      const clip = fieldNode.closest?.('.jsheet-scroll, .je-body')?.getBoundingClientRect() || host;
+      const visibleTop = Math.max(top,cell.top,clip.top), visibleBottom = Math.min(bottom,cell.bottom,clip.bottom);
+      if (visibleTop >= visibleBottom || cell.left >= clip.right || cell.right <= clip.left) { close(); return; }
+      const caret = caretBox(fieldNode,cell);
+      const anchorTop = Math.min(visibleBottom,Math.max(visibleTop,caret.top));
+      const anchorBottom = Math.min(visibleBottom,Math.max(visibleTop,caret.bottom));
+      const width = Math.min(Math.max(cell.width,285),host.width-12,360);
       list.style.width = width+'px';
       list.style.left = Math.min(Math.max(cell.left,host.left+6),host.right-width-6)+'px';
-      const below = bottom-cell.bottom-3, above = cell.top-top-3;
+      const below = bottom-anchorBottom-5, above = anchorTop-top-5;
       const up = below < Math.min(list.scrollHeight,170) && above > below;
-      list.style.maxHeight = Math.max(0,Math.min(260,up ? above : below))+'px';
-      list.style.top = (up ? cell.top-3-list.offsetHeight : cell.bottom+3)+'px';
+      list.style.maxHeight = Math.max(0,Math.min(280,up ? above : below))+'px';
+      list.style.top = (up ? anchorTop-5-list.offsetHeight : anchorBottom+5)+'px';
     }
 
     function highlight(index) {
@@ -131,8 +234,11 @@
       const active = list.children[index];
       active.setAttribute('aria-selected','true');
       fieldNode.setAttribute('aria-activedescendant',active.id);
-      if (index) active.scrollIntoView({block:'nearest'});
-      else list.scrollTop = 0;
+      if (!index) list.scrollTop = 0;
+      else if (active.offsetTop < list.scrollTop) list.scrollTop = active.offsetTop;
+      else if (active.offsetTop+active.offsetHeight > list.scrollTop+list.clientHeight) {
+        list.scrollTop = active.offsetTop+active.offsetHeight-list.clientHeight;
+      }
     }
 
     function show(node) {
@@ -166,10 +272,22 @@
         row.dataset.mentionIndex = String(index);
         row.dataset.mentionKind = entry.kind;
         row.dataset.mentionId = entry.id;
-        const name = document.createElement('strong'), hint = document.createElement('small');
+        const glyph = document.createElement('span'), copy = document.createElement('span');
+        const name = document.createElement('strong'), type = document.createElement('span');
+        glyph.className = 'jmention-glyph';
+        glyph.setAttribute('aria-hidden','true');
+        glyph.innerHTML = window.JUI.icon(entry.kind === 'area' ? 'building' : 'user',16);
         name.textContent = entry.name;
-        hint.textContent = entry.kind === 'area' ? 'Área' : 'Persona · '+entry.areaName;
-        row.append(name,hint);
+        type.className = 'jmention-type';
+        type.textContent = entry.kind === 'area' ? 'Área' : 'Persona';
+        copy.className = 'jmention-choice';
+        copy.append(name);
+        if (entry.kind === 'person' && entry.areaName) {
+          const area = document.createElement('small');
+          area.textContent = entry.areaName;
+          copy.append(area);
+        }
+        row.append(glyph,copy,type);
         return row;
       }));
       highlight(0);
@@ -194,6 +312,7 @@
       refs.push(ref);
       opts.write(node,refs);
       previous.set(node,node.value);
+      refresh(node);
       before.delete(node);
       node.focus({preventScroll:true});
       applying = true;
@@ -216,6 +335,7 @@
       const refs = opts.read(node) || [];
       if (was !== undefined && refs.some(ref => ref.field===field)) opts.write(node,rebase(refs,field,was,node.value,saved));
       previous.set(node,node.value);
+      refresh(node);
       if (!e.isComposing) show(node);
       else close();
     },true);
@@ -241,19 +361,26 @@
       const row = e.target.closest('[data-mention-index]');
       if (row) choose(Number(row.dataset.mentionIndex));
     });
-    dialog.addEventListener('scroll',e => { if (fieldNode && e.target !== list) position(); },true);
+    dialog.addEventListener('scroll',e => {
+      const mirror = mirrors.get(e.target);
+      if (mirror) { mirror.scrollLeft = e.target.scrollLeft; mirror.scrollTop = e.target.scrollTop; }
+      if (fieldNode && (e.target === fieldNode || e.target.contains?.(fieldNode))) position();
+    },true);
     window.addEventListener('resize',position);
     window.visualViewport?.addEventListener('resize',position);
     window.visualViewport?.addEventListener('scroll',position);
     function destroy() {
       close();
+      resize?.disconnect();
+      for (const mirror of mirrors.values()) mirror.remove();
+      mirrors.clear();
       window.removeEventListener('resize',position);
       window.visualViewport?.removeEventListener('resize',position);
       window.visualViewport?.removeEventListener('scroll',position);
     }
     dialog.addEventListener('close',destroy,{once:true});
-    return {close,destroy};
+    return {close,refresh,destroy};
   }
 
-  globalThis.JMentions = Object.freeze({bind,cleanTask,forField,trimTask,copy,rebase,token,matches});
+  globalThis.JMentions = Object.freeze({bind,render,cleanTask,forField,trimTask,copy,rebase,token,matches});
 })();

@@ -136,6 +136,8 @@
       fields.comment.placeholder = space ? 'Comentario del espacio' : 'Ej. Solicité el reporte a @Tesorería.';
       dialog.querySelector('#je-heading').textContent = space ? (existing ? 'Editar espacio' : 'Nuevo espacio') :
         (existing ? 'Editar actividad' : 'Nueva actividad');
+      mentionMenu.refresh(fields.context);
+      mentionMenu.refresh(fields.comment);
       if (!existing) saveButton.textContent = space ? 'Crear espacio' : 'Crear actividad';
     }
     if (!existing) {

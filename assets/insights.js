@@ -517,18 +517,40 @@
     const byName = new Map(catalog.map(c => [c.title, c]));
     const mixed = {key:'mixed', title:'Varias categorías', color:neutral};
     const unassigned = {key:'unassigned', title:'Sin categoría', color:neutral};
-    const entries = new Map(state.goals.map(goal => [goal.id, {goal, tasks:[], activities:new Map(), taskCategories:new Set()}]));
+    const entries = new Map(state.goals.map(goal => [goal.id, {goal, tasks:[], activities:new Map(), taskCategories:new Set(), minutes:0, days:new Set()}]));
+    const now = new Date();
+    const cutoff = model().today(now) + ' ' + model().timeNow(now);
     for (const task of state.tasks) {
       const entry = entries.get(task.goalId);
       if (task.kind === 'space' || !entry) continue;
-      entry.tasks.push(task);
-      const key = task.title.normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('es-PE');
-      if (!entry.activities.has(key)) entry.activities.set(key, {key, title:task.title.trim(), records:[], lastDate:task.date});
-      const activity = entry.activities.get(key);
-      activity.records.push(task);
-      if (activity.lastDate < task.date) activity.lastDate = task.date;
+      // La clasificación histórica del objetivo también puede venir de una actividad planificada.
       const category = byName.get(task.category);
       if (category) entry.taskCategories.add(category);
+      if (!task.segments.length) continue;
+
+      const segments = [...task.segments].sort((a,b) => a.start.localeCompare(b.start));
+      const elapsed = segments.filter(s => s.end && task.date + ' ' + s.end <= cutoff);
+      const minutes = model().minutes({segments:elapsed});
+      entry.tasks.push(task);
+      entry.minutes += minutes;
+      if (minutes) entry.days.add(task.date);
+      const key = task.title.normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('es-PE');
+      if (!entry.activities.has(key)) entry.activities.set(key, {key, title:task.title.trim(), records:[], minutes:0, next:null, latest:''});
+      const activity = entry.activities.get(key);
+      const first = segments[0].start;
+      const future = task.date + ' ' + first > cutoff;
+      activity.records.push({record:task, segments, first, end:segments.at(-1).end, future});
+      activity.minutes += minutes;
+      const started = segments.filter(s => task.date + ' ' + s.start <= cutoff).at(-1);
+      if (started) {
+        const stamp = task.date + ' ' + started.start;
+        if (activity.latest < stamp) activity.latest = stamp;
+      }
+      const scheduled = segments.find(s => task.date + ' ' + s.start > cutoff);
+      if (scheduled) {
+        const stamp = task.date + ' ' + scheduled.start;
+        if (!activity.next || stamp < activity.next.stamp) activity.next = {stamp, record:task, segment:scheduled};
+      }
     }
 
     // Sin clasificación explícita, un historial mixto también se encuentra por sus categorías reales.
@@ -552,50 +574,145 @@
     return category.title + (category.archived ? ' (archivada)' : '');
   }
 
+  function recordOrder(a,b) {
+    return a.record.date.localeCompare(b.record.date) || a.first.localeCompare(b.first);
+  }
+
+  // El texto pertenece al registro entero. Si sus tramos se intercalan, las horas no ordenan las anotaciones.
+  function latestEntries(ordered, accepts) {
+    const eligible = ordered.filter(item => !item.future && accepts(item.record));
+    if (!eligible.length) return [];
+    const last = eligible.at(-1);
+    return eligible.filter(item => item.record.date === last.record.date &&
+      (item.first === last.first || !item.end || item.end > last.first));
+  }
+
+  function annotation(record,field,start=0,end=record[field].length) {
+    const render = window.JMentions?.render;
+    const full = record[field];
+    if (!render) return esc(full.slice(start,end));
+    if (start === 0 && end === full.length) return render(record,field);
+    const mentions = (record.mentions || []).filter(ref =>
+      ref.field === field && ref.start >= start && ref.end <= end
+    ).map(ref => ({...ref, start:ref.start-start, end:ref.end-start}));
+    return render({...record, [field]:full.slice(start,end), mentions},field);
+  }
+
+  function annotationExcerpt(record,field,limit,end=record[field].length) {
+    const value = record[field].slice(0,end).trimEnd();
+    if (value.length <= limit) return annotation(record,field,0,value.length);
+    const head = Array.from(value).slice(0,limit-1).join('');
+    const space = head.lastIndexOf(' ');
+    return annotation(record,field,0,space >= head.length-20 ? space : head.length)+'…';
+  }
+
+  function nextStep(text) {
+    // Una indicación explícita al final evita reactivar un pendiente anterior ya atendido.
+    const label = /(?:^|[.!;|•–—\n]\s*)\s*((?:siguientes? pasos?|próximos? pasos?|para retomar|por hacer|pendiente)\s*:\s*[^\n.!?¿]+[.!]?)$/iu;
+    const plain = /(?:^|[.!;•\n]\s*)\s*((?:quedan? pendientes?|queda por|falta por|falta confirmar|falta revisar|falta enviar|a la espera de)\s+[^\n.!?¿]+[.!]?)$/iu;
+    const trimmed = text.trimEnd();
+    // Los puntos internos de dominios o numerales y los que preceden a una cifra no cierran la indicación.
+    const searchable = trimmed.replace(/\.(?=[\p{L}\p{N}]|\s+\p{N})/gu,'·');
+    const tail = label.exec(searchable) || plain.exec(searchable);
+    if (!tail) return null;
+    const start = trimmed.length - tail[1].length;
+    const literal = trimmed.slice(start);
+    const prefix = /^(?:siguientes? pasos?|próximos? pasos?|para retomar|por hacer|pendiente)\s*:\s*/iu.exec(literal);
+    return {start, actionStart:start + (prefix?.[0].length || 0)};
+  }
+
+  function sourceLabel(item) {
+    return esc(shortDate(item.record.date,true)) + ' · ' + esc(item.first);
+  }
+
+  function recordButton(record,ctx,label) {
+    return '<button type="button" class="ji-open-log" data-task="'+esc(record.id)+'" aria-label="Abrir registro de '+
+      esc(record.title)+' del '+esc(shortDate(record.date,true))+'">'+label+' '+ctx.icon('arrow-up-right',13)+'</button>';
+  }
+
+  function handoff(group, ordered, ctx) {
+    const latest = latestEntries(ordered,()=>true);
+    const notes = latestEntries(ordered,r=>r.comment.trim());
+    const current = latest.length === 1 ? latest[0] : null;
+    // El comentario registra el avance. El contexto puede aportar un relevo cuando falta ese comentario.
+    const annotated = current && (current.record.comment.trim() ? 'comment' : current.record.context.trim() ? 'context' : '');
+    const step = annotated && nextStep(current.record[annotated]);
+    const written = latestEntries(ordered,r=>r.context.trim() || r.comment.trim());
+    const notesToShow = [...new Set([...notes,...written])].sort(recordOrder);
+
+    const quotes = notesToShow.map(item => {
+      const field = item.record.comment.trim() ? 'comment' : 'context';
+      const caption = field === 'comment' ? (notes.length > 1 ? 'Comentario' : 'Último comentario') : 'Contexto';
+      const divide = step && item === current && field === annotated;
+      const quote = annotationExcerpt(item.record,field,240,divide ? step.start : undefined);
+      if (!quote.trim()) return '';
+      return '<div class="ji-handoff-note"><span>'+caption+' · '+sourceLabel(item)+'</span><p>'+quote+'</p>'+recordButton(item.record,ctx,'Ver registro fuente')+'</div>';
+    }).join('');
+    const ambiguity = latest.length > 1 || notes.length > 1 || written.length > 1;
+    const guidance = ambiguity ? 'Los tramos se intercalan. Las horas no permiten ordenar las anotaciones de esa jornada.' :
+      current && !annotated ? 'El registro del '+sourceLabel(current)+' no tiene contexto ni comentario.' : '';
+    const next = group.next;
+    const scheduled = next ? '<div class="ji-handoff-next"><span>Siguiente tramo programado</span><p><time datetime="'+esc(next.record.date)+'">'+
+      esc(shortDate(next.record.date,true))+'</time> · '+esc(next.segment.start)+(next.segment.end?'–'+esc(next.segment.end):'')+'</p></div>' : '';
+    const action = step ? '<div class="ji-handoff-next" data-next-step><span>Próximo paso anotado · '+sourceLabel(current)+'</span><p>'+annotation(current.record,annotated,step.actionStart)+'</p>'+(current.record[annotated].slice(0,step.start).trim()?'':recordButton(current.record,ctx,'Ver registro fuente'))+'</div>' : '';
+    const content = quotes || (latest.length ? '' : '<p class="ji-log-empty">El primer tramo comienza en la fecha programada que figura a continuación.</p>');
+    return '<aside class="ji-handoff" data-handoff><header><h4>Para retomar</h4>'+
+      '</header><div class="ji-handoff-columns">'+(content || guidance ? '<div>'+content+(guidance?'<p class="ji-handoff-hint">'+guidance+'</p>':'')+'</div>' : '')+
+      (action || scheduled ? '<div class="ji-handoff-actions">'+action+scheduled+'</div>' : '')+'</div></aside>';
+  }
+
   function recordTimeline(group, ctx) {
+    const ordered = group.records;
     const dates = new Map();
-    for (const record of group.records) {
-      if (!dates.has(record.date)) dates.set(record.date, []);
-      const segments = record.segments.slice().sort((a,b) => a.start.localeCompare(b.start));
-      dates.get(record.date).push({record, segments});
+    for (const item of ordered) {
+      if (!dates.has(item.record.date)) dates.set(item.record.date,[]);
+      dates.get(item.record.date).push(item);
     }
 
-    const days = [...dates.keys()].sort().map(date => {
-      const entries = dates.get(date);
+    const days = [...dates].map(([date,entries]) => {
       const dateLabel = esc(shortDate(date,true));
-      const timed = entries.filter(item => item.segments.length).sort((a,b) =>
-        a.segments[0].start.localeCompare(b.segments[0].start));
-      const untimed = entries.filter(item => !item.segments.length);
-      const items = [...timed, ...untimed].map(({record, segments}) => {
+      const items = entries.map(({record, segments, future}) => {
         const times = segments.map(segment => segment.start + '–' + (segment.end || 'sin cierre')).join(' · ');
-        const context = record.context.trim() ? `<div><dt>Contexto</dt><dd>${esc(record.context)}</dd></div>` : '';
-        const comment = record.comment.trim() ? `<div><dt>Comentario</dt><dd>${esc(record.comment)}</dd></div>` : '';
+        const cells = [['context','Contexto'],['comment','Comentario']].map(([field,title]) =>
+          '<div><dt>'+title+'</dt><dd>'+(record[field].trim()?annotation(record,field):'<span class="ji-field-empty" aria-label="Sin '+title.toLowerCase()+'">—</span>')+'</dd></div>').join('');
         return `<li class="ji-log-item" data-history-record="${esc(record.id)}">
-          <div class="ji-log-meta"><span>${esc(times || 'Sin horario')}</span><span>${esc(record.category)}</span><span>Estado del registro · ${esc(record.status)}</span>${record.done ? '<span>Hecho</span>' : '<span>Sin marcar como hecho</span>'}
-          <button type="button" class="ji-open-log" data-task="${esc(record.id)}" aria-label="Abrir registro de ${esc(record.title)} del ${dateLabel}">Abrir registro ${ctx.icon('arrow-up-right',13)}</button></div>
-          ${context || comment ? `<dl class="ji-log-evidence">${context}${comment}</dl>` : '<p class="ji-log-empty">Sin contexto ni comentario registrado.</p>'}
+          <div class="ji-log-meta"><span>${esc(times)}</span>${future ? '<span class="ji-scheduled">Programado</span>' : ''}<span>${esc(record.category)}</span><span>Estado del registro · ${esc(record.status)}</span>${record.done ? '<span>Hecho</span>' : ''}
+          ${recordButton(record,ctx,'Abrir registro')}</div><dl class="ji-log-evidence">${cells}</dl>
         </li>`;
       }).join('');
       return `<section class="ji-log-day" data-history-date="${esc(date)}"><h4><time datetime="${esc(date)}">${dateLabel}</time></h4><ul>${items}</ul></section>`;
     });
-    return days.join('');
+    return handoff(group,ordered,ctx)+'<h4 class="ji-timeline-heading">Historial por fecha</h4>'+days.join('');
   }
 
   function activityBrowser(entry, ctx, inDirectory) {
     const {goal, activities, tasks} = entry;
     const active = openActivities.get(goal.id);
-    const list = [...activities.values()].sort((a,b) => goalTitleOrder.compare(a.title,b.title)).map(group => {
+    const groups = [...activities.values()].sort((a,b) => b.latest.localeCompare(a.latest) ||
+      (a.next?.stamp || '').localeCompare(b.next?.stamp || '') || goalTitleOrder.compare(a.title,b.title));
+    const list = groups.map(group => {
       const opened = active?.has(group.key);
+      const date = (group.latest || group.next.stamp).slice(0,10);
+      group.records.sort(recordOrder);
+      const written = latestEntries(group.records,r=>r.comment.trim() || r.context.trim());
+      let preview = '';
+      if (written.length === 1) {
+        const record = written[0].record, field = record.comment.trim() ? 'comment' : 'context';
+        const source = field === 'comment' ? 'Comentario' : 'Contexto';
+        preview = '<span class="ji-activity-peek"><span>'+source+' · '+esc(shortDate(record.date,true))+'</span> '+annotationExcerpt(record,field,125)+'</span>';
+      } else if (written.length > 1) {
+        preview = '<span class="ji-activity-peek">'+label(written.length,'anotación','anotaciones')+' del '+esc(shortDate(written[0].record.date,true))+'</span>';
+      }
       return `<details class="ji-activity-group" data-activity-history="${esc(group.key)}"${opened ? ' open' : ''}>
-        <summary>${ctx.icon('chevron-right',15)}<strong>${esc(group.title)}</strong>
-        <span class="ji-activity-summary"><span>${label(group.records.length,'registro','registros')}</span><span>Último registro · <time datetime="${esc(group.lastDate)}">${esc(shortDate(group.lastDate,true))}</time></span></span></summary>
+        <summary>${ctx.icon('chevron-right',15)}<span class="ji-activity-heading"><strong>${esc(group.title)}</strong>${preview}</span>
+        <span class="ji-activity-summary"><span>${label(group.records.length,'registro','registros')}</span><span>${esc(formatTime(group.minutes))}</span><span>${group.latest?'Última jornada':'Programada'} · <time datetime="${esc(date)}">${esc(shortDate(date,true))}</time></span></span></summary>
         <div class="ji-record-timeline">${opened ? recordTimeline(group,ctx) : ''}</div>
       </details>`;
     }).join('');
     const action = inDirectory ? `<button type="button" class="ji-goal-sheet-link" data-goal-detail="${esc(goal.id)}">Ver ficha del objetivo ${ctx.icon('arrow-up-right',14)}</button>` : '';
     return `<section class="ji-activity-browser" data-history-for="${esc(goal.id)}">
-      <header><div><h3>Actividades</h3><span class="ji-history-totals">${label(activities.size,'actividad','actividades')} · ${label(tasks.length,'registro','registros')}</span></div>${action}</header>
-      ${list || '<p class="ji-log-empty">Todavía no hay actividades vinculadas a este objetivo.</p>'}
+      <header><div><h3>Actividades con horario</h3><span class="ji-history-totals">${label(activities.size,'actividad','actividades')} · ${label(tasks.length,'registro','registros')}</span></div>${action}</header>
+      ${list || '<p class="ji-log-empty">Este objetivo aún no tiene actividades con horario.</p>'}
     </section>`;
   }
 
@@ -630,11 +747,11 @@
   }
 
   function goalRow(entry, ctx, index) {
-    const {goal, tasks, category, group} = entry;
+    const {goal, category, group} = entry;
     const names = !category && entry.taskCategories.size > 1
       ? [...entry.taskCategories].map(categoryName).sort(goalTitleOrder.compare).join(' · ')
       : categoryName(group);
-    const minutes = tasks.reduce((sum, task) => sum + model().minutes(task), 0);
+    const minutes = entry.minutes;
     const expanded = expandedGoals.has(goal.id);
     const panelId = 'ji-goal-history-' + index;
     return `<tr data-goal-row="${esc(goal.id)}">
@@ -649,10 +766,10 @@
   function goalDetail(el, ctx, entry) {
     const {goal, category, group} = entry;
     const tasks = entry.tasks;
-    const minutes = tasks.reduce((sum, t) => sum + model().minutes(t), 0);
-    const days = new Set(tasks.filter(t => model().minutes(t) > 0).map(t => t.date)).size;
+    const minutes = entry.minutes;
+    const days = entry.days.size;
     const editable = ctx.canEdit?.() !== false;
-    el.innerHTML = `<div class="ji-page"><button class="ji-back" data-goals-back>${ctx.icon('chevron-left', 16)} Volver a objetivos</button><header class="ji-head ji-detail-head"><div><span class="ji-goal-tag">${mark(group.color)}${esc(group.title)}${group.archived ? ' (archivada)' : ''} <span aria-hidden="true">/</span> ${mark(goal.color)}Objetivo general · ${esc(goal.status)}</span><h1>${esc(goal.title)}</h1>${goal.description ? `<p>${esc(goal.description)}</p>` : ''}</div><div class="ji-actions"${editable ? '' : ' hidden'}><button class="btn ghost" data-edit-goal>${ctx.icon('pencil', 16)} Editar objetivo general</button><button class="btn primary" data-create-task>${ctx.icon('plus', 16)} Actividad vinculada</button></div></header><div class="ji-kpis compact">${metric('Tiempo invertido',formatTime(minutes),'Acumulado de tramos cerrados','clock','teal',ctx)}${metric('Actividades vinculadas',String(entry.activities.size),label(tasks.length,'registro','registros'),'layers','blue',ctx)}${metric('Días con dedicación',String(days),'Fechas con tiempo registrado','calendar','violet',ctx)}</div>
+    el.innerHTML = `<div class="ji-page"><button class="ji-back" data-goals-back>${ctx.icon('chevron-left', 16)} Volver a objetivos</button><header class="ji-head ji-detail-head"><div><span class="ji-goal-tag">${mark(group.color)}${esc(group.title)}${group.archived ? ' (archivada)' : ''} <span aria-hidden="true">/</span> ${mark(goal.color)}Objetivo general · ${esc(goal.status)}</span><h1>${esc(goal.title)}</h1>${goal.description ? `<p>${esc(goal.description)}</p>` : ''}</div><div class="ji-actions"${editable ? '' : ' hidden'}><button class="btn ghost" data-edit-goal>${ctx.icon('pencil', 16)} Editar objetivo general</button><button class="btn primary" data-create-task>${ctx.icon('plus', 16)} Actividad vinculada</button></div></header><div class="ji-kpis compact">${metric('Tiempo invertido',formatTime(minutes),'Tramos finalizados hasta ahora','clock','teal',ctx)}${metric('Actividades con horario',String(entry.activities.size),label(tasks.length,'registro','registros'),'layers','blue',ctx)}${metric('Días con dedicación',String(days),'Fechas con tiempo registrado','calendar','violet',ctx)}</div>
     ${goal.status === 'Alcanzado' || goal.result ? `<section class="panel ji-panel ji-outcome"><div class="ji-panel-head"><div><h2>${goal.status === 'Alcanzado' ? 'Resultado alcanzado' : 'Avance del objetivo general'}</h2>${goal.achievedOn ? `<p>${esc(shortDate(goal.achievedOn, true))}</p>` : ''}</div></div><p>${esc(goal.result)}</p></section>` : ''}
     <div class="panel ji-goal-activity-panel">${activityBrowser(entry,ctx,false)}</div></div>`;
     el.querySelector('[data-goals-back]').addEventListener('click', () => {

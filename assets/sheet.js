@@ -56,11 +56,11 @@
     if (col === 3) return '<input type="checkbox" ' + attrs + (row.done ? ' checked' : '') + '>';
     if (col === 4 || col === 5) {
       const value = row.segments[seg]?.[field] || '';
-      return '<input type="time" step="60" data-seg="' + seg + '" ' + attrs + ' value="' + esc(value) + '">';
+      return '<input readonly type="time" step="60" data-seg="' + seg + '" ' + attrs + ' value="' + esc(value) + '">';
     }
     if (col === 6) return '<output data-duration tabindex="-1" ' + attrs + '>' + hourCount(durationValue(row.segments)) + '</output>';
     const hint = col === 1 ? (row.kind === 'space' ? 'Ej. Almuerzo' : 'Escribe una actividad') : col === 2 ? 'Añade contexto' : '';
-    return '<textarea rows="2" spellcheck="true" ' + attrs + (hint ? ' placeholder="' + hint + '"' : '') + '></textarea>';
+    return '<textarea readonly rows="2" spellcheck="true" ' + attrs + (hint ? ' placeholder="' + hint + '"' : '') + '></textarea>';
   }
 
   function rowMarkup(row, index, selected) {
@@ -90,6 +90,8 @@
     let mode = requested < 0 ? 'plan' : 'full';
     try { if (requested < 0 && localStorage.getItem('workhub:sheet-mode') === 'full') mode = 'full'; } catch { /* El modo también funciona sin almacenamiento. */ }
     if (['plan','full'].includes(options.mode)) mode = options.mode;
+    const history = sheet.createHistory(draft.rows);
+    let commandOrigin = null;
     const trigger = document.activeElement;
     const dialog = document.createElement('dialog');
     dialog.className = 'jsheet';
@@ -127,8 +129,12 @@
             <details class="jsheet-menu"><summary>Opciones de fila ${icon('chevron-down',13)}</summary>
               <div>${action('insert-before','Insertar encima')}${action('insert-after','Insertar debajo')}${action('up','Mover arriba')}${action('down','Mover abajo')}${action('remove','Eliminar fila')}${action('copy-sheet','Copiar hoja')}</div>
             </details></div>
+          <div class="jsheet-tool-group" role="group" aria-label="Historial de cambios">
+            <button type="button" data-act="undo" title="Deshacer (${commandKey} + Z)" disabled>${icon('undo')}Deshacer</button>
+            <button type="button" data-act="redo" title="Rehacer (${commandKey} + Mayús + Z)" disabled>${icon('redo')}Rehacer</button></div>
           <div class="jsheet-tool-group jsheet-clock-tools">${action('add-segment','Añadir tramo','plus')}<button type="button" data-act="timer"></button></div>
           <div class="jsheet-tool-group">${action('details','Detalle de fila','layers')}${action('reuse','Reutilizar','list')}</div>
+          <div class="jsheet-tool-group"><button type="button" data-fit-rows aria-pressed="false" title="Ajustar la altura para leer todo el texto">${icon('rows-expand')}Ampliar filas</button></div>
         </div>
         <div class="jsheet-extra" hidden></div>
         <div class="jsheet-guide"><p class="jsheet-tip" id="jsheet-tip" aria-live="polite"></p>
@@ -138,7 +144,10 @@
             <div><dt>Mayús + flecha</dt><dd>Extender la selección una celda</dd></div>
             <div><dt>${commandKey} + Mayús + flecha</dt><dd>Extender hasta el borde de los datos</dd></div>
             <div><dt>${commandKey} + C</dt><dd>Copiar las celdas seleccionadas</dd></div>
-            <div><dt>Clic o toque</dt><dd>Escribir en el punto elegido del texto</dd></div>
+            <div><dt>Un clic o toque</dt><dd>Seleccionar la celda</dd></div>
+            <div><dt>Doble clic o doble toque</dt><dd>Editar el texto en el punto elegido</dd></div>
+            <div><dt>${commandKey} + Z</dt><dd>Deshacer el último cambio</dd></div>
+            <div><dt>${commandKey} + Mayús + Z / Ctrl + Y</dt><dd>Rehacer el cambio</dd></div>
             <div><dt>F2</dt><dd>Alternar entre texto y selección de celda conservando los cambios</dd></div>
             <div><dt>${commandKey} + V en selección</dt><dd>Pegar por filas y columnas</dd></div>
             <div><dt>${commandKey} + V al editar texto</dt><dd>Pegar párrafos en una celda</dd></div>
@@ -179,6 +188,54 @@
     const btn = name => $('[data-act="' + name + '"]');
     const dirty = () => JSON.stringify(draft.rows.filter(row=>savedIds.has(row.id) || !sheet.isUnused(draft,row))) !== baseline;
     const selectedRow = () => draft.rows[selected];
+    const rowSizing = window.JSheetRowSizing.bind(dialog, index => draft.rows[index]?.id);
+
+    function focusPosition() {
+      const position = {id:selectedRow()?.id,index:selected,col:lastColumn,seg:selectedSegment};
+      const field = editing?.cell;
+      if (field?.tagName === 'TEXTAREA' && field.isConnected) {
+        position.caret = [field.selectionStart,field.selectionEnd];
+      }
+      return position;
+    }
+    function trackCommand(handler) {
+      return event => {
+        const previous = commandOrigin;
+        commandOrigin = focusPosition();
+        try { handler(event); } finally { commandOrigin = previous; }
+      };
+    }
+    function updateHistoryButtons() {
+      btn('undo').disabled = !history.canUndo;
+      btn('redo').disabled = !history.canRedo;
+    }
+    function recordChange(mergeKey = null, from = null) {
+      const here = focusPosition();
+      history.record(draft.rows,from || commandOrigin || here,here,mergeKey);
+      updateHistoryButtons();
+    }
+    function stepHistory(direction) {
+      if (pending || busy || !(direction === 'undo' ? history.canUndo : history.canRedo)) return;
+      const wasEditing = editing && focusPosition();
+      finishEdit();
+      const result = direction === 'undo' ? history.undo() : history.redo();
+      if (!result) return;
+      const {id,index,col,seg} = result.focus;
+      draft.rows = result.rows;
+      const found = draft.rows.findIndex(row => row.id === id);
+      selected = found >= 0 ? found : Math.min(index,draft.rows.length-1);
+      lastColumn = Math.min(finalColumn(),Math.max(firstColumn(),col));
+      selectedSegment = Math.min(seg,Math.max(0,selectedRow().segments.length-1));
+      drawTable({col:lastColumn,seg:selectedSegment});
+      if (wasEditing?.id === id && wasEditing.col === col && result.focus.caret) {
+        const field = focusCell(selected,lastColumn,selectedSegment);
+        if (field?.tagName === 'TEXTAREA') {
+          startEdit(field);
+          field.setSelectionRange(...result.focus.caret);
+        }
+      }
+      feedback(direction === 'undo' ? 'Cambio deshecho.' : 'Cambio rehecho.');
+    }
 
     function suggestionRow(cell) {
       if (!cell.matches('textarea[data-col="1"]') || pending || busy || ctx.canEdit?.() === false) return;
@@ -212,11 +269,15 @@
 
     function finishEdit(cancel=false) {
       if (!editing) return;
-      const {cell,original,segments,originalMentions} = editing;
+      const {cell,original,segments,originalMentions,historyMark} = editing;
       editing=null; dialog.dataset.cellMode='navigate';
       cell.classList.remove('jsheet-editing');
+      if (cell.tagName === 'TEXTAREA' || cell.type === 'time') cell.readOnly = true;
+      suggestions.close();
       mentions.close();
+      history.split();
       if (cancel && cell.isConnected) {
+        history.reset(historyMark);
         if (cell.type==='checkbox') cell.checked=original;
         else cell.value=original;
         if (originalMentions) {
@@ -228,7 +289,7 @@
           const index=Number(cell.closest('[data-index]').dataset.index);
           draft.rows[index].segments=segments;
           cell.closest('tr').querySelector('[data-duration]').textContent=hourCount(durationValue(segments));
-          refreshControls(); refreshSummary(); feedback();
+          refreshControls(); refreshSummary(); feedback(); updateHistoryButtons();
         } else readCell(cell);
       }
       updateTip();
@@ -292,7 +353,9 @@
       if (cell.matches('output') || editing?.cell===cell) return;
       finishEdit(); clearSelection();
       const row=draft.rows[Number(cell.closest('[data-index]').dataset.index)];
-      editing={cell,original:cell.type==='checkbox' ? cell.checked : cell.value,
+      history.split();
+      if (cell.tagName === 'TEXTAREA' || cell.type === 'time') cell.readOnly = false;
+      editing={cell,replaceSelected:caret==='replace',historyMark:history.mark(),original:cell.type==='checkbox' ? cell.checked : cell.value,
         segments:cell.type==='time' ? row.segments.map(part=>({...part})) : null};
       if (cell.matches('textarea[data-col="2"],textarea[data-col="7"]')) {
         editing.originalMentions = (row.mentions || []).map(ref=>({...ref}));
@@ -317,8 +380,9 @@
       const text=selection ? ((selection.kind==='row' && rows===1 ? 'Fila '+(top+1)+' seleccionada' :
         rows+' '+(rows===1?'fila':'filas')+' × '+cols+' '+(cols===1?'columna':'columnas'))+'. '+commandKey+' + C para copiar.') :
         editing ? (editing.cell.tagName==='TEXTAREA' ? editHint+' F2 selecciona la celda. Esc recupera el texto anterior.' : 'Editando la celda. Enter confirma y Esc recupera el valor anterior.') :
-        (column==='2' || column==='7') ? 'Celda seleccionada. Pega una columna de Excel entre actividades, o pulsa F2 para escribir dentro de esta celda.' :
-        'Celda seleccionada. Usa las flechas para moverte. Escribe para reemplazar o pulsa F2 para editar.';
+        (column==='6') ? 'La duración se calcula a partir de los tramos de la actividad.' :
+        ['0','3','4','5'].includes(column) ? 'Celda seleccionada. Doble clic, doble toque o F2 para editar.' :
+        'Un clic selecciona. Doble clic, doble toque o F2 para editar. Escribir reemplaza el contenido.';
       if (tip.textContent!==text) tip.textContent=text;
     }
 
@@ -389,12 +453,15 @@
     function drawTable(focus = null) {
       suggestions.close();
       finishEdit(); clearSelection(); dialog.dataset.cellMode='navigate';
+      recordChange();
       const left = scroll.scrollLeft, top = scroll.scrollTop;
       tbody.innerHTML = draft.rows.map((row,i)=>rowMarkup(row,i,selected)).join('');
       for (const cell of tbody.querySelectorAll('textarea[data-col]')) {
         const row=draft.rows[Number(cell.closest('tr').dataset.index)];
         cell.value=row[fields[Number(cell.dataset.col)]];
+        mentions.refresh(cell);
       }
+      rowSizing.draw();
       scroll.scrollLeft = left; scroll.scrollTop = top;
       refreshControls(); refreshSummary();
       if (panel) drawPanel();
@@ -470,8 +537,8 @@
           esc(segment.end || 'sin cierre') + duration + '</span>';
       }).join(' ');
       const details = (timed ? '<span class="jsheet-reuse-times jw-range">' + times + '</span>' : '') +
-        (activity.context?.trim() ? '<span class="jsheet-reuse-context jw-context">' + esc(activity.context) + '</span>' : '') +
-        (activity.comment?.trim() ? '<span class="jsheet-reuse-comment"><b>Comentario</b> ' + esc(activity.comment) + '</span>' : '') +
+        (activity.context?.trim() ? '<span class="jsheet-reuse-context jw-context">' + window.JMentions.render(activity,'context') + '</span>' : '') +
+        (activity.comment?.trim() ? '<span class="jsheet-reuse-comment"><b>Comentario</b> ' + window.JMentions.render(activity,'comment') + '</span>' : '') +
         (reason ? '<span class="jsheet-reuse-reason">' + esc(reason) + '</span>' : '');
       const heading = timed ? '<span class="jw-slot-heading"><span class="jw-name" id="' + id + '-title">' + title + '</span></span>' :
         '<span id="' + id + '-title">' + title + '</span>';
@@ -565,7 +632,7 @@
       updateReuseSelection();
     }
 
-    function readCell(control) {
+    function readCell(control,event) {
       const tr = control.closest('tr[data-index]');
       if (!tr || !control.hasAttribute('data-col')) return;
       const index = Number(tr.dataset.index), col = Number(control.dataset.col);
@@ -577,6 +644,19 @@
         tr.querySelector('[data-duration]').textContent = hourCount(durationValue(row.segments));
       } else row[fields[col]] = col === 3 ? control.checked : control.value;
       if (col === 0) control.dataset.status = control.value;
+      // Consecutive typing in one cell is one undo step. Pasting, replacing a
+      // selection, choosing a mention or changing the edit direction starts another.
+      const type = event?.inputType;
+      const grouped = editing?.cell === control && control.tagName === 'TEXTAREA' &&
+        ['insertText','insertCompositionText','deleteContentBackward','deleteContentForward'].includes(type);
+      const now = Date.now();
+      if (grouped && now - (editing.lastInput || 0) > 1200) history.split();
+      if (grouped) editing.lastInput = now;
+      const origin = editing?.cell === control ? editing.beforeInput : null;
+      if (editing?.cell === control) delete editing.beforeInput;
+      recordChange(grouped ? type : null,origin);
+      mentions.refresh(control);
+      if (control.tagName === 'TEXTAREA') rowSizing.changed(control);
       if (col === 1 && panel === 'details') {
         const head = extra.querySelector('.jsheet-extra-head strong');
         if (head) head.textContent = 'Fila ' + (index+1) + ' · ' + (row.title.trim() || (row.kind === 'space' ? 'Nuevo espacio' : 'Nueva actividad'));
@@ -586,7 +666,9 @@
 
     function updateField(event) {
       const el = event.target;
-      if (el.matches('[data-col]')) readCell(el);
+      // Text and time are synchronized on input. A textarea may fire change on
+      // removal while Undo is redrawing its row, with the discarded DOM value.
+      if (el.matches('select[data-col],input[type=checkbox][data-col]')) readCell(el);
       if (el.matches('[data-detail]')) {
         selectedRow()[el.dataset.detail] = el.value;
         if (el.dataset.detail === 'kind') {
@@ -594,7 +676,7 @@
           drawTable();
           extra.querySelector('[data-detail="kind"]').focus();
         }
-        refreshSummary(); feedback();
+        recordChange(); refreshSummary(); feedback();
       } else if (el.matches('[data-segment-pick]')) selectedSegment = Number(el.value);
       else if (el.matches('[data-plan-position]')) { planPosition=el.value; updatePlanPreview(); }
       else if (el.matches('[data-source]')) {
@@ -841,6 +923,7 @@
       const key = button.dataset.act;
       if (pending && key !== 'keep' && key !== 'discard') return;
       if (menu.open) menu.open = false;
+      if (key === 'undo' || key === 'redo') { stepHistory(key); return; }
       if (key === 'save') { save(); return; }
       if (key === 'cancel') { requestClose(); return; }
       if (key === 'jump-group') {
@@ -1018,7 +1101,22 @@
       const key=event.key, command=event.ctrlKey || event.metaKey;
       const removeShortcut=command && !event.altKey && (key==='-' || key==='Subtract' || event.code==='NumpadSubtract');
       if (pending && removeShortcut) { event.preventDefault(); return; }
-      if (event.isComposing || event.keyCode===229 || event.target.closest('.jsheet-extra,.jsheet-menu,.jsheet-keys,.jsheet-confirm')) return;
+      if (event.isComposing || event.keyCode===229) {
+        // An IME can start with a Process key while the selected cell is read-only.
+        const field = event.target.closest('textarea[data-col]');
+        if (field && !editing && !pending && !busy) startEdit(field,'replace');
+        return;
+      }
+      if (!pending && !busy && command && !event.altKey &&
+          !event.target.closest('[data-plan-input],.jsheet-confirm')) {
+        const character = key.toLowerCase();
+        if (character === 'z' || (character === 'y' && !event.shiftKey)) {
+          event.preventDefault();
+          stepHistory(character === 'z' && !event.shiftKey ? 'undo' : 'redo');
+          return;
+        }
+      }
+      if (event.target.closest('.jsheet-extra,.jsheet-menu,.jsheet-keys,.jsheet-confirm')) return;
       if (command && key.toLowerCase()==='s' && !event.altKey) { event.preventDefault(); finishEdit(); save(); return; }
       const cell=event.target.closest('[data-col]');
       if (!cell || pending || busy) return;
@@ -1059,7 +1157,10 @@
       if (key==='Enter' && !command && !event.altKey) {
         event.preventDefault(); finishEdit(); clearSelection(); moveVertical(row,col,seg,event.shiftKey?-1:1,true); return;
       }
-      if (editing || event.altKey) return;
+      if (editing || event.altKey) {
+        if (key.startsWith('Arrow') || ['Home','End','PageUp','PageDown'].includes(key) || (command && key.toLowerCase() === 'a')) history.split();
+        return;
+      }
       if (['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(key)) {
         event.preventDefault(); moveAcrossData(key,row,col,seg,command,event.shiftKey); return;
       }
@@ -1082,51 +1183,103 @@
         updateTip();
       }
     });
-    dialog.addEventListener('dblclick',event=>{
-      const cell=event.target.closest('[data-col]');
-      if (cell && !pending && !busy) startEdit(cell);
+    // Keep native focus and the resize grip on a single click. The read-only
+    // textarea tracks its insertion position without showing a caret or keyboard.
+    const cellAt = target => target.closest('[data-col]') || target.closest('td')?.querySelector('[data-col]');
+    const fieldAt = target => {
+      const field = cellAt(target);
+      return field?.tagName === 'TEXTAREA' ? field : null;
+    };
+    const openTextAt = (field,target) => {
+      if (!field || editing?.cell === field) return;
+      field.focus({preventScroll:true});
+      startEdit(field,field === target ? 'keep' : 'end');
+      if (field.selectionStart !== field.selectionEnd) field.setSelectionRange(field.selectionEnd,field.selectionEnd);
+    };
+    dialog.addEventListener('mousedown',event=>{
+      const field = fieldAt(event.target);
+      if (field && !pending && !busy && event.button === 0 && event.detail === 2 && editing?.cell !== field) {
+        // A native double click highlights a word. Keep the precise insertion point
+        // selected by the first click instead, so the first typed letter inserts.
+        event.preventDefault();
+        openTextAt(field,event.target);
+      }
     });
+    dialog.addEventListener('dblclick',event=>{
+      if (pending || busy) return;
+      const field = fieldAt(event.target);
+      if (field) openTextAt(field,event.target);
+    });
+    let lastTap = null;
     dialog.addEventListener('pointerdown',event=>{
-      const cell=event.target.closest('[data-col]');
+      const cell = cellAt(event.target);
       if (!cell || pending || busy) return;
       clearSelection();
-      // El navegador coloca el cursor y selecciona palabras al arrastrar o hacer doble clic.
-      if (cell.tagName==='SELECT' || cell.type==='time' || (cell.tagName==='TEXTAREA' && event.pointerType!=='touch')) {
-        startEdit(cell);
+      if (editing?.cell === cell) history.split();
+      else if (cell.tagName === 'SELECT' || cell.type === 'time') {
+        // Selects open on pointer down in some browsers; select the cell first.
+        event.preventDefault();
+        cell.focus({preventScroll:true});
       }
     });
-    // Un toque con desplazamiento sigue desplazando la hoja. Tap y menú contextual
-    // sí editan el texto, también cuando el iPhone ofrece pegar por pulsación larga.
-    function editPointedText(event) {
-      if (busy || pending) return;
-      const cell = event.target.closest('textarea[data-col]');
-      if (cell) startEdit(cell);
-      else if (event.type === 'click') {
-        // En filas con varios tramos puede quedar área libre debajo del texto.
-        const field = event.target.closest('td')?.querySelector('textarea[data-col]');
-        if (field) { field.focus({preventScroll:true}); startEdit(field,'end'); }
+    dialog.addEventListener('click',event=>{
+      const cell = cellAt(event.target);
+      if (!cell || pending || busy) { lastTap = null; return; }
+      if (event.target !== cell) cell.focus({preventScroll:true});
+      // iOS may report a pair of taps as two independent clicks.
+      const touch = event.pointerType === 'touch' && event.detail;
+      const twice = event.detail === 2 || (touch && lastTap?.cell === cell &&
+        event.timeStamp-lastTap.time < 480 && Math.hypot(event.clientX-lastTap.x,event.clientY-lastTap.y) < 18);
+      lastTap = touch && !twice ? {cell,time:event.timeStamp,x:event.clientX,y:event.clientY} : null;
+      if (cell.tagName === 'TEXTAREA') {
+        if (twice) openTextAt(cell,event.target);
+        return;
       }
-    }
-    dialog.addEventListener('click',editPointedText);
-    dialog.addEventListener('contextmenu',editPointedText);
+      if (editing?.cell === cell || cell.matches('output')) return;
+      // Zero-detail activation also supports keyboard and assistive technology.
+      if (!twice && event.detail) { event.preventDefault(); return; }
+      startEdit(cell);
+      if (cell.type === 'checkbox') {
+        // A checkbox is already toggled when its click listener runs.
+        editing.original = rowForCell(cell).done;
+        if (event.target !== cell) { cell.checked = !editing.original; readCell(cell); }
+      } else if (cell.showPicker) {
+        try { cell.showPicker(); } catch { /* El control nativo ya acepta edición. */ }
+      }
+    });
     dialog.addEventListener('beforeinput',event=>{
       const cell=event.target.closest('textarea[data-col]');
-      if (!cell || editing || pending || busy || event.isComposing) return;
+      if (!cell || pending || busy) return;
+      if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') {
+        if (event.cancelable) { event.preventDefault(); stepHistory(event.inputType === 'historyUndo' ? 'undo' : 'redo'); }
+        return;
+      }
+      if (editing || event.isComposing) {
+        if (editing?.cell === cell) {
+          editing.beforeInput = focusPosition();
+          if (editing.replaceSelected) {
+            delete editing.beforeInput.caret;
+            editing.replaceSelected = false;
+          }
+        }
+        if (cell.selectionStart !== cell.selectionEnd) history.split();
+        return;
+      }
       if (event.inputType==='insertText' || event.inputType==='insertReplacementText') startEdit(cell,'replace');
     });
     dialog.addEventListener('compositionstart',event=>{
       const cell=event.target.closest('textarea[data-col]');
       if (cell && !editing && !pending && !busy) startEdit(cell);
     });
-    dialog.addEventListener('click',activate);
+    dialog.addEventListener('click',trackCommand(activate));
     dialog.addEventListener('input',event=>{
-      if (event.target.matches('textarea[data-col],input[type=time][data-col]')) readCell(event.target);
+      if (event.target.matches('textarea[data-col],input[type=time][data-col]')) readCell(event.target,event);
       if (event.target.matches('[data-plan-input]')) { planText=event.target.value; updatePlanPreview(); feedback(); }
     });
-    dialog.addEventListener('change',updateField);
-    dialog.addEventListener('paste',paste);
+    dialog.addEventListener('change',trackCommand(updateField));
+    dialog.addEventListener('paste',trackCommand(paste));
     document.addEventListener('copy',copySelection);
-    dialog.addEventListener('keydown',keyboard);
+    dialog.addEventListener('keydown',trackCommand(keyboard));
     dialog.addEventListener('cancel',event=>{
       event.preventDefault();
       if (busy) return;

@@ -146,7 +146,7 @@
       (entry.count>1 ? '<small class="jw-part">' + entry.index + '/' + entry.count + '</small>' : '') +
       (time.duration ? '<small class="jw-short-duration">' + time.duration + '</small>' : '') + '</span>' +
       '<span class="jw-range">' + timeMarkup(time) + '</span>' +
-      (entry.task.context ? '<span class="jw-context">' + esc(entry.task.context) + '</span>' : '') +
+      (entry.task.context ? '<span class="jw-context">' + window.JMentions.render(entry.task,'context') + '</span>' : '') +
       '</button></li>';
   }
 

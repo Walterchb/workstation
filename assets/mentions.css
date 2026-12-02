@@ -1,15 +1,58 @@
+/* El color acompaña a la identificación por nombre, icono y tipo. */
+[data-mention-kind=person] {
+  --jm-ink:#164f91; --jm-line:#8ab2df; --jm-bg:#e4effd; --jm-wash:rgb(56 122 207 / 20%);
+}
+[data-mention-kind=area] {
+  --jm-ink:#873c0d; --jm-line:#d4a178; --jm-bg:#fbead9; --jm-wash:rgb(202 106 30 / 23%);
+}
+mark.jmention-tag {
+  display:inline; padding:0 .15em; border-radius:3px; background:var(--jm-bg); color:var(--jm-ink);
+  box-shadow:inset 0 -1px var(--jm-line);
+  -webkit-box-decoration-break:clone; box-decoration-break:clone;
+}
+mark.jmention-tag[data-mention-kind=person] { border-radius:.55em; }
+mark.jmention-tag[data-mention-kind=area] { border-radius:2px; }
+.jmention-host { position:relative; }
+.jmention-host > .jmention-mirror,.jmention-measure {
+  display:block; box-sizing:border-box; margin:0; border:0;
+  pointer-events:none; user-select:none; white-space:pre-wrap; overflow-wrap:break-word;
+}
+.jmention-host > .jmention-mirror {
+  position:absolute; overflow:hidden; color:transparent; background:transparent;
+}
+.jmention-measure { position:fixed; visibility:hidden; overflow:visible; height:auto; }
+.jmention-mirror mark.jmention-tag {
+  font:inherit; letter-spacing:inherit; padding:0; color:transparent; background:var(--jm-wash);
+}
 .jmention-list {
   position:fixed; z-index:12; overflow:auto; overscroll-behavior:contain; box-sizing:border-box;
-  padding:3px; background:var(--paper,#fff); color:var(--ink,#172f40);
-  border:1px solid var(--line,#dce5eb); border-radius:5px; box-shadow:0 5px 16px #17344724;
+  padding:4px; background:white; color:#1c3447; border:1px solid #728697;
+  border-radius:5px; box-shadow:0 6px 20px #152c4250,0 0 0 2px #fff;
 }
 .jmention-list[hidden] { display:none; }
 .jmention-list [role=option] {
-  cursor:pointer; padding:6px 9px; display:grid; gap:1px;
-  text-align:left; font-size:.83rem; line-height:1.35; overflow-wrap:anywhere;
+  cursor:pointer; display:grid; grid-template-columns:28px minmax(0,1fr) auto;
+  align-items:center; gap:9px; padding:6px 8px; border:1px solid transparent; border-radius:3px;
+  text-align:left; font-size:.85rem; line-height:1.35; overflow-wrap:anywhere;
 }
-.jmention-list [role=option] small { color:var(--muted,#566b79); font-size:.73rem; }
-.jmention-list [aria-disabled=true] { cursor:default; color:var(--muted,#566b79); }
-.jmention-list [aria-selected=true],.jmention-list [role=option]:not([aria-disabled=true]):hover { background:#eef6f5; box-shadow:inset 2px 0 var(--teal,#007a70); }
-@media (pointer:coarse) { .jmention-list [role=option] { min-height:44px; align-content:center; } }
-@media (forced-colors:active) { .jmention-list [aria-selected=true] { outline:1px solid Highlight; outline-offset:-2px; } }
+.jmention-list [role=option][data-mention-kind] + [role=option] { margin-top:2px; }
+.jmention-list .jmention-glyph {
+  display:grid; place-items:center; width:28px; height:28px;
+  color:var(--jm-ink); background:var(--jm-bg); border-radius:4px;
+}
+.jmention-choice { display:grid; gap:1px; }
+.jmention-choice strong { font-size:inherit; }
+.jmention-choice small { color:#485b6b; font-size:.74rem; }
+.jmention-type {
+  justify-self:end; padding:1px 6px; color:var(--jm-ink); background:var(--jm-bg);
+  border:1px solid var(--jm-line); border-radius:3px; font-size:.71rem; font-weight:680;
+}
+.jmention-list [role=option][aria-disabled=true] { display:block; cursor:default; color:#536575; }
+.jmention-list [aria-selected=true] { background:#eef3f7; border-color:#a3b2c0; box-shadow:inset 3px 0 #37576d; }
+.jmention-list [role=option]:not([aria-selected=true],[aria-disabled=true]):hover { background:#f3f6f8; border-color:#cad4dc; }
+@media (pointer:coarse) { .jmention-list [role=option] { min-height:44px; } }
+@media (forced-colors:active) {
+  .jmention-list [aria-selected=true] { outline:2px solid Highlight; outline-offset:-2px; }
+  .jmention-mirror { display:none !important; }
+  .jmention-tag,.jmention-type { outline:1px solid currentColor; }
+}

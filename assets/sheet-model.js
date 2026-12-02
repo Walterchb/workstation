@@ -18,6 +18,53 @@
     return { date, baseline, rows: clone(baseline), defaultCategory:model.defaultCategory(state) };
   }
 
+  // A snapshot shares unchanged rows with the previous one. Typing into one long
+  // comment should not keep a second copy of every other comment in the day.
+  function createHistory(rows) {
+    let present = [], past = [], future = [], group = null;
+    function capture(rows) {
+      const known = new Map(present.map(item => [item.id,item]));
+      return rows.map(row => {
+        const encoded = JSON.stringify(row), previous = known.get(row.id);
+        return previous?.encoded === encoded ? previous : {id:row.id,encoded};
+      });
+    }
+    present = capture(rows);
+    function record(rows, from, to, mergeKey = null) {
+      const next = capture(rows);
+      if (next.length === present.length && next.every((item,i) => item === present[i])) return;
+      if (mergeKey === null || mergeKey !== group) {
+        past.push({rows:present,focus:from,opposite:to});
+        if (past.length > 100) past.shift();
+      } else {
+        const last = past.length-1;
+        past[last] = {...past[last],opposite:to};
+      }
+      group = mergeKey;
+      present = next;
+      future.length = 0;
+    }
+    function step(source, target) {
+      const entry = source.pop();
+      if (!entry) return null;
+      target.push({rows:present,focus:entry.opposite,opposite:entry.focus});
+      present = entry.rows;
+      group = null;
+      return {rows:present.map(item => JSON.parse(item.encoded)),focus:entry.focus};
+    }
+    return {
+      record,
+      get canUndo() { return past.length > 0; },
+      get canRedo() { return future.length > 0; },
+      undo:() => step(past,future),
+      redo:() => step(future,past),
+      split:() => { group = null; },
+      // Esc discards just the open cell edit, including changes to mention IDs.
+      mark:() => ({present,past:[...past],future:[...future]}),
+      reset(mark) { present=mark.present; past=mark.past; future=mark.future; group=null; }
+    };
+  }
+
   function newRow(draft, defaults = {}) {
     const values = clone(defaults);
     delete values.id;
@@ -269,5 +316,5 @@
     state.tasks = tasks;
   }
 
-  globalThis.JSheetModel = {createDraft, newRow, insertRow, moveRow, normalizeTime, parseTSV, paste, pasteTextColumn, readPlan, insertPlan, isUnused, applyDay};
+  globalThis.JSheetModel = {createDraft, createHistory, newRow, insertRow, moveRow, normalizeTime, parseTSV, paste, pasteTextColumn, readPlan, insertPlan, isUnused, applyDay};
 })();

@@ -1,6 +1,10 @@
 (() => {
   'use strict';
   const shapes = {
+    undo:'<path d="M9 4 4 9l5 5M5 9h9a6 6 0 0 1 0 12h-3"/>',
+    redo:'<path d="m15 4 5 5-5 5m4-5h-9a6 6 0 0 0 0 12h3"/>',
+    'rows-expand':'<path d="M3 2h18M3 22h18M12 5v14m-3-11 3-3 3 3m-6 8 3 3 3-3"/>',
+    'rows-compact':'<path d="M3 11h18M3 14h18M12 2v6m-3-3 3 3 3-3m-3 17v-5m-3 3 3-3 3 3"/>',
     team:'<circle cx="9" cy="7" r="3"/><path d="M2.5 20v-1.5a6.5 6.5 0 0 1 13 0V20M15 4.5a3 3 0 0 1 0 5.7m3.5 3a5 5 0 0 1 3 4.7V20"/>',
     mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5.5 10.5V12a6.5 6.5 0 0 0 13 0v-1.5M12 18.5V22m-3.5 0h7"/>',
     bell:'<path d="M18 8a6 6 0 0 0-12 0c0 6-2.5 7.5-3 9h18c-.5-1.5-3-3-3-9zM10 20a2.25 2.25 0 0 0 4 0"/>',

@@ -2,6 +2,9 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 require('../assets/mentions.js');
+global.window=globalThis;
+require('../assets/ui.js');
+const ui=window.JUI;
 const {token,matches,rebase,copy,cleanTask,trimTask,forField,bind} = globalThis.JMentions;
 const mention = (kind,id,label,start,field='context') => ({field,kind,id,label,start,end:start+label.length+1});
 
@@ -69,6 +72,7 @@ test('el desplegable escribe texto y conserva la identidad seleccionada aunque h
   global.document={createElement:()=>new Fake()};
   global.window=new EventTarget();
   global.innerHeight=900;
+  window.JUI=ui;
   const people=[
     {id:'p1',kind:'person',name:'Ana',areaName:'Legal',areaId:'a1'},
     {id:'p2',kind:'person',name:'Ana',areaName:'Riesgos',areaId:'a2'}
@@ -77,9 +81,23 @@ test('el desplegable escribe texto y conserva la identidad seleccionada aunque h
   let refs=[]; node.value='Hola '; node.selectionStart=node.selectionEnd=5;
   const menu=bind(dialog,{field:n=>n===node?'comment':null,state:()=>({}),read:()=>refs,write:(_,v)=>{refs=v;}});
   emit('focusin'); emit('beforeinput'); node.setRangeText('@A',5,5); emit('input');
-  assert.deepEqual(dialog.children[0].children.map(r=>r.dataset.mentionId),['p1','p2']);
+  const choices=dialog.children[0].children;
+  assert.deepEqual(choices.map(row=>row.dataset.mentionId),['p1','p2']);
+  assert.deepEqual(choices.map(row=>row.children[1].children[1].textContent),['Legal','Riesgos']);
+  assert.ok(choices.every(row=>row.children[2].textContent === 'Persona' && row.children[0].innerHTML.includes('<svg')));
   emit('keydown',{key:'ArrowDown'});emit('keydown',{key:'Enter'});
   assert.equal(node.value,'Hola @Ana ');
   assert.deepEqual(refs,[{field:'comment',kind:'person',id:'p2',label:'Ana',start:5,end:9,areaId:'a2',areaName:'Riesgos'}]);
   menu.destroy();
+});
+
+test('los distintivos colorean sólo los rangos enlazados y escapan contenido, atributos y texto sin enlazar', () => {
+  const context = '@Ana > @Legal, @Ana y <em>texto</em>';
+  const refs = [mention('person','p1','Ana',0), mention('area','a1','Legal',7)];
+  const task = {context,mentions:[{...refs[0], areaName:'Legal" >'}, refs[1], refs[1], mention('area','no','Falsa',2)]};
+  const html = globalThis.JMentions.render(task,'context');
+  assert.match(html,/data-mention-kind="person"[^>]*title="Persona · Legal&quot; &gt;"/);
+  assert.match(html,/data-mention-kind="area"[^>]*>@Legal<\/mark>, @Ana y &lt;em&gt;texto&lt;\/em&gt;/);
+  assert.equal((html.match(/<mark /g)||[]).length,2);
+  assert.equal(globalThis.JMentions.render({...task,kind:'space'},'context'),'@Ana &gt; @Legal, @Ana y &lt;em&gt;texto&lt;/em&gt;');
 });
