@@ -93,6 +93,7 @@
   const spaceFilter = "__space__";
   let statusFilter = "";
   let goalFilter = "";
+  let unplannedOnly = false;
   const scrollPositions = new Map();
   const headers = [
     ["comments","Comentarios"], ["start","Inicio"], ["end","Cierre"],
@@ -110,13 +111,13 @@
     return id === noGoalFilter || id === spaceFilter || id.startsWith("~") ? "~" + id : id;
   }
 
-  function filterBar(goals,icon,open) {
+  function filterBar(goals,icon,open,dayUnplanned) {
     const option = (value,label,selected) =>
       `<option value="${esc(value)}"${value===selected ? " selected" : ""}>${esc(label)}</option>`;
     const statusOptions = [option("","Todos los estados",statusFilter),...model.statuses.map(status=>option(status,status,statusFilter))];
     const goalOptions = [option("","Todos los objetivos",goalFilter),option(noGoalFilter,"Actividades sin objetivo",goalFilter),option(spaceFilter,"Espacios sin objetivo",goalFilter),
       ...[...goals.values()].sort((a,b)=>a.title.localeCompare(b.title,"es")).map(g=>option(goalValue(g.id),g.title,goalFilter))];
-    const active = Number(Boolean(statusFilter)) + Number(Boolean(goalFilter));
+    const active = Number(Boolean(statusFilter)) + Number(Boolean(goalFilter)) + Number(dayUnplanned);
     const caption = active ? "Filtros, " + plural(active,"activo","activos") : "Filtros";
     return `<div class="jd-filter-slot">
       <button type="button" class="jd-filter-toggle" data-jd-filter-toggle aria-controls="jd-filter-panel" aria-expanded="${open}" aria-label="${caption}" title="${caption}"${active ? " data-active" : ""}>
@@ -531,6 +532,7 @@
     liveScale=null;
     if (current && (current.el !== el || current.ctx.user?.id !== ctx.user?.id)) {
       statusFilter = goalFilter = "";
+      unplannedOnly = false;
     }
     const previous = el.querySelector(".jd-view");
     const sameDate = previous?.dataset.date === ctx.date;
@@ -543,14 +545,16 @@
     const detailKey = active?.matches("[data-jd-detail],[data-week-detail]") ? {...active.dataset} : null;
     const weekDate = active?.dataset.weekDay;
     const stableFocus = [".jw-scroller",".jd-cal-scroll",".jd-list-scroll",
-      "[data-jd-scale]","[data-jd-filter-toggle]","[data-jd-jump-plan]","[data-jd-status-filter]","[data-jd-goal-filter]","[data-jd-clear-filters]","[data-edit-day]:not(:disabled)"].find(selector=>active?.matches(selector));
+      "[data-jd-scale]","[data-jd-unplanned]","[data-jd-filter-toggle]","[data-jd-jump-plan]","[data-jd-status-filter]","[data-jd-goal-filter]","[data-jd-clear-filters]","[data-edit-day]:not(:disabled)"].find(selector=>active?.matches(selector));
     const week = mode === "week";
+    const dayUnplanned = !week && unplannedOnly;
     const period = week ? window.JWeek.range(ctx.date) : {start:ctx.date,end:ctx.date};
     const periodTasks = ctx.state.tasks.filter(task=>task.date >= period.start && task.date <= period.end);
     const goals = new Map(ctx.state.goals.map(goal=>[goal.id,goal]));
     if (goalFilter && ![noGoalFilter,spaceFilter].includes(goalFilter) && !ctx.state.goals.some(g=>goalValue(g.id)===goalFilter)) goalFilter = "";
-    const filtered = Boolean(statusFilter || goalFilter);
+    const filtered = Boolean(statusFilter || goalFilter || dayUnplanned);
     const visibleTasks = filtered ? periodTasks.filter(task=>
+      (!dayUnplanned || (task.origin === "Imprevista" && task.kind !== "space")) &&
       (!statusFilter || task.status===statusFilter) &&
       (!goalFilter || (task.kind === "space" ? spaceFilter : goals.has(task.goalId) ? goalValue(task.goalId) : noGoalFilter)===goalFilter)
     ) : periodTasks;
@@ -575,7 +579,8 @@
         ${week ? "" : meta}</div>
         <div class="jd-actions">
           ${mode === "calendar" ? scalePicker(ctx.icon) : ""}
-          ${filterBar(goals,ctx.icon,filtersOpen)}
+          ${week ? "" : `<button type="button" class="jd-unplanned" data-jd-unplanned aria-pressed="${unplannedOnly}" aria-describedby="jd-filter-count" title="Filtrar actividades imprevistas">${ctx.icon("zap",15)}Imprevistas</button>`}
+          ${filterBar(goals,ctx.icon,filtersOpen,dayUnplanned)}
           ${week ? "" : `<button type="button" class="btn primary jd-edit-day" data-edit-day aria-label="Editar actividades" title="Editar actividades" ${fieldsDisabled() ? "disabled" : ""}>${ctx.icon("pencil",17)}</button>`}
         </div></header>
         ${schedule}</section></div>`;
@@ -632,12 +637,18 @@
     view.addEventListener("click",event => {
       const btn = event.target.closest("button");
       if (!btn) return;
+      if (btn.matches("[data-jd-unplanned]")) {
+        unplannedOnly = !unplannedOnly;
+        applyFilters("[data-jd-unplanned]");
+        return;
+      }
       if (btn.matches("[data-jd-filter-toggle]")) {
         btn.setAttribute("aria-expanded",String(btn.getAttribute("aria-expanded") !== "true"));
         return;
       }
       if (btn.matches("[data-jd-clear-filters]")) {
         statusFilter = goalFilter = "";
+        if (!week) unplannedOnly = false;
         applyFilters("[data-jd-status-filter]");
         return;
       }
@@ -688,6 +699,7 @@
     const task = ctx.state.tasks.find(row => row.id === id);
     if (!task) return;
     statusFilter = goalFilter = "";
+    unplannedOnly = false;
     openDay(task.date,ctx);
     const trigger = [...current.el.querySelectorAll("[data-jd-detail]")].find(button=>button.dataset.id===id);
     if (trigger) {

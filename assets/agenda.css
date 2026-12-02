@@ -160,12 +160,14 @@
 }
 .jd-goal-filter select:not([multiple]) { width: clamp(9rem,15cqi,12rem); }
 .jd-filter-control select[data-active], .jd-filter-toggle[data-active] { border-color: #78a69e; background-color: #eff8f5; color: #13594e; }
-.jd-filter-toggle, .jd-filter-clear {
+.jd-filter-toggle, .jd-filter-clear, .jd-unplanned {
   align-items: center; justify-content: center; gap: .3rem; height: var(--jd-control-height); padding: 0 .5rem;
   border: 1px solid #cad8dc; border-radius: 4px; background: #fff; color: #365361; font: inherit; font-size: .75rem; font-weight: 650; cursor: pointer;
 }
 .jd-filter-clear { display: inline-flex; width: 1.75rem; padding: 0; border-color: transparent; }
-.jd-filter-toggle:hover, .jd-filter-clear:hover { background-color: #eff6f4; color: #13594e; }
+.jd-unplanned { display: inline-flex; flex: none; }
+.jd-filter-toggle:hover, .jd-filter-clear:hover, .jd-unplanned:hover { background-color: #eff6f4; color: #13594e; }
+.jd-unplanned[aria-pressed=true] { border-color: #57887e; background: #e4f1ed; color: #125c50; }
 .jd-filter-toggle b { font: inherit; font-variant-numeric: tabular-nums; }
 @media (pointer: coarse) {
   .jd-activities-head { --jd-control-height: 2.75rem; }
@@ -404,6 +406,8 @@
   .jd-actions { gap: .25rem; }
   .jd-actions .jd-scale-picker { width: 1.875rem; }
   .jd-view .jd-edit-day { width: 2.125rem; }
+  .jd-activities-head:has(.jd-unplanned) .jd-activities-intro { grid-column: 1 / -1; }
+  .jd-activities-head:has(.jd-unplanned) .jd-actions { grid-area: auto / 1 / auto / -1; }
 }
 
 /* El horario, la lista y las actividades sin hora usan la misma letra compacta. */

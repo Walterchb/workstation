@@ -18,8 +18,17 @@
 .jt-view :is(.jt-block,.jt-back,.jt-sections button):focus-visible {outline:2px solid var(--teal);outline-offset:-2px}
 .jt-panel {min-width:0;overflow:hidden}
 .jt-area-head h3 {margin:0;color:var(--navy);overflow-wrap:anywhere}
-.jt-show-archived {display:flex;align-items:center;gap:7px;padding:10px 20px;color:var(--muted);font-size:.8rem}
-.jt-show-archived input {margin:0}
+.jt-filters {display:grid;grid-template-columns:minmax(13rem,1.4fr) minmax(9rem,1fr) minmax(7rem,.65fr);gap:10px;padding:15px 20px 0;border-top:1px solid var(--line)}
+.jt-filters label {display:grid;gap:4px;min-width:0}
+.jt-label {font-size:.76rem;font-weight:600;color:var(--muted)}
+.jt-search-box {position:relative;display:block}
+.jt-search-box .j-icon {position:absolute;top:50%;left:10px;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.jt-filters input,.jt-filters select {box-sizing:border-box;width:100%;min-width:0;min-height:35px;padding:6px 9px;font:inherit;font-size:.84rem;color:var(--ink);border:1px solid #c7d3da;border-radius:4px;background-color:var(--paper,#fff)}
+.jt-filters select {padding-inline-end:26px;text-overflow:ellipsis}
+.jt-filters input {padding-inline-start:33px}
+.jt-filter-summary {display:flex;align-items:center;gap:10px;justify-content:space-between;min-height:32px;padding:4px 20px;color:var(--muted);font-size:.77rem}
+.jt-filter-summary button {border:0;padding:3px 0;background:transparent;color:var(--teal-deep);font:inherit;font-weight:600;cursor:pointer}
+.jt-filter-summary button:hover {text-decoration:underline}
 .jt-area {padding:12px 20px 15px;border-top:1px solid var(--line)}
 .jt-area-head {display:flex;align-items:center;gap:8px;min-width:0}
 .jt-area-head h3 {font-size:.92rem}
@@ -41,10 +50,20 @@ button.jt-person:hover {background:#edf4f3;border-color:#a2c5bd}
 .jt-fields {display:grid;gap:14px}
 .jt-archive {margin-right:auto;color:var(--muted)}
 .jt-dialog [data-archive-prompt] p {margin:6px 0 0;color:var(--muted);font-size:.85rem;line-height:1.5}
+.jt-dialog footer {flex-wrap:wrap}
+.jt-entry-actions {display:flex;align-items:center;gap:10px;margin-right:auto}
+.jt-delete-action {border:0;background:transparent;color:#923e37;font-family:inherit;font-size:.82rem;font-weight:650;cursor:pointer}
+.jt-delete-action:hover {text-decoration:underline}
+.jt-dialog [data-type-word] {margin-top:14px}
+.jt-dialog .btn[data-team-confirm-delete] {background:#9d3c33;border-color:#9d3c33;color:white}
+.jt-dialog .btn[data-team-confirm-delete]:disabled {background:#f0e9e8;color:#765e5a;border-color:#e0d3d1}
 @media(max-width:600px){
   .jt-sections {padding-inline:14px}
   .jt-area {padding:10px 14px 12px}
-  .jt-show-archived {padding-inline:14px}
+  .jt-filters {grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:12px 14px 0;gap:8px}
+  .jt-filters .jt-query {grid-column:1/-1}
+  .jt-filters input,.jt-filters select {font-size:1rem;min-height:40px}
+  .jt-filter-summary {padding-inline:14px}
   .jt-actions {gap:2px}
   .jt-actions .jt-edit,.jt-add {min-height:38px}
   .jt-actions .jt-edit {width:38px}

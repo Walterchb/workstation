@@ -584,6 +584,9 @@
   }
 
   function recordTimeline(group, ctx) {
+    const faIcon = window.JUI.faIcon;
+    const field = (iconName,label,value) =>
+      `<div title="${esc(label)}"><dt>${faIcon(iconName,12)}<span class="ji-log-label">${esc(label)}</span></dt><dd>${esc(value)}</dd></div>`;
     const dates = new Map();
     for (const item of [...group.records].sort(recordOrder)) {
       if (!dates.has(item.record.date)) dates.set(item.record.date,[]);
@@ -599,12 +602,14 @@
         sequence++;
         return `<li class="ji-log-item" data-history-record="${esc(record.id)}">
           <span class="ji-log-number" data-history-number aria-hidden="true">${sequence}</span>
-          <div class="ji-log-entry"><div class="ji-log-meta"><span>${esc(times)}</span>${future ? '<span class="ji-scheduled">Programado</span>' : ''}<span>${esc(record.category)}</span><span>Estado del registro · ${esc(record.status)}</span>${record.done ? '<span>Hecho</span>' : ''}
+          <div class="ji-log-entry"><div class="ji-log-meta"><dl class="ji-log-fields">
+            ${field('clock','Horario',times)}${field('folder','Categoría',record.category)}${field('circle-half-stroke','Estado del registro',record.status)}
+            ${future ? field('calendar-days','Planificación','Programado') : ''}${record.done ? field('circle-check','Casilla de cumplimiento','Hecho') : ''}</dl>
           <button type="button" class="ji-open-log" data-open-goal-record="${esc(record.id)}" aria-label="Abrir registro ${sequence} de ${esc(record.title)} del ${dateLabel}">Abrir registro ${ctx.icon('arrow-up-right',13)}</button></div>
           <dl class="ji-log-evidence"><div><dt>Contexto</dt><dd>${annotation(record,'context')}</dd></div><div><dt>Comentario</dt><dd>${annotation(record,'comment')}</dd></div></dl></div>
         </li>`;
       }).join('');
-      return `<section class="ji-log-day" data-history-date="${esc(date)}"><h4><time datetime="${esc(date)}">${dateLabel}</time></h4><ol start="${start}" aria-label="Registros del ${dateLabel} en orden de inicio">${items}</ol></section>`;
+      return `<section class="ji-log-day" data-history-date="${esc(date)}"><h4>${faIcon('calendar-days',13)}<time datetime="${esc(date)}">${dateLabel}</time></h4><ol start="${start}" aria-label="Registros del ${dateLabel} en orden de inicio">${items}</ol></section>`;
     }).join('');
   }
 

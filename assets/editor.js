@@ -70,7 +70,7 @@
               <label class="je-field je-wide" data-activity-field><span>Objetivo general</span><select name="goalId"><option value="">Sin objetivo</option>${goalOptions}</select></label>
               <label class="je-field" data-activity-field><span>Categoría</span><select name="category">${categoryOptions}</select></label>
               <label class="je-field" data-activity-field><span>Origen</span><select name="origin">${selectOptions(origins,activity.origin)}</select></label>
-              <label class="je-check je-wide" data-activity-field title="Excluir de las sugerencias de título y de Reutilizar">
+              <label class="je-check je-wide" data-activity-field title="Ocultar en las sugerencias de título. Disponible en Reutilizar.">
                 <input name="meeting" type="checkbox"${activity.meeting ? ' checked' : ''}><span>Reunión</span>
               </label>
             </div>

@@ -1,0 +1,80 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+function openAgenda() {
+  const date = '2026-05-11';
+  const env = {document:{addEventListener() {}}, Intl, Date};
+  env.window = env;
+  for (const name of ['model','ui','agenda']) {
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets',name+'.js'),'utf8'),env);
+  }
+  env.JTimeline = {track:()=>'', bind() {}};
+  let week;
+  env.JWeek = {range:()=>({start:date,end:'2026-05-17'}),render:(_,data)=>{week=data;}};
+  const handlers = {};
+  const panel = {getBoundingClientRect:()=>({top:0}),querySelector:()=>null};
+  const view = {dataset:{},addEventListener:(key,fn)=>{handlers[key]=fn;},
+    querySelector:s=>s==='.jd-filter-slot' ? {addEventListener() {}} : s==='.jd-activities' ? panel : null};
+  const el = {querySelector:s=>s==='.jd-view' ? view : null};
+  const entry = (id,extra={})=>({id,title:id,date,kind:'activity',origin:'Imprevista',status:'Pendiente',
+    context:'',comment:'',segments:[],goalId:'a',...extra});
+  const state = {goals:[{id:'a',title:'Uno'},{id:'b',title:'Dos'}],tasks:[
+    entry('con-hora',{segments:[{start:'09:00',end:'09:15'},{start:'11:00',end:'11:30'}]}),
+    entry('sin-hora',{goalId:'b',status:'En proceso'}),entry('tarea-planificada',{origin:'Planificada'}),
+    entry('almuerzo',{kind:'space',goalId:''}),entry('dia-siguiente',{date:'2026-05-12'})
+  ]};
+  const ctx = {date,state,user:{id:'uno'},icon:()=>'',render:()=>env.JAgenda.render(el,{...ctx})};
+  ctx.render();
+  const modeHost = {querySelector:()=>({}),querySelectorAll:()=>[]};
+  env.JAgenda.renderModes(modeHost,ctx);
+  return {
+    html:()=>el.innerHTML,
+    ids:()=>Array.from(el.innerHTML.matchAll(/data-jd-detail data-id="([^"]+)"/g),m=>m[1]),
+    toggle:()=>handlers.click({target:{closest:()=>({matches:s=>s==='[data-jd-unplanned]'})}}),
+    filter:(name,value)=>handlers.change({target:{value,matches:s=>s==='[data-jd-'+name+'-filter]'}}),
+    clear:()=>handlers.click({target:{closest:()=>({matches:s=>s==='[data-jd-clear-filters]'})}}),
+    mode:jdMode=>modeHost.onclick({target:{closest:()=>({dataset:{jdMode},focus() {}})}}),
+    account:()=>{ctx.user={id:'dos'};ctx.render();},week:()=>week
+  };
+}
+
+test('Imprevistas filtra filas sin hora y tramos en Horario y Lista sin duplicar el contador',()=>{
+  const a=openAgenda();
+  assert.match(a.html(),/data-jd-unplanned aria-pressed="false"/);
+  a.toggle();
+  assert.match(a.html(),/data-jd-unplanned aria-pressed="true"/);
+  assert.deepEqual(a.ids(),['con-hora','con-hora','sin-hora']);
+  assert.match(a.html(),/>2 de 4 registros</);
+  assert.match(a.html(),/>2 tramos</);
+  assert.match(a.html(),/>1 sin horario</);
+  assert.doesNotMatch(a.html(),/class="jd-hatch-key"/);
+  a.mode('list');
+  assert.deepEqual(a.ids(),['con-hora','con-hora','sin-hora']);
+  a.filter('status','En proceso'); a.filter('goal','b');
+  assert.deepEqual(a.ids(),['sin-hora']);
+  assert.match(a.html(),/>1 de 4 registros</);
+  a.filter('goal','a');
+  assert.deepEqual(a.ids(),[]);
+  assert.match(a.html(),/Ninguna actividad coincide/);
+  a.clear();
+  assert.match(a.html(),/data-jd-unplanned aria-pressed="false"/);
+  assert.deepEqual(a.ids(),['con-hora','con-hora','sin-hora','tarea-planificada','almuerzo']);
+});
+
+test('Semana mantiene su alcance; al volver al día se recupera el filtro y al cambiar de cuenta se limpia',()=>{
+  const a=openAgenda();
+  a.toggle(); a.mode('week');
+  assert.doesNotMatch(a.html(),/data-jd-unplanned/);
+  assert.equal(a.week().filtered,false);
+  assert.equal(a.week().visibleWeekTasks.length,5);
+  a.mode('calendar');
+  assert.match(a.html(),/data-jd-unplanned aria-pressed="true"/);
+  a.toggle();
+  assert.match(a.html(),/class="jd-hatch-key"/);
+  a.toggle(); a.account();
+  assert.match(a.html(),/data-jd-unplanned aria-pressed="false"/);
+  assert.equal(a.ids().length,5);
+});

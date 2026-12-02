@@ -171,14 +171,14 @@
     // Dos homónimos pueden quedar escritos igual y referirse a personas de áreas distintas.
     const references = activity.mentions?.length ? globalThis.JMentions.forField(activity,'context').map(ref =>
       [normalize(activity.context.slice(0,ref.start)).length,ref.kind,ref.id]) : [];
-    return JSON.stringify([activity.kind || 'activity', normalize(activity.title), normalize(activity.context), activity.goalId, references]);
+    return JSON.stringify([activity.kind || 'activity', activity.meeting === true, normalize(activity.title), normalize(activity.context), activity.goalId, references]);
   }
 
   function reusableActivities(state, source, destination) {
     if (!isDate(source) || !isDate(destination) || source >= destination) return [];
-    const inDestination = new Set(state.tasks.filter(row => row.date === destination && !row.meeting).map(planKey));
+    const inDestination = new Set(state.tasks.filter(row => row.date === destination).map(planKey));
     const inSource = new Set();
-    return state.tasks.filter(row => row.date === source && !row.meeting).map(activity => {
+    return state.tasks.filter(row => row.date === source).map(activity => {
       const key = planKey(activity);
       const reason = inDestination.has(key) ? 'Ya está en esta jornada' : inSource.has(key) ? 'Repetida en el día de origen' : '';
       inSource.add(key);
@@ -194,6 +194,7 @@
       const {title, context, goalId, category, priority} = activity;
       const reused = task({date:destination, title, context, goalId, kind:activity.kind || 'activity',
         category:categoryForNewTask(state,category), priority});
+      setMeeting(reused,activity.meeting);
       if (activity.mentions?.length) globalThis.JMentions.copy(activity, reused);
       state.tasks.push(reused);
       count++;

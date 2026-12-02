@@ -497,7 +497,8 @@
     function reuseCard({activity,reason,segments,index},goals) {
       const id = 'jsheet-reuse-' + index;
       const timed = segments.length > 0;
-      const kind = activity.kind === 'space' ? '<span class="jd-space-label">Espacio</span>' : '';
+      const rowType = activity.kind === 'space' ? 'Espacio' : activity.meeting ? 'Reunión' : '';
+      const kind = rowType ? '<span class="jd-space-label">'+rowType+'</span>' : '';
       const title = kind + esc(activity.title);
       const times = segments.map(segment=>{
         const duration = segment.end ? '<span class="jw-time-separator"> | </span><strong>' +
@@ -559,13 +560,13 @@
           detailSelect('kind','Tipo de fila',[['activity','Actividad'],['space','Espacio sin objetivo']]) +
           (space ? '' : detailSelect('goalId','Objetivo general',goals) + detailSelect('priority','Prioridad',model.priorities) +
           detailSelect('origin','Origen',model.origins) + detailSelect('category','Categoría',model.categoryOptions(ctx.state,row.category).map(category => [category.title, category.title + (category.archived ? ' (archivada)' : '')]))) +
-          (space ? '' : '<label class="jsheet-meeting" title="Excluir de las sugerencias de título y de Reutilizar"><input type="checkbox" data-detail="meeting"' + (row.meeting ? ' checked' : '') + '>Reunión</label>') +
+          (space ? '' : '<label class="jsheet-meeting" title="Ocultar en las sugerencias de título. Disponible en Reutilizar."><input type="checkbox" data-detail="meeting"' + (row.meeting ? ' checked' : '') + '>Reunión</label>') +
           '</div><div class="jsheet-segments"><label>Tramo seleccionado <select data-segment-pick>' + segmentOptions +
           '</select></label>' + action('remove-segment','Quitar tramo') + '</div>';
         extra.querySelector('[data-act="remove-segment"]').disabled = !row.segments.length;
         return;
       }
-      const dates = [...new Set(ctx.state.tasks.filter(item=>item.date<draft.date && !item.meeting).map(item=>item.date))].sort().reverse();
+      const dates = [...new Set(ctx.state.tasks.filter(item=>item.date<draft.date).map(item=>item.date))].sort().reverse();
       if (!dates.includes(sourceDate)) sourceDate = dates[0] || '';
       if (!sourceDate) {
         extra.innerHTML = '<div class="jsheet-extra-head"><strong>Reutilizar actividades</strong>' + action('hide-extra','Cerrar') +

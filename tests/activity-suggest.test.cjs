@@ -31,7 +31,7 @@ test('Cada cuenta aporta su propio historial y al reutilizar sólo se aplican va
   assert.equal(state.tasks[0].category,'Coordinación');
 });
 
-test('Reunión excluye sólo el registro marcado de ambas listas, incluso cuando comparte título y contexto',() => {
+test('Reutilizar ofrece reuniones y distingue una actividad homónima; el autocompletado omite la reunión',() => {
   const state = model.empty(), from = '2026-01-05', to = '2026-01-06';
   const meeting = model.task({date:from,title:'Seguimiento',comment:'Se acordó el plazo',segments:[{start:'10:00',end:'10:25'}]});
   model.setMeeting(meeting,true);
@@ -41,8 +41,16 @@ test('Reunión excluye sólo el registro marcado de ambas listas, incluso cuando
   assert.doesNotThrow(()=>model.validate(state));
   assert.deepEqual(history(state).map(item=>[item.details.title,item.date]),[['Seguimiento',from]]);
   const options = model.reusableActivities(state,from,to);
-  assert.deepEqual(options.map(item=>[item.activity.id,item.reason]),[[ordinary.id,'']]);
-  assert.equal(model.reuseActivities(state,from,to,new Set([onlyMeeting.id,meeting.id,ordinary.id])),1);
+  assert.deepEqual(options.map(item=>[item.activity.id,item.reason]),[
+    [meeting.id,'Ya está en esta jornada'],[ordinary.id,''],[onlyMeeting.id,'']
+  ]);
+  const selected = new Set([onlyMeeting.id,meeting.id,ordinary.id]);
+  assert.equal(model.reuseActivities(state,from,to,selected),2);
+  const copy = state.tasks.find(item=>item.date===to && item.title===onlyMeeting.title);
+  assert.equal(copy.meeting,true);
+  assert.notEqual(copy.id,onlyMeeting.id);
+  assert.equal(model.reuseActivities(state,from,to,selected),0);
+  assert.deepEqual(matches(history(state),'Comité'),[]);
   assert.equal(model.minutes(meeting),25);
   assert.equal(meeting.comment,'Se acordó el plazo');
   model.setMeeting(onlyMeeting,false);

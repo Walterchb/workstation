@@ -106,5 +106,47 @@
     validate({team:updated});
     state.team = updated;
   }
-  globalThis.JTeamModel = Object.freeze({MAX_NAME,directory,scopeOf,validate,entries,resolve,save,setArchived});
+  function areaMemberIds(state,id) {
+    return directory(state).people.filter(person => person.areaId === id).map(person => person.id).sort();
+  }
+  function remove(state,kind,id,expectedMembers) {
+    const team = directory(state), list = team[listKey(kind)];
+    if (!list.some(entry => entry.id === id)) fail('Esta entrada ya no está en el directorio.');
+    const deletingArea = kind === 'area';
+    const members = deletingArea ? areaMemberIds(state,id) : [id];
+    if (deletingArea && (!Array.isArray(expectedMembers) || members.length !== expectedMembers.length ||
+        members.some((member,index) => member !== expectedMembers[index]))) {
+      fail('Las personas del área cambiaron. Vuelve a abrirla para revisar a quiénes se eliminará.');
+    }
+    const deletedPeople = new Set(members);
+    const updated = {...team,areas:deletingArea ? team.areas.filter(area => area.id !== id) : team.areas,
+      people:team.people.filter(person => !deletedPeople.has(person.id))};
+    validate({team:updated});
+    // Los textos pertenecen a la actividad. Se eliminan los enlaces a las identidades retiradas.
+    const tasks = state.tasks.map(task => {
+      if (!task.mentions?.length) return task;
+      let changed = false;
+      const mentions = [];
+      for (const ref of task.mentions) {
+        if ((ref?.kind === 'person' && deletedPeople.has(ref.id)) ||
+            (deletingArea && ref?.kind === 'area' && ref.id === id)) {
+          changed = true;
+        } else if (deletingArea && ref?.kind === 'person' && ref.areaId === id) {
+          // Una persona trasladada conserva su enlace aunque ya no exista su área anterior.
+          const retained = {...ref};
+          delete retained.areaId;
+          delete retained.areaName;
+          mentions.push(retained);
+          changed = true;
+        } else mentions.push(ref);
+      }
+      if (!changed) return task;
+      const retained = {...task};
+      if (mentions.length) retained.mentions = mentions;
+      else delete retained.mentions;
+      return retained;
+    });
+    Object.assign(state,{team:updated,tasks});
+  }
+  globalThis.JTeamModel = Object.freeze({MAX_NAME,directory,scopeOf,validate,entries,resolve,save,setArchived,areaMemberIds,remove});
 })();

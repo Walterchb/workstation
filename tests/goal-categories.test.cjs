@@ -292,12 +292,16 @@ test('La secuencia de filas es continua por actividad y sigue la fecha y primera
 test('Tramos futuros y abiertos conservan horarios y estado sin añadir tiempo a la dedicación', () => {
   const tomorrow = model.shiftDate(model.today(),1);
   const {view,timeline} = checkHistory([
-    {date:'2023-03-20',segments:[{start:'08:00',end:''}],comment:'Se abrió la revisión.'},
+    {date:'2023-03-20',segments:[{start:'08:00',end:''}],comment:'Se abrió la revisión.',done:true},
     {date:tomorrow,comment:'Documento previsto',segments:[{start:'13:00',end:'16:00'}]}
   ]);
   assert.match(timeline,/08:00–sin cierre/);
   assert.match(timeline,/13:00–16:00/);
-  assert.match(timeline,/class="ji-scheduled">Programado/);
+  assert.match(timeline,/<dd>Programado<\/dd>/);
+  for (const name of ['clock','folder','circle-half-stroke','circle-check','calendar-days']) {
+    assert.match(timeline,new RegExp('fa-solid fa-'+name+'" aria-hidden="true"'));
+  }
+  assert.match(timeline,/<span class="ji-log-label">Horario<\/span><\/dt><dd>08:00–sin cierre<\/dd>/);
   assert.match(view.rows()[0][2],/>0 min</);
 });
 

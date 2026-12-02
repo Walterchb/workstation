@@ -1,6 +1,7 @@
 (() => {
   'use strict';
   const shapes = {
+    'org-chart':'<rect x="8" y="2.5" width="8" height="5.5" rx="1"/><path d="M12 8v4M5 15v-3h14v3"/><rect x="1.75" y="15" width="6.5" height="6" rx="1"/><rect x="15.75" y="15" width="6.5" height="6" rx="1"/>',
     undo:'<path d="M9 4 4 9l5 5M5 9h9a6 6 0 0 1 0 12h-3"/>',
     redo:'<path d="m15 4 5 5-5 5m4-5h-9a6 6 0 0 0 0 12h3"/>',
     'rows-expand':'<path d="M3 2h18M3 22h18M12 5v14m-3-11 3-3 3 3m-6 8 3 3 3-3"/>',
@@ -49,5 +50,22 @@
   const aliases = {edit:'pencil','edit-2':'pencil','circle-check':'check-circle','check-circle-2':'check-circle','circle-help':'help','layout-dashboard':'dashboard','chart-column':'bar-chart','chart-no-axes-column':'bar-chart','trash-2':'trash','list-checks':'list','list-todo':'list',bolt:'zap','calendar-check':'calendar',briefcase:'building',settings:'filter',print:'printer',save:'check'};
   const icon=(name,size=18)=>'<svg class="j-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="'+(Number(size)||18)+'" height="'+(Number(size)||18)+'" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+(shapes[name]||shapes[aliases[name]]||shapes.circle)+'</svg>';
   const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  window.JUI={esc,icon};
+  // Unmodified paths from Font Awesome Free 6.7.2, © Fonticons, Inc., CC BY 4.0.
+  // https://fontawesome.com/ · See assets/vendor/fontawesome-LICENSE.txt.
+  const faSolid = {
+    'clock': ['0 0 512 512','M256 0a256 256 0 1 1 0 512A256 256 0 1 1 256 0zM232 120l0 136c0 8 4 15.5 10.7 20l96 64c11 7.4 25.9 4.4 33.3-6.7s4.4-25.9-6.7-33.3L280 243.2 280 120c0-13.3-10.7-24-24-24s-24 10.7-24 24z'],
+    'folder': ['0 0 512 512','M64 480H448c35.3 0 64-28.7 64-64V160c0-35.3-28.7-64-64-64H288c-10.1 0-19.6-4.7-25.6-12.8L243.2 57.6C231.1 41.5 212.1 32 192 32H64C28.7 32 0 60.7 0 96V416c0 35.3 28.7 64 64 64z'],
+    'circle-half-stroke': ['0 0 512 512','M448 256c0-106-86-192-192-192l0 384c106 0 192-86 192-192zM0 256a256 256 0 1 1 512 0A256 256 0 1 1 0 256z'],
+    'circle-check': ['0 0 512 512','M256 512A256 256 0 1 0 256 0a256 256 0 1 0 0 512zM369 209L241 337c-9.4 9.4-24.6 9.4-33.9 0l-64-64c-9.4-9.4-9.4-24.6 0-33.9s24.6-9.4 33.9 0l47 47L335 175c9.4-9.4 24.6-9.4 33.9 0s9.4 24.6 0 33.9z'],
+    'calendar-days': ['0 0 448 512','M128 0c17.7 0 32 14.3 32 32l0 32 128 0 0-32c0-17.7 14.3-32 32-32s32 14.3 32 32l0 32 48 0c26.5 0 48 21.5 48 48l0 48L0 160l0-48C0 85.5 21.5 64 48 64l48 0 0-32c0-17.7 14.3-32 32-32zM0 192l448 0 0 272c0 26.5-21.5 48-48 48L48 512c-26.5 0-48-21.5-48-48L0 192zm64 80l0 32c0 8.8 7.2 16 16 16l32 0c8.8 0 16-7.2 16-16l0-32c0-8.8-7.2-16-16-16l-32 0c-8.8 0-16 7.2-16 16zm128 0l0 32c0 8.8 7.2 16 16 16l32 0c8.8 0 16-7.2 16-16l0-32c0-8.8-7.2-16-16-16l-32 0c-8.8 0-16 7.2-16 16zm144-16c-8.8 0-16 7.2-16 16l0 32c0 8.8 7.2 16 16 16l32 0c8.8 0 16-7.2 16-16l0-32c0-8.8-7.2-16-16-16l-32 0zM64 400l0 32c0 8.8 7.2 16 16 16l32 0c8.8 0 16-7.2 16-16l0-32c0-8.8-7.2-16-16-16l-32 0c-8.8 0-16 7.2-16 16zm144-16c-8.8 0-16 7.2-16 16l0 32c0 8.8 7.2 16 16 16l32 0c8.8 0 16-7.2 16-16l0-32c0-8.8-7.2-16-16-16l-32 0zm112 16l0 32c0 8.8 7.2 16 16 16l32 0c8.8 0 16-7.2 16-16l0-32c0-8.8-7.2-16-16-16l-32 0c-8.8 0-16 7.2-16 16z']
+  };
+
+  function faIcon(name,size=14) {
+    const [viewBox,path] = faSolid[name];
+    const side = Number(size) || 14;
+    return '<svg class="j-icon fa-solid fa-'+name+'" aria-hidden="true" focusable="false" viewBox="'+viewBox+
+      '" width="'+side+'" height="'+side+'" fill="currentColor"><path d="'+path+'"/></svg>';
+  }
+
+  window.JUI={esc,icon,faIcon};
 })();
