@@ -1,4 +1,4 @@
-/* Semana laboral personal. Un único eje horario para todos los días visibles. */
+/* Semana laboral: eje horario personal y semana compartida por integrante y fecha. */
 (() => {
   'use strict';
   const model = window.JModel;
@@ -70,18 +70,14 @@
       const tasks = grouped.get(date);
       return {
         date,tasks,
-        entries:ctx.weekEntries(tasks,goals,date),
         unplaced:tasks.filter(t=>!t.segments.length),
         minutes:tasks.reduce((sum,t)=>sum+model.minutes(t),0)
       };
     });
-    const entries = columns.flatMap(day=>day.entries);
-    const low = entries.reduce((n,e)=>Math.min(n,Math.floor(e.start/60)*60),dayStart);
-    const high = entries.reduce((n,e)=>Math.max(n,Math.ceil(Math.max(e.start+1,e.end)/60)*60),dayStart+60);
-    return {week,columns,goals,low,high};
+    return {week,columns,goals};
   }
 
-  function totals(columns) {
+  function totals(columns,team=false) {
     const tasks = columns.flatMap(d=>d.tasks);
     const minutes = columns.reduce((acc,d)=>acc+d.minutes,0);
     const activities = tasks.filter(t=>t.kind!=='space');
@@ -89,8 +85,9 @@
     const planned = activities.filter(t=>t.origin==='Planificada');
     const completed = planned.filter(t=>t.done).length;
     const planText = planned.length ? Math.round(completed*100/planned.length) + '%' : '—';
+    const timeLabel = team ? '<dt title="Suma del tiempo registrado por los integrantes visibles">Tiempo del equipo</dt>' : '<dt>Tiempo registrado</dt>';
     return '<dl class="jw-totals">' +
-      '<div><dt>Tiempo registrado</dt><dd>' + esc(model.duration(minutes)) + '</dd></div>' +
+      '<div>' + timeLabel + '<dd>' + esc(model.duration(minutes)) + '</dd></div>' +
       (spaces.length ? '<div><dt>Tiempo en espacios</dt><dd>' + esc(model.duration(spaces.reduce((n,t)=>n+model.minutes(t),0))) + '</dd></div>' : '') +
       '<div><dt>Actividades</dt><dd>' + activities.length + '</dd></div>' +
       '<div><dt>Cumplimiento del plan</dt><dd title="' + completed + ' de ' + planned.length + ' planificadas">' +
@@ -159,9 +156,79 @@
         esc(group?.title || 'Sin objetivo') + '</span>').join('') + '</div>';
   }
 
+  function teamCell(tasks,day,goals,ctx,memberName) {
+    if (!tasks.length) return '<td data-date="' + day + '"></td>';
+    const unplaced = tasks.filter(task=>!task.segments.length);
+    const entries = ctx.weekEntries(tasks,goals,day);
+    function button(task,entry) {
+      const time = entry && segmentTime(entry);
+      const name = time ? entryName(entry,day,time) : [task.title,'Sin horario',civilLabel(day)].join(' · ');
+      const label = esc(memberName + ' · ' + name);
+      const part = entry?.count > 1 ? '<small>' + entry.index + '/' + entry.count + '</small>' : '';
+      return '<li><button type="button" class="jw-team-task" ' + identity(task.id,entry?.index || 0) +
+        ' style="' + ctx.eventPaint(ctx.groupFor(task,goals)) + '" aria-label="' + label + '" title="' + label + '">' +
+        (time ? '<span class="jw-team-time">' + esc(time.range) + part + '</span>' : '') +
+        '<strong>' + (task.kind==='space' ? '<span class="jd-space-label">Espacio</span>' : '') + esc(task.title) + '</strong>' +
+        (task.context ? '<span class="jw-team-context">' + window.JMentions.render(task,'context') + '</span>' : '') +
+        '</button></li>';
+    }
+    return '<td data-date="' + day + '">' +
+      (entries.length ? '<ol>' + entries.map(entry=>button(entry.task,entry)).join('') + '</ol>' : '') +
+      (unplaced.length ? '<span class="jw-team-plan-label">Sin horario</span><ul>' +
+        unplaced.map(task=>button(task,null)).join('') + '</ul>' : '') + '</td>';
+  }
+
+  function renderTeam(mount,ctx,week,columns,goals) {
+    const members = window.JTeamAgenda.byMember(columns.flatMap(day=>day.tasks));
+    const rows = members.map(member=>{
+      const byDate = new Map();
+      for (const task of member.tasks) {
+        if (!byDate.has(task.date)) byDate.set(task.date,[]);
+        byDate.get(task.date).push(task);
+      }
+      const minutes = member.tasks.reduce((n,task)=>n+model.minutes(task),0);
+      return '<tr data-jw-member="' + esc(member.id) + '"><th scope="row">' + esc(member.name) +
+        '<small>' + esc(model.duration(minutes)) + '</small></th>' +
+        columns.map(day=>teamCell(byDate.get(day.date) || [],day.date,goals,ctx,member.name)).join('') + '</tr>';
+    });
+    const empty = ctx.filtered ? 'Ninguna actividad coincide con los filtros de esta semana.' : 'No hay actividades compartidas en esta semana.';
+    mount.innerHTML = '<section class="jw-week jw-team" aria-label="Agenda semanal del equipo" data-week-start="' + week.start +
+      '" data-week-end="' + week.end + '" style="--jw-days:' + columns.length + '">' + totals(columns,true) +
+      (!rows.length ? '<p class="jw-empty">' + empty + '</p>' : '') +
+      '<div class="jw-frame"><div class="jw-scroller" tabindex="0" role="region" aria-label="Actividades por integrante y día">' +
+      '<table class="jw-team-matrix"><caption class="jd-sr">Actividades del equipo por integrante y día</caption>' +
+      '<colgroup><col class="jw-member-col"><col span="' + columns.length + '"></colgroup><thead><tr><th scope="col">Integrante</th>' +
+      columns.map(day=>'<th scope="col">' + dayHead(day,ctx) + '</th>').join('') + '</tr></thead><tbody>' +
+      rows.join('') + '</tbody></table></div></div>' + legend(columns,goals,ctx) + '</section>';
+    const scroller = mount.querySelector('.jw-scroller');
+    const key = JSON.stringify([ctx.user?.id,ctx.space.id,week.start]);
+    scroller.scrollLeft = viewPositions.get(key) || 0;
+    scroller.onscroll = () => viewPositions.set(key,scroller.scrollLeft);
+  }
+
+  function bindActions(mount,ctx) {
+    mount.onclick = event=>{
+      const button = event.target.closest('button');
+      if (!button || !mount.contains(button)) return;
+      if (button.hasAttribute('data-week-day')) {
+        event.stopPropagation(); ctx.openDay(button.dataset.weekDay);
+      } else if (button.hasAttribute('data-week-detail')) {
+        event.stopPropagation(); ctx.openEntry(button.dataset.id,Number(button.dataset.segment),button);
+      }
+    };
+  }
+
   function render(mount,ctx) {
-    const {week,columns,goals,low,high} = gather(ctx);
+    const {week,columns,goals} = gather(ctx);
+    bindActions(mount,ctx);
+    if (ctx.space?.id) {
+      renderTeam(mount,ctx,week,columns,goals);
+      return;
+    }
+    for (const day of columns) day.entries = ctx.weekEntries(day.tasks,goals,day.date);
     const entries = columns.flatMap(day=>day.entries);
+    const low = entries.reduce((n,e)=>Math.min(n,Math.floor(e.start/60)*60),dayStart);
+    const high = entries.reduce((n,e)=>Math.max(n,Math.ceil(Math.max(e.start+1,e.end)/60)*60),dayStart+60);
     const content = entries.map(({task})=>{
       const lines = Math.min(2,Math.max(1,Math.ceil(task.title.length/19)));
       const contextLines = Math.min(2,Math.ceil(task.context.length/23));
@@ -203,15 +270,6 @@
     }
     scroller.onscroll = () => align(scroller,headings);
     headings.onscroll = () => align(headings,scroller);
-    mount.onclick = event=>{
-      const button = event.target.closest('button');
-      if (!button || !mount.contains(button)) return;
-      if (button.hasAttribute('data-week-day')) {
-        event.stopPropagation(); ctx.openDay(button.dataset.weekDay);
-      } else if (button.hasAttribute('data-week-detail')) {
-        event.stopPropagation(); ctx.openEntry(button.dataset.id,Number(button.dataset.segment),button);
-      }
-    };
   }
 
   window.JWeek = {range,days,render};

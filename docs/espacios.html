@@ -11,6 +11,7 @@
 <p>Estos pasos corresponden a una instalación que ya utiliza Mis equipos. Descomprime el ZIP antes de abrir sus archivos.</p>
 <h2>1. Actualiza la base</h2>
 <p>En el proyecto de Workance, abre <b>Supabase → SQL Editor → New query</b>. Copia el contenido completo de <a href="../instalacion/espacios.sql"><code>instalacion/espacios.sql</code></a> y pulsa <b>Run</b>. El archivo instala las consultas por espacio, el calendario compartido y el seguimiento del correo en una transacción. Puedes ejecutarlo nuevamente. En una instalación anterior a Mis equipos, instala primero <code>supabase/teams.sql</code> después del esquema personal.</p>
+<p>Para instalar los perfiles con nombres y apellidos en otro proyecto, ejecuta a continuación <a href="../supabase/profile-identity.sql"><code>supabase/profile-identity.sql</code></a>. Al guardar su perfil, cada integrante actualiza también su nombre en los equipos a los que pertenece.</p>
 <h2>2. Publica desde GitHub Desktop</h2>
 <p>Copia el contenido del ZIP en la carpeta del repositorio donde se encuentra <code>index.html</code>. En GitHub Desktop, revisa <b>Changes</b>, crea el commit y pulsa <b>Push origin</b>. Cuando GitHub Pages termine, recarga Workance.</p>
 <h2>3. Actualiza las funciones</h2>
@@ -22,7 +23,7 @@
 <h2>Primera prueba con tu equipo</h2>
 <ol>
 <li>En <b>Personal → Objetivos</b>, abre un objetivo y pulsa <b>Compartir</b>. Selecciona un equipo y el objetivo de destino. Revisa los días y las filas que compartirás. Puedes hacer lo mismo desde una actividad concreta para compartir solo su historial.</li>
-<li>Cambia al equipo desde el selector debajo de Workance. Abre la misma semana y filtra por integrante o por <b>Imprevistas</b>. Abre una actividad para consultar su avance y sus comentarios. Cambia a <b>Personal</b> para registrar una actividad, editarla o compartirla.</li>
+<li>Cambia al equipo desde el selector debajo de Workance. En <b>Actividades → Horario</b> compara a los integrantes a la misma hora. <b>Lista</b> reúne los registros de cada persona y <b>Semana</b> los organiza por integrante y día. Puedes filtrar por integrante o por <b>Imprevistas</b>. Pulsa una actividad para consultar su detalle. Para registrar, editar o compartir una actividad, entra en <b>Personal</b>.</li>
 <li>En <b>Calendario</b> crea una reunión. En <b>Personal → Calendario → Mis calendarios</b> puedes activar ese equipo para ver la reunión junto a tus compromisos en Semana o Día. En el calendario del equipo, activa la capa <b>Actividades</b> si además quieres ver el trabajo con horario. En <b>Notas</b>, crea una tarjeta y muévela entre columnas. Pide a otro integrante que abra ese espacio con su cuenta para comprobar ambos cambios.</li>
 <li>En <b>Análisis</b> elige el período y abre el informe. En <b>Chat</b> pregunta por el mismo objetivo. Ambas vistas y el widget consultan el espacio seleccionado.</li>
 <li>Si ya existe una invitación pendiente, abre <b>Gestionar equipos → Integrantes</b> y pulsa <b>Enviar correo</b> o <b>Reenviar</b>, según su estado. Cada persona acepta con el correo verificado al que se envió la invitación.</li>

@@ -8,10 +8,34 @@
   function display(state, user) {
     const profile = state?.profile || {};
     const name = profile.name?.trim() || user?.email?.split('@')[0] || 'Mi cuenta';
-    const words = name.split(/[\s._-]+/).filter(Boolean);
-    const parts = words.length > 1 ? [words[0],words[words.length-1]] : [words[0] || name];
+    const parts = [profile.familyNames, profile.givenNames].filter(Boolean);
+    if (!parts.length) parts.push(...name.split(/[\s._,-]+/).filter(Boolean).slice(0,2));
     const initials = parts.map(part=>Array.from(part)[0]).join('').toLocaleUpperCase('es-PE');
     return {name, initials, photo:model.validProfilePhoto(profile.photo) ? profile.photo : ''};
+  }
+
+  function identityFields() {
+    return `<div class="jprofile-names">
+      <label class="jprofile-field"><span>Nombres</span><input type="text" name="givenNames" required autocomplete="given-name" maxlength="${model.profileLimits.name}"></label>
+      <label class="jprofile-field"><span>Apellidos</span><input type="text" name="familyNames" required autocomplete="family-name" maxlength="${model.profileLimits.name}"></label>
+      <div class="jprofile-account jprofile-display"><span>Nombre para mostrar</span><output data-profile-name for="profile-given profile-family"></output></div></div>`;
+  }
+
+  function bindIdentity(form, before, onInput) {
+    const given=form.elements.givenNames, family=form.elements.familyNames;
+    given.id='profile-given'; family.id='profile-family';
+    given.value=before.givenNames || ''; family.value=before.familyNames || '';
+    const read=()=>model.profileIdentity({givenNames:given.value,familyNames:family.value});
+    function update() {
+      let label='APELLIDOS, NOMBRES';
+      try { label=read().name; } catch { /* El formulario muestra el motivo al intentar guardar. */ }
+      form.querySelector('[data-profile-name]').textContent=label;
+    }
+    for (const input of [given,family]) {
+      input.oninput=()=>{update();onInput?.();};
+    }
+    update();
+    return {read};
   }
 
   async function portrait(file, signal) {
@@ -59,44 +83,58 @@
   }
 
   function open(ctx, user) {
-    if (ctx.canEdit?.() === false) return;
     if (currentDialog?.open) return;
-    const before = {name:ctx.state.profile?.name || '',photo:ctx.state.profile?.photo || ''};
-    let photo = before.photo, conversion = null, saving = false;
+    const before = {...ctx.state.profile};
+    let photo = before.photo || '', conversion = null, saving = false;
     const trigger = document.activeElement;
     const dialog = document.createElement('dialog');
     currentDialog = dialog;
     dialog.className = 'jprofile-dialog';
-    dialog.setAttribute('data-edit-dialog','');
     dialog.setAttribute('aria-labelledby','jprofile-title');
     dialog.innerHTML = `<form novalidate><header><h2 id="jprofile-title">Mi perfil</h2><button type="button" class="icon-btn" data-profile-close aria-label="Cerrar perfil">${ctx.icon('x',18)}</button></header>
       <div class="jprofile-body"><div class="jprofile-photo"><div class="jprofile-preview" aria-hidden="true"></div>
         <div class="jprofile-pick"><div><button type="button" class="btn" data-pick></button><button type="button" class="jprofile-remove" data-remove>Quitar foto</button></div>
         <small>JPG, PNG o WebP · Hasta 12 MB</small><input name="file" type="file" accept="image/jpeg,image/png,image/webp" hidden></div></div>
-        <label class="jprofile-field"><span>Nombre para mostrar</span><input name="name" type="text" maxlength="${model.profileLimits.name}" autocomplete="name"></label>
+        ${identityFields()}
         <div class="jprofile-account"><span>Correo de la cuenta</span><strong data-account></strong></div>
         <p class="jprofile-feedback" role="status" hidden></p><p class="jprofile-error" role="alert" hidden></p></div>
-      <footer><button type="button" class="btn" data-profile-close>Cancelar</button><button type="submit" class="btn primary">Guardar perfil</button></footer></form>`;
+      <footer><button type="button" class="jprofile-logout" data-logout>${ctx.icon('logout',16)}Cerrar sesión</button>
+        <button type="button" class="btn" data-profile-enable hidden>Activar edición</button>
+        <button type="submit" class="btn primary">Guardar perfil</button></footer></form>`;
     const form = dialog.querySelector('form');
-    const name = form.elements.name, file = form.elements.file;
+    const file = form.elements.file;
     const preview = dialog.querySelector('.jprofile-preview');
     const change = dialog.querySelector('[data-pick]'), remove = dialog.querySelector('[data-remove]');
     const submit = form.querySelector('[type=submit]');
     const status = dialog.querySelector('.jprofile-feedback'), error = dialog.querySelector('.jprofile-error');
-    name.value = before.name;
-    name.placeholder = display({},user).name;
+    const identity = bindIdentity(form,before,()=>{feedback();draw();});
+    const logout = form.querySelector('[data-logout]'), enable = form.querySelector('[data-profile-enable]');
+    enable.onclick = ctx.requestProfileEdit;
+    logout.onclick = () => ctx.signOut(logout);
     dialog.querySelector('[data-account]').textContent = user?.email || 'Cuenta privada';
 
     function controls() {
-      submit.disabled = saving || !!conversion || (name.value.trim() === before.name && photo === before.photo);
+      const allowed = ctx.canEdit();
+      for (const field of [form.elements.givenNames,form.elements.familyNames]) field.readOnly=!allowed;
+      change.hidden=!allowed; remove.hidden=!allowed || !photo;
+      dialog.querySelector('.jprofile-pick').hidden=!allowed;
+      enable.hidden=allowed; submit.hidden=!allowed;
+      let unchanged=false;
+      try {
+        const values=identity.read();
+        unchanged=values.givenNames===before.givenNames && values.familyNames===before.familyNames && photo===(before.photo || '');
+      } catch { /* Permitir que el formulario explique cómo corregir los campos. */ }
+      submit.disabled = !allowed || saving || !!conversion || unchanged;
     }
     function draw() {
       change.textContent = photo ? 'Cambiar foto' : 'Añadir foto';
-      remove.hidden = !photo;
       if (photo) {
         const img=document.createElement('img'); img.src=photo; img.alt='';
         preview.replaceChildren(img);
-      } else preview.textContent = display({profile:{name:name.value}},user).initials;
+      } else {
+        const chosen={familyNames:form.elements.familyNames.value.trim(),givenNames:form.elements.givenNames.value.trim()};
+        preview.textContent=display({profile:chosen},user).initials;
+      }
       controls();
     }
     function feedback(message='',isError=false) {
@@ -109,7 +147,6 @@
       if (conversion) conversion.abort();
       conversion = null; file.value = '';
     }
-    name.oninput = () => { if (!photo) draw(); else controls(); };
     change.onclick = () => file.click();
     remove.onclick = () => {cancelConversion();photo='';feedback();draw();};
     file.onchange = async () => {
@@ -132,15 +169,16 @@
     dialog.querySelectorAll('[data-profile-close]').forEach(button=>button.onclick=()=>{if (!saving) dialog.close();});
     dialog.addEventListener('cancel',e=>{if (saving) e.preventDefault();});
     dialog.addEventListener('close',()=>{
+      document.removeEventListener('workhub:editmodechange',controls);
       cancelConversion(); dialog.remove(); currentDialog=null;
       if (trigger?.isConnected) trigger.focus({preventScroll:true});
     }, {once:true});
     form.onsubmit = async event => {
       event.preventDefault();
       if (submit.disabled || saving || conversion) return;
-      const changes = {name:name.value.trim(),photo};
-      const apply = state=>model.saveProfile(state,before,changes);
       try {
+        const changes = {...identity.read(),photo};
+        const apply = state=>model.saveProfile(state,before,changes);
         apply({...ctx.state});
         saving=true; form.inert=true; submit.textContent='Guardando…'; controls(); feedback();
         if (await ctx.mutate(apply)) {dialog.close();ctx.toast('Perfil actualizado.');}
@@ -148,9 +186,10 @@
       } catch (err) { feedback(err.message || 'No se pudo guardar el perfil.',true); }
       finally { saving=false; form.inert=false; submit.textContent='Guardar perfil'; controls(); }
     };
+    document.addEventListener('workhub:editmodechange',controls);
     document.body.append(dialog); draw(); dialog.showModal();
-    name.focus();
+    (ctx.canEdit()?form.elements.givenNames:dialog.querySelector('[data-profile-close]')).focus();
   }
 
-  window.JProfile = {open,display};
+  window.JProfile = {open,display,identityFields,bindIdentity};
 })();

@@ -720,6 +720,28 @@
     pendingWrite = null;
   }
 
+  async function completeProfile(owner, names) {
+    if (!owner || activeOwner() !== owner) throw failure("AUTH", authMessage);
+    const identity = window.JModel.profileIdentity(names);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // El perfil inicial puede completarse desde dos equipos. Vincula cada escritura
+      // a la revisión que acabamos de leer, incluso al reintentar tras perder la red.
+      const latest = await readAgenda(owner);
+      if (activeOwner() !== owner) throw failure("AUTH", authMessage);
+      revision = latest.revision;
+      pendingWrite = null;
+      const document = latest.document;
+      if (window.JModel.hasProfileIdentity(document.profile)) return view(document);
+      window.JModel.saveProfile(document, document.profile || {}, identity);
+      try {
+        await save(document);
+        return view(document);
+      } catch (error) {
+        if (error.code !== "CONFLICT" || attempt) throw error;
+      }
+    }
+  }
+
   function exclusive(fn) {
     return async (...args) => {
       if (busy) throw failure("BUSY", "Espera a que termine la operación anterior.");
@@ -729,7 +751,7 @@
   }
 
   window.JStore = Object.freeze({
-    boot: exclusive(boot), signIn: exclusive(signIn), signOut: exclusive(signOut), save: exclusive(save), askChat, syncChatBudget,
+    boot: exclusive(boot), signIn: exclusive(signIn), signOut: exclusive(signOut), save: exclusive(save), completeProfile: exclusive(completeProfile), askChat, syncChatBudget,
     activateInvitation: exclusive(activateInvitation), cancelInvitation,
     requestPasswordReset: exclusive(requestPasswordReset), updateRecoveredPassword: exclusive(updateRecoveredPassword), cancelPasswordRecovery,
     activeOwner, teamsRequest, spaceRequest, calendarSpaceRequest, sendTeamInvitation, refreshAgenda

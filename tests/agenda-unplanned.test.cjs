@@ -8,7 +8,7 @@ function openAgenda(space) {
   const date = '2026-05-11';
   const env = {document:{addEventListener() {}}, Intl, Date};
   env.window = env;
-  for (const name of ['model','ui','agenda']) {
+  for (const name of ['model','ui','team-agenda','agenda']) {
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets',name+'.js'),'utf8'),env);
   }
   env.JTimeline = {track:()=>'', bind() {}};

@@ -7,6 +7,7 @@ const vm=require('node:vm');
 
 function load(module,window) {
   window.window=window;
+  if(module==='space-activities')load('team-agenda',window);
   vm.runInNewContext(readFileSync(path.join(__dirname,'../assets/'+module+'.js'),'utf8'),window);
   return window;
 }

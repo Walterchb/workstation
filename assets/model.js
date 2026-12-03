@@ -265,12 +265,35 @@
     requireValue(validProfilePhoto(photo), 'La foto del perfil debe ser un JPEG reducido de hasta 256 píxeles y 64 KB.');
   }
 
+  function profileIdentity(profile) {
+    function part(value, label) {
+      requireValue(typeof value === 'string' && /\p{L}/u.test(value),
+        'Escribe al menos un ' + label + '.');
+      requireValue(!/[,\u0000-\u001f\u007f-\u009f]/u.test(value),
+        'Escribe el ' + label + ' en una línea, sin comas.');
+      return value.normalize('NFC').trim().replace(/\s+/gu, ' ');
+    }
+    const givenNames = part(profile?.givenNames, 'nombre');
+    const familyNames = part(profile?.familyNames, 'apellido');
+    const name = (familyNames + ', ' + givenNames).toLocaleUpperCase('es-PE');
+    requireValue(name.length <= profileLimits.name,
+      'El nombre y los apellidos juntos deben caber en ' + profileLimits.name + ' caracteres, incluida la coma y el espacio.');
+    return {givenNames, familyNames, name};
+  }
+
+  function hasProfileIdentity(profile) {
+    try {
+      const identity = profileIdentity(profile);
+      return Object.keys(identity).every(key => profile[key] === identity[key]);
+    } catch { return false; }
+  }
+
   function saveProfile(state, expected, changes) {
     const current = state.profile || {};
-    for (const key of ['name', 'photo']) {
+    for (const key of ['name', 'givenNames', 'familyNames', 'photo']) {
       requireValue((current[key] ?? '') === (expected[key] ?? ''), 'El perfil cambió desde que lo abriste. Vuelve a abrirlo para ver la versión actual.');
     }
-    const profile = {...current, name:changes.name.trim(), photo:changes.photo};
+    const profile = {...current, ...profileIdentity(changes), photo:changes.photo ?? current.photo ?? ''};
     validateProfile(profile);
     state.profile = profile;
   }
@@ -376,7 +399,7 @@
 
   globalThis.JModel = {
     id, today, timeNow, shiftDate, formatDate, minutes, duration, empty, task, setMeeting, validate, reusableActivities, reuseActivities,
-    profileLimits, validProfilePhoto, saveProfile, noteLanes, noteLimits,
+    profileLimits, validProfilePhoto, profileIdentity, hasProfileIdentity, saveProfile, noteLanes, noteLimits,
     categoryList, categoryOptions, defaultCategory, categoryForNewTask, saveCategory, setCategoryArchived,
     categories: Object.freeze(categories), priorities: Object.freeze(priorities),
     origins: Object.freeze(origins), statuses: Object.freeze(statuses)

@@ -263,6 +263,6 @@
     loadTeam:teamId => read('team',teamId),
     run:(action,args)=>mutate(false,action,args),
     runSpace:(action,args)=>mutate(true,action,args),readView,watchRevision,reset,
-    agendaChanged:() => { if (store.activeOwner()) { account(); announce('agenda',{}); } }
+    agendaChanged:(action='agenda') => { if (store.activeOwner()) { account(); announce(action,{}); } }
   });
 })();

@@ -32,3 +32,36 @@
 .wsa-bulk-row strong,.wsa-bulk-row small,.wsa-bulk-row span span {display:block}
 .wsa-bulk-row small,.wsa-row-comment {color:#526878}
 @media(max-width:570px) {.wsa-history-row {grid-template-columns:85px 1fr}.wsa-history-row>div:last-child {grid-column:2}.wsa-modal header,.wsa-modal footer {padding:9px 10px}.wsa-bulk-body {padding:0 10px}.wsa-controls {justify-content:space-between}}
+
+/* En el horario compartido cada columna conserva el mismo integrante todo el día. */
+.wsa-view,.wsa-agenda {min-width:0}
+.wsa-controls label {min-width:0;max-width:100%}
+.wsa-controls select {min-width:0;max-width:min(100%,22rem);text-overflow:ellipsis}
+.wta-day {padding:10px var(--jd-gutter) 16px;min-width:0}
+.wta-empty {padding:16px var(--jd-gutter);color:var(--jd-muted);font-size:.82rem}
+.wta-board {min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;scroll-padding-inline-start:3.4rem;border:1px solid var(--jd-line);border-radius:4px;scrollbar-width:thin}
+.wta-columns {width:100%;isolation:isolate}
+.wta-day-head,.wta-day-grid,.wta-day-plans {display:grid;grid-template-columns:var(--wta-columns)}
+.wta-day-head {min-height:34px;background:#f1f5f6;border-bottom:1px solid #ccd9de}
+.wta-corner,.wta-clock {position:sticky;left:0;z-index:2;color:#526b79;background:#f4f7f8;font-size:.68rem;font-weight:650;font-variant-numeric:tabular-nums}
+.wta-corner {padding:6px 3px;display:grid;place-items:center;text-align:center;line-height:1.2}
+.wta-member-name,.wta-day-member,.wta-unscheduled {min-width:0;border-left:1px solid #d4e0e5}
+.wta-member-name {display:flex;align-items:center;min-width:0;padding:7px 10px;color:#203c4a;font-size:.76rem;line-height:1.35;overflow-wrap:anywhere}
+.wta-day-member {position:relative}
+.wta-tick {position:absolute;inset-inline:0;padding:2px 5px;text-align:center;line-height:1.2}
+.wta-last {transform:translateY(-100%)}
+.wta-rule {position:absolute;inset-inline:0;border-top:1px solid #e1e9ec;pointer-events:none}
+.wta-rule:first-child {border:0}
+.wta-slot,.wta-plan {border:0;border-inline-start:3px solid var(--event-accent);border-radius:0;background:color-mix(in srgb,var(--event-accent) 11%,white);color:var(--heading-ink);font:inherit;font-size:.6875rem;line-height:1.22;text-align:left;cursor:pointer}
+.wta-slot {position:absolute;min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:1px;overflow:hidden;box-shadow:inset -1px -1px #fff;padding:2px 5px}
+.wta-slot:focus-visible,.wta-plan:focus-visible {outline-offset:-2px;z-index:2}
+.wta-slot:hover,.wta-plan:hover {background:var(--ribbon-color)}
+.wta-slot strong,.wta-slot small {display:block;flex:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wta-slot small {color:#3b5362;font-size:.65rem;line-height:1.2;font-variant-numeric:tabular-nums}
+.wta-context {overflow:hidden;overflow-wrap:anywhere;white-space:pre-line;font-size:.69rem;font-weight:450}
+.wta-open {border-inline-start-style:dashed}
+.wta-day-plans {border-top:1px solid var(--jd-line);background:#fafcfc}
+.wta-unscheduled {display:flex;flex-direction:column;gap:3px;padding:4px}
+.wta-plan {display:block;padding:5px 6px;font-weight:680;overflow-wrap:anywhere}
+.wta-list-group h3 {display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:8px 12px;border-block:1px solid #d4e0e5;background:#eef4f5;color:#234657;font-size:.8rem;overflow-wrap:anywhere}
+.wta-list-group h3 small {flex:none;font-size:.7rem;color:#526b79;font-weight:550}

@@ -172,7 +172,7 @@ test('Una renovación denegada quita credenciales de la pestaña y exige ingreso
   assert.equal(api.records.size,0);
 });
 
-test('El perfil opcional se conserva con el historial en Supabase y jamás pasa a las credenciales de la pestaña',async()=>{
+test('La identidad y la foto del perfil se conservan con el historial en Supabase y jamás pasa a las credenciales de la pestaña',async()=>{
   const api=service(),app=openTab(api.fetch),other=openTab(api.fetch);
   const original=app.model.empty();
   original.tasks.push(app.model.task({title:'Seguimiento histórico'}));
@@ -183,7 +183,7 @@ test('El perfil opcional se conserva con el historial en Supabase y jamás pasa 
   assert.equal(state.profile,undefined);
   const jpeg='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozv/wAARCAAEAAQDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABAb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCVAPTT/9k=';
   assert.equal(app.model.validProfilePhoto(jpeg),true);
-  const updates={name:'Ana Pérez',photo:jpeg};
+  const updates={givenNames:'Ana',familyNames:'Pérez',name:'PÉREZ, ANA',photo:jpeg};
   app.model.saveProfile(state,{},updates);
   await app.store.save(state);
   const loaded=(await openTab(api.fetch,config,app.credentials).store.boot()).state;
@@ -197,13 +197,68 @@ test('El perfil opcional se conserva con el historial en Supabase y jamás pasa 
   assert.throws(()=>app.model.saveProfile(state,{},updates),/cambió/);
   for(const bad of ['https://servidor.invalid/foto.jpg','data:image/svg+xml,<svg/>','data:image/jpeg;base64,/9j/AABB',
     'data:image/jpeg;base64,/9j/'+ 'A'.repeat(100000)]) {
-    assert.throws(()=>app.model.saveProfile(state,updates,{name:'Ana',photo:bad}),/JPEG/);
+    assert.throws(()=>app.model.saveProfile(state,updates,{...updates,photo:bad}),/JPEG/);
     assert.deepEqual(copy(state.profile),updates);
   }
-  app.model.saveProfile(state,updates,{name:'Ana',photo:''});
+  app.model.saveProfile(state,updates,{...updates,photo:''});
   await app.store.save(state);
   assert.equal(api.records.get('ana').document.profile.photo,'');
   assert.deepEqual(api.records.get('ana').document.tasks,dateSnapshot.tasks);
+});
+
+test('La identidad conserva nombres compuestos, admite acentos y separa los campos de los alias antiguos',()=>{
+  const {model}=openTab(service().fetch);
+  const state=model.empty();
+  state.profile={name:'A. Díaz',photo:'',preferencia:'conservar'};
+  assert.equal(model.hasProfileIdentity(state.profile),false);
+  const values={givenNames:'  Mari\u0301a   José ',familyNames:"de  la   Peña O’Neill "};
+  model.saveProfile(state,state.profile,values);
+  assert.equal(model.hasProfileIdentity(state.profile),true);
+  assert.deepEqual(copy(state.profile),{
+    givenNames:'María José',familyNames:'de la Peña O’Neill',name:'DE LA PEÑA O’NEILL, MARÍA JOSÉ',photo:'',preferencia:'conservar'
+  });
+  assert.equal(model.hasProfileIdentity({...state.profile,name:'Otro alias'}),false);
+  const expected={...state.profile};
+  for (const invalid of [{givenNames:''},{familyNames:'   '},{givenNames:'---'},{familyNames:'A, B'},
+    {givenNames:'Ana\nMaría'},{familyNames:'X'.repeat(80)}]) {
+    assert.throws(()=>model.saveProfile(state,expected,{...expected,...invalid}));
+    assert.deepEqual(copy(state.profile),expected);
+  }
+  assert.deepEqual(copy(model.profileIdentity({givenNames:'Ł',familyNames:'李'})),{givenNames:'Ł',familyNames:'李',name:'李, Ł'});
+});
+
+test('Dos dispositivos completan el mismo perfil sin perder cambios del documento o sustituir la identidad confirmada',async()=>{
+  const api=service(), other=openTab(api.fetch);
+  const first=openTab(async(url,options)=>{
+    if (url.endsWith('/jornada_guardar') && !api.records.has('ana')) {
+      const doc=first.model.empty();
+      doc.tasks.push(first.model.task({title:'Registro de otra pestaña'}));
+      api.records.set('ana',{revision:1,document:doc});
+    }
+    return api.fetch(url,options);
+  });
+  await Promise.all([first.store.signIn('ana','pass'),other.store.signIn('ana','pass')]);
+  const id=first.store.activeOwner(), names={givenNames:'María',familyNames:'Pérez'};
+  await assert.rejects(first.store.completeProfile('id-ajena',names),matchesCode('AUTH'));
+  await assert.rejects(first.store.completeProfile(id,{givenNames:'María',familyNames:''}),/apellido/);
+  const saved=await first.store.completeProfile(id,names);
+  assert.equal(saved.state.profile.name,'PÉREZ, MARÍA');
+  assert.equal(saved.state.tasks[0].title,'Registro de otra pestaña');
+  assert.equal(api.records.get('ana').revision,2);
+  const again=await other.store.completeProfile(id,{givenNames:'Otro',familyNames:'Nombre'});
+  assert.deepEqual(copy(again.state),copy(saved.state));
+  assert.equal(api.records.get('ana').revision,2);
+});
+
+test('Reintentar el alta tras una respuesta perdida recupera el nombre confirmado y la revisión sin duplicar la escritura',async()=>{
+  const api=service(), app=openTab(api.fetch);
+  const {user}=await app.store.signIn('ana','pass');
+  const names={givenNames:'Ana',familyNames:'Díaz'};
+  api.droppedWrites=2;
+  await assert.rejects(app.store.completeProfile(user.id,names),matchesCode('NETWORK'));
+  const opened=await app.store.completeProfile(user.id,names);
+  assert.equal(opened.state.profile.name,'DÍAZ, ANA');
+  assert.equal(api.records.get('ana').revision,1);
 });
 
 test('El saldo se solicita con la sesión de su titular y no se reintenta para otra cuenta',async()=>{

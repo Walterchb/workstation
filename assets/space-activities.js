@@ -13,10 +13,10 @@
   function authorList(team) {
     const members=new Map(team.members.map(person=>[person.id,person.name]));
     for (const row of team.records) if (!members.has(row.authorId)) members.set(row.authorId,row.authorName);
-    return [...members].sort((a,b)=>a[1].localeCompare(b[1],'es'));
+    return [...members].sort(([idA,nameA],[idB,nameB])=>window.JTeamAgenda.compareMembers({id:idA,name:nameA},{id:idB,name:nameB}));
   }
-  function asTask(row) {
-    return {...row.data,id:row.id,goalId:row.goalId || '',workspaceAuthor:row.authorName || 'Integrante',
+  function asTask(row,names) {
+    return {...row.data,id:row.id,goalId:row.goalId || '',workspaceAuthor:names.get(row.authorId) || row.authorName || 'Integrante',
       segments:row.data.segments || [],workspaceAuthorId:row.authorId,workspaceSourceId:row.sourceId};
   }
   function notice(node,ctx,error,retry) {
@@ -77,7 +77,9 @@
       const week=await readAgendaWeek(ctx);
       if (agenda!==view || !view.host.isConnected || !active(ctx)) return;
       const records=week.records.filter(row=>row.kind==='activity' && row.data.date>=range.from && row.data.date<=range.to);
-      view.team=week;view.people=authorList({...week,records});view.tasks=records.map(asTask);
+      view.team=week;view.people=authorList({...week,records});
+      const names=new Map(view.people);
+      view.tasks=records.map(row=>asTask(row,names));
       drawAgenda(view);
       window.dispatchEvent(new Event('workance:calendar-markers'));
     } catch(err) {

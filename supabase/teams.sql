@@ -522,8 +522,14 @@ $$;
 -- La única entrada para el cliente usa su sesión. Los helpers que leen tablas privadas
 -- comprueban cuenta, membresía y rol antes de entregar datos o permitir una escritura.
 create or replace function public.workance_teams(p_action text, p_args jsonb default '{}'::jsonb)
-returns jsonb language sql security invoker set search_path='' as $$
-    select workance_private.team_action(p_action,p_args);
+returns jsonb language plpgsql security invoker set search_path='' as $$
+begin
+    -- Cuenta primero, equipo después, igual que al confirmar el perfil en otra sesión.
+    if p_action in ('create','accept') then
+        perform pg_advisory_xact_lock(hashtextextended('workance-profile/'||auth.uid()::text,0));
+    end if;
+    return workance_private.team_action(p_action,p_args);
+end;
 $$;
 revoke all on function workance_private.pick(jsonb,text[]),workance_private.project_row(text,jsonb),
     workance_private.display_name(uuid),workance_private.record_json(workance_private.records),

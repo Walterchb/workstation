@@ -147,9 +147,10 @@
       model.validate(copy);
       await store.save(copy);
       const shared = doc => [doc.tasks,doc.notes || []].map(rows => rows.filter(row => row.share?.teamId));
-      const changedTeam = JSON.stringify(shared(state)) !== JSON.stringify(shared(copy));
+      const renamed = state.profile?.name !== copy.profile?.name;
+      const changedTeam = renamed || JSON.stringify(shared(state)) !== JSON.stringify(shared(copy));
       state=copy;
-      if (changedTeam) window.JCollab.agendaChanged();
+      if (changedTeam) window.JCollab.agendaChanged(renamed?'profile':'agenda');
       render();
       return true;
     } catch(error) {
@@ -452,9 +453,8 @@
     const avatar=trigger.querySelector('.monogram');
     const label=trigger.querySelector('.usercopy b');
     label.textContent=name;
-    trigger.disabled=!mobileEdit.canEdit();
-    trigger.title=trigger.disabled ? name : 'Editar perfil · '+name;
-    trigger.setAttribute('aria-label',trigger.disabled ? 'Perfil de '+name : 'Editar perfil');
+    trigger.title=name+' · Mi perfil';
+    trigger.setAttribute('aria-label','Abrir perfil de '+name);
     if(photo) {
       let img=avatar.querySelector('img');
       if(!img){img=document.createElement('img');img.alt='';avatar.replaceChildren(img);}
@@ -464,14 +464,21 @@
     }
   }
 
+  async function signOut(button) {
+    if (saving) {notify('Espera a que termine el guardado.');return;}
+    button.disabled=true;
+    resetChat();
+    try {await store.signOut();location.reload();}
+    catch(error){button.disabled=false;notify(error.message);}
+  }
+
   function shell() {
     root.innerHTML='<div class="app-shell"><button type="button" class="backdrop" aria-label="Cerrar navegación"></button><aside id="side-menu" class="rail" aria-label="Menú de Workance">'+
       '<div class="brandbar">'+mark+'<span>Workance</span><button class="close-menu" aria-label="Cerrar menú">'+icon('x')+'</button></div>'+
       '<div class="ws-switch" data-space-switch></div>'+
       '<nav class="rail-nav" aria-label="Vistas principales">'+[['agenda','clipboard'],['calendar','calendar'],['notes','notes-board'],['goals','target'],['team','team'],['analysis','bar-chart'],['chat','sparkles']].map(([v,i])=>'<button data-view="'+v+'">'+icon(i,19)+titles[v]+'</button>').join('')+'</nav>'+
       '<section class="cal-wrap" aria-label="Calendario de jornadas"></section>'+
-      '<div class="rail-bottom"><div class="rail-user"><button class="profile-trigger" data-profile type="button" aria-label="Editar perfil" aria-haspopup="dialog"><span class="monogram" aria-hidden="true"></span><span class="usercopy"><b></b><span class="account-mode" role="status"></span></span>'+icon('pencil',13)+'</button>'+
-      '<button data-logout aria-label="Cerrar sesión" title="Cerrar sesión">'+icon('logout',18)+'</button></div></div></aside>'+
+      '<div class="rail-bottom"><div class="rail-user"><button class="profile-trigger" data-profile type="button" aria-label="Mi perfil" aria-haspopup="dialog"><span class="monogram" aria-hidden="true"></span><span class="usercopy"><b></b><span class="account-mode" role="status"></span></span></button></div></div></aside>'+
       '<div class="shell-content"><header class="workbar"><div class="toolbar-left"><button class="hamburger icon-btn" aria-label="Abrir menú" aria-controls="side-menu" aria-expanded="false">'+icon('menu',20)+'</button><button type="button" class="ws-mobile" data-mobile-space aria-label="Cambiar espacio">Personal</button><nav class="work-context" aria-label="Ubicación actual"></nav></div>'+
       '<div id="work-modes" data-agenda-modes></div><div class="bar-right"><div class="work-quick-actions"><span class="work-running" hidden></span>'+
       '<button class="work-search" data-work-search type="button" aria-label="Buscar en Workance" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">'+icon('search',16)+'<span>Buscar</span></button>'+
@@ -516,15 +523,9 @@
     root.querySelector('.hamburger').onclick=()=>toggleMenu(true);
     root.querySelector('.close-menu').onclick=root.querySelector('.backdrop').onclick=()=>toggleMenu(false);
     root.querySelectorAll('[data-view]').forEach(bindNavigation);
-    root.querySelector('[data-profile]').onclick=()=>window.JProfile.open(getContext(),session.user);
-    const logout=root.querySelector('[data-logout]');
-    if(logout)logout.onclick=async()=>{
-      if(saving){notify('Espera a que termine el guardado.');return;}
-      logout.disabled=true;
-      resetChat();
-      try {await store.signOut();location.reload();}
-      catch(error){logout.disabled=false;notify(error.message);}
-    };
+    root.querySelector('[data-profile]').onclick=()=>window.JProfile.open({
+      ...getContext(),signOut,requestProfileEdit:()=>mobileEdit.toggle(render)
+    },session.user);
     render();
     clearTimeout(clockHandle);
     function tick() {
@@ -545,7 +546,8 @@
   const authScreens={
     'email-entry':{title:'Accede a Workance',copy:'',icon:'mail'},
     login:{title:'Iniciar sesión',copy:'Ingresa a tu estación de trabajo.',icon:'lock',action:'Ingresar',busy:'Ingresando…'},
-    activation:{title:'Crear cuenta',copy:'Elige una contraseña para tu cuenta de Workance. Después podrás revisar y aceptar la invitación de tu equipo.',icon:'lock',action:'Crear cuenta',busy:'Creando cuenta…'},
+    'profile-setup':{title:'Completa tu perfil',copy:'Ingresa al menos un nombre y un apellido. Así te identificarán tus compañeros en Workance.',icon:'user',action:'Guardar y continuar',busy:'Guardando…'},
+    activation:{title:'Crear cuenta',copy:'Elige una contraseña para tu cuenta de Workance. Luego completarás tu perfil y podrás revisar la invitación de tu equipo.',icon:'lock',action:'Crear cuenta',busy:'Creando cuenta…'},
     'activation-error':{title:'Enlace de invitación no disponible',copy:'Pide al administrador de tu equipo que reenvíe la invitación y abre el correo más reciente.',icon:'mail'},
     'invitation-help':{title:'Crear cuenta por invitación',copy:'Abre «Ver invitación» en el correo más reciente que te envió Workance. Si ese enlace te trae de nuevo a Iniciar sesión, pide al administrador de tu equipo que pulse «Reenviar correo» en Mis equipos. El nuevo enlace te permitirá crear tu contraseña.',icon:'mail'},
     forgot:{title:'Recuperar contraseña',copy:'Ingresa el correo que usas en Workance para recibir un enlace de recuperación.',icon:'mail',action:'Enviar enlace',busy:'Enviando enlace…'},
@@ -565,11 +567,14 @@
 
   function auth(screen='login',email='',notice='') {
     const page=authScreens[screen];
-    const login=screen==='login', recovery=screen==='recovery';
+    const login=screen==='login', recovery=screen==='recovery', profileSetup=screen==='profile-setup';
     const activating=screen==='activation', inviteHelp=screen==='invitation-help' || screen==='activation-error';
     const forgot=screen==='forgot', expired=screen==='recovery-error';
     const retry=screen==='recovery-retry', linkProblem=expired||retry;
     const back='<button class="auth-link" type="button" data-auth-back>Volver a iniciar sesión</button>';
+    let alternate=back;
+    if (login) alternate=location.hash==='#equipos' ? '<button class="auth-link" type="button" data-auth-invite-help>¿Primera vez? Crear cuenta</button>' : '';
+    if (profileSetup) alternate='<button class="auth-link" type="button" data-logout>Cerrar sesión</button>';
     let description=page.copy;
     if(screen==='email-entry') description='Confirma que quieres ingresar con la cuenta '+email+'.';
     if((linkProblem||inviteHelp)&&notice)description=notice;
@@ -582,11 +587,12 @@
         '<button class="auth-link" type="button" data-auth-back>Usar otra cuenta</button></div>';
     } else if(page.action) {
       controls='<form>'+
+        (profileSetup?window.JProfile.identityFields():'')+
         (login||forgot?'<label>Correo electrónico<input name="email" type="email" autocomplete="'+(login?'username':'email')+'" required placeholder="tu@correo.com"></label>':'')+
         (login?authPassword('password','Contraseña','current-password')+'<button class="auth-link" type="button" data-auth-forgot>Olvidé mi contraseña</button>':'')+
         (recovery||activating?authPassword('password',activating?'Contraseña':'Nueva contraseña','new-password')+authPassword('confirmPassword','Confirmar contraseña','new-password'):'')+
         '<p id="auth-error" class="auth-err" role="alert" hidden></p><button class="btn primary" type="submit">'+page.action+'</button></form>'+
-        (login?(location.hash==='#equipos'?'<button class="auth-link" type="button" data-auth-invite-help>¿Primera vez? Crear cuenta</button>':''):back);
+        alternate;
     } else if(inviteHelp) {
       controls='<div class="auth-actions"><button class="btn primary" type="button" data-auth-back>Iniciar sesión</button></div>';
     } else {
@@ -605,6 +611,13 @@
     const card=root.querySelector('.auth-card');
     const form=card.querySelector('form');
     const emailField=form?.elements.email;
+    const names=profileSetup ? window.JProfile.bindIdentity(form,session.state.profile || {},()=>{
+      form.querySelector('.auth-err').hidden=true;
+    }) : null;
+    if (profileSetup) {
+      const logout=card.querySelector('[data-logout]');
+      logout.onclick=()=>signOut(logout);
+    }
     if(emailField)emailField.value=email;
     card.querySelector('h1').focus({preventScroll:true});
 
@@ -660,11 +673,17 @@
       }
       const buttons=card.querySelectorAll('button');
       buttons.forEach(button=>button.disabled=true);
+      if (profileSetup) for (const field of [form.elements.givenNames,form.elements.familyNames]) field.readOnly=true;
       submit.textContent=page.busy;
       form.setAttribute('aria-busy','true');
       errorMessage.hidden=true;
       try {
-        if(login) {
+        if(profileSetup) {
+          const identity=names.read();
+          const opened=await store.completeProfile(session.user.id,identity);
+          window.JCollab.agendaChanged('profile');
+          accept(opened);
+        } else if(login) {
           accept(await store.signIn(emailField.value.trim(),password));
         } else if(activating) {
           accept(await store.activateInvitation(password));
@@ -677,6 +696,10 @@
           auth('login',email,'Contraseña actualizada. Ya puedes ingresar con tu nueva contraseña.');
         }
       } catch(error) {
+        if(profileSetup && error.code==='AUTH') {
+          auth('login',session?.user?.email,error.message);
+          return;
+        }
         if(activating && error.code==='ACCOUNT_READY') {
           auth('login','',error.message);
           return;
@@ -690,6 +713,7 @@
           return;
         }
         buttons.forEach(button=>button.disabled=false);
+        if (profileSetup) for (const field of [form.elements.givenNames,form.elements.familyNames]) field.readOnly=false;
         submit.textContent=page.action;
         form.removeAttribute('aria-busy');
         errorMessage.textContent=error.message;
@@ -740,7 +764,12 @@
       auth(session.retryable?'recovery-retry':session.mode,session.email,session.message);
       return;
     }
-    model.validate(session.state);state=session.state;
+    model.validate(session.state);
+    if (!model.hasProfileIdentity(session.state.profile)) {
+      // Aún no se montan agenda, chat, selector de espacio ni atajos del teclado.
+      state=null;auth('profile-setup');return;
+    }
+    state=session.state;
     if (location.hash === '#equipos') { view='teamGroups'; history.replaceState(history.state,'',location.pathname+location.search); }
     shell();
   }
@@ -766,7 +795,7 @@
     if(!document.hidden && button && state) refreshBell();
   });
   window.addEventListener('workance:teams-changed',event=>{
-    if (state && event.detail?.action === 'move_note') void refreshPersonal();
+    if (state && ['move_note','profile'].includes(event.detail?.action)) void refreshPersonal();
   });
   document.addEventListener('close',()=>{ if (personalRefreshPending && state) void refreshPersonal(); },true);
   window.addEventListener('hashchange',()=>{

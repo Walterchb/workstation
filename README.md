@@ -16,6 +16,8 @@ Para activar las funciones colaborativas, instala primero la migración y actual
 
 Abre tu sitio e inicia sesión con el correo y la contraseña de tu cuenta en Supabase. Workance carga las actividades, los objetivos generales y las categorías de esa cuenta. Una cuenta nueva tiene las actividades y los objetivos vacíos. Si falta configurar la conexión, la pantalla inicial indica qué datos completar.
 
+La primera vez que ingreses, o si antes usabas un alias, Workance te pedirá tus nombres y apellidos. Puedes escribirlos como los usas habitualmente. Por ejemplo, «María José» y «De la Peña» aparecerán como **DE LA PEÑA, MARÍA JOSÉ**. El perfil se guarda en tu cuenta para todos tus dispositivos. Para modificarlo o cerrar sesión, pulsa tu nombre en la parte inferior del menú lateral.
+
 ## Conectar tu propia cuenta
 
 1. En [Supabase](https://supabase.com/dashboard), crea un proyecto para Workance y espera a que esté disponible. Guarda por separado la contraseña de la base de datos. Para iniciar sesión en Workance usarás otra contraseña, la de tu usuario.
