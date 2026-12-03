@@ -97,6 +97,34 @@
     root.querySelector('#main').focus({preventScroll:true});
   }
 
+  function bindNavigation(button) {
+    const next=button.dataset.view;
+    let timer;
+    function cancel() { clearTimeout(timer); }
+    function prepare() {
+      if (next===view || !hasTeam() || document.hidden || !button.isConnected || navigator.connection?.saveData) return;
+      const ctx=getContext(), id=ctx.space.id, display={preferCache:true};
+      let request;
+      if(next==='agenda') request=window.JSpaceActivities.prefetchAgenda(ctx);
+      if(next==='calendar') request=window.JSpaceOrganizer.prefetchCalendar(ctx);
+      if(next==='notes' || next==='goals') request=window.JCollab.readView(id,next,{},display);
+      if(next==='team') request=window.JCollab.readView(id,'meta',{invitations:true},display);
+      if(next==='chat') request=window.JCollab.readView(id,'meta',{},display);
+      if(next==='analysis') request=window.JInsights.prefetchAnalysis(ctx);
+      // La vista vuelve a leer al abrirse y presenta cualquier error al usuario.
+      request?.catch(()=>{});
+    }
+    function schedule() {
+      cancel();
+      if(hasTeam()) timer=setTimeout(prepare,90);
+    }
+    button.onpointerenter=e=>{if(e.pointerType==='mouse')schedule();};
+    button.onpointerleave=cancel;
+    button.onfocus=schedule;
+    button.onblur=cancel;
+    button.onclick=()=>{cancel();navigate(next);};
+  }
+
   function setDate(next) {
     if(!/^\d{4}-\d{2}-\d{2}$/.test(next))return;
     const test=new Date(next+'T12:00:00Z');
@@ -232,9 +260,9 @@
   }
 
   function getContext() {
-    const day=date, space=currentSpace(), version=window.JSpaces.version(), user=session?.user;
+    const day=date, page=view, space=currentSpace(), version=window.JSpaces.version(), user=session?.user;
     const isCurrentSpace=()=>space.id===currentSpace().id && version===window.JSpaces.version() && user===session?.user && session?.mode==='cloud';
-    return {state,user,date:day,space,isCurrentSpace,canEdit:()=>isCurrentSpace() && mobileEdit.canEdit(),setDate,mutate:change=>isCurrentSpace()?mutate(change):Promise.resolve(false),refreshPersonal,toast:notify,render,icon,navigate,openSearch,openSearchTask:space.id?id=>window.JWorkgroups.openRecord(getContext(),space.id,id):openSearchTask,
+    return {state,user,date:day,space,isCurrentSpace,isCurrentPage:()=>isCurrentSpace() && view===page && date===day,canEdit:()=>isCurrentSpace() && mobileEdit.canEdit(),setDate,mutate:change=>isCurrentSpace()?mutate(change):Promise.resolve(false),refreshPersonal,toast:notify,render,icon,navigate,openSearch,openSearchTask:space.id?id=>window.JWorkgroups.openRecord(getContext(),space.id,id):openSearchTask,
       openSearchNote:space.id?id=>window.JWorkgroups.openRecord(getContext(),space.id,id):openSearchNote,
       openCalendarEvent:space.id?id=>window.JSpaceOrganizer.openEvent(id,getContext()):openCalendarEvent,openChatSource,askChat,
       updateTaskField:(id,field,value)=>updateTaskField(day,id,field,value),
@@ -482,7 +510,7 @@
     tools.querySelector('input').onchange=event=>{if(event.target.value)showDay(event.target.value);else updateDateTools();};
     root.querySelector('.hamburger').onclick=()=>toggleMenu(true);
     root.querySelector('.close-menu').onclick=root.querySelector('.backdrop').onclick=()=>toggleMenu(false);
-    root.querySelectorAll('[data-view]').forEach(btn=>btn.onclick=()=>navigate(btn.dataset.view));
+    root.querySelectorAll('[data-view]').forEach(bindNavigation);
     root.querySelector('[data-profile]').onclick=()=>window.JProfile.open(getContext(),session.user);
     const logout=root.querySelector('[data-logout]');
     if(logout)logout.onclick=async()=>{

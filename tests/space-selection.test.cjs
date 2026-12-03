@@ -3,13 +3,13 @@ const {test}=require('node:test'), assert=require('node:assert/strict');
 const fs=require('node:fs'), path=require('node:path'), vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'../assets/spaces.js'),'utf8');
 
-function load(read) {
+function load(read,overrides={}) {
   let lost, stopCount=0; const events=[], names=[];
-  const node={textContent:'',innerHTML:'',hidden:false,setAttribute(){}};
+  const node={textContent:'',innerHTML:'',hidden:false,setAttribute(){},focus(){},replaceChildren(){},querySelector:()=>null,contains:()=>false};
   const doc={addEventListener(){},querySelector:()=>null};
   const root={querySelector:()=>node};
   const window={dispatchEvent:e=>events.push(e),JUI:{icon:()=>'',esc:x=>x},JCollab:{
-    readView:read,watchRevision:(_id,_changed,onLost)=>{lost=onLost;return ()=>stopCount++;}
+    readView:read,watchRevision:(_id,_changed,onLost)=>{lost=onLost;return ()=>stopCount++;},...overrides
   }};
   vm.runInNewContext(source,{window,document:doc,CustomEvent:class{constructor(type,{detail}) {Object.assign(this,{type,detail});}}});
   const w=window.JSpaces;
@@ -38,4 +38,30 @@ test('Una sesión nueva descarta las respuestas pendientes de la cuenta anterior
 test('Si se deniega acceso al nuevo espacio, se conserva el espacio activo',async()=>{
   const f=load(async id=>{if(id==='extra')throw Error('Sin acceso');return {id,name:'Equipo',revision:1};});
   await f.w.select('f');await f.w.select('extra');assert.equal(f.w.current().id,'f');assert.equal(f.stopped(),0);
+});
+
+test('abrir un selector reciente no espera a la red y entrar aún verifica la membresía',async()=>{
+  const calls=[];
+  const f=load(async(id,action)=>{calls.push(action);throw new Error('Ya no es integrante');},{
+    peekCatalog:()=>({teams:[{id:'f',name:'Finanzas',role:'member',revision:2}]}),
+    loadCatalog:()=>{throw Error('El menú ya tiene el catálogo vigente');}
+  });
+  await f.w.openMenu();
+  assert.deepEqual(calls,[]);
+  await f.w.select('f');
+  assert.deepEqual(calls,['revision']);assert.equal(f.w.current().id,'');
+});
+
+test('la membresía recién recibida del servidor evita una segunda consulta en el mismo menú',async()=>{
+  let snapshot=null;
+  const calls=[];
+  const row={id:'f',name:'Finanzas',role:'member',revision:2};
+  const f=load(async(id,action)=>{calls.push(action);return row;},{
+    peekCatalog:()=>snapshot,
+    loadCatalog:async options=>{assert.equal(options.refresh,true);calls.push('catalog');return snapshot={teams:[row]};}
+  });
+  await f.w.openMenu();await f.w.select('f');
+  assert.deepEqual(calls,['catalog']);assert.equal(f.w.current().id,'f');
+  await f.w.select('');await f.w.openMenu();await f.w.select('f');
+  assert.deepEqual(calls,['catalog','revision']);
 });

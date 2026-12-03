@@ -3,7 +3,8 @@
   'use strict';
   const personal = Object.freeze({id:'',name:'Personal',role:''});
   let current=personal, account=null, generation=0, requestId=0, stopWatch=null;
-  let host=null, callbacks=null, expanded=false, menuVersion=0, verifiedCatalog=null;
+  let host=null, callbacks=null, expanded=false, menuVersion=0;
+  let menuGrant=null;
   const fire=(name,detail)=>window.dispatchEvent(new CustomEvent(name,{detail}));
 
   function set(space) {
@@ -30,12 +31,12 @@
   function reset(userId) {
     requestId++; menuVersion++; generation++;
     stopWatch?.(); stopWatch=null;
-    current=personal; verifiedCatalog=null; account=userId; host=null; expanded=false; callbacks=null;
+    current=personal; account=userId; host=null; expanded=false; callbacks=null;menuGrant=null;
   }
 
   function closeMenu(focus=false) {
     if (!expanded) return;
-    expanded=false; menuVersion++;
+    expanded=false; menuVersion++;menuGrant=null;
     const menu=host?.querySelector('[data-space-options]');
     if (menu) { menu.hidden=true; menu.replaceChildren(); }
     const button=host?.querySelector('[data-space-toggle]');
@@ -47,12 +48,15 @@
     const ticket=++requestId, owner=account;
     if (id===current.id) { closeMenu(true); return; }
     if (!callbacks?.canSwitch()) return;
+    // Una respuesta recién recibida por este menú ya comprobó la membresía.
+    // Un menú abierto desde memoria siempre valida el equipo al seleccionarlo.
+    const grant=expanded && menuGrant;
     closeMenu(true);
     if (!id) { set(personal); return; }
     try {
-      const cached=verifiedCatalog?.owner===owner && Date.now()-verifiedCatalog.at<15000
-        ? verifiedCatalog.teams.find(team=>team.id===id && team.revision!=null) : null;
-      const row=cached || await window.JCollab.readView(id,'revision');
+      const granted=grant && Date.now()-grant.at<5000 && window.JCollab.peekCatalog?.()===grant.data
+        ? grant.data.teams.find(team=>team.id===id && team.revision!=null) : null;
+      const row=granted || await window.JCollab.readView(id,'revision');
       if (ticket!==requestId || owner!==account || !callbacks?.canSwitch()) return;
       set(Object.freeze({id:row.id,name:row.name,role:row.role,revision:row.revision}));
     } catch(error) {
@@ -81,12 +85,15 @@
       menu.innerHTML=choice(personal)+teams.map(choice).join('')+(feedback?'<small role="status">'+esc(feedback)+'</small>':'')+
         '<button type="button" role="menuitem" data-space-manage>'+icon('team',15)+'<span>Gestionar equipos</span></button>';
     };
-    menu.hidden=false; draw(current.id?[current]:[],'Cargando equipos…');
-    menu.querySelector('[aria-checked="true"]')?.focus();
+    menu.hidden=false;
     try {
+      const cached=window.JCollab.peekCatalog?.();
+      draw(cached?cached.teams:current.id?[current]:[],cached?'':'Cargando equipos…');
+      menu.querySelector('[aria-checked="true"]')?.focus();
+      if(cached)return;
       const index=await window.JCollab.loadCatalog({refresh:true});
       if (ticket!==menuVersion || !expanded || host!==target) return;
-      verifiedCatalog={at:Date.now(),owner:account,teams:index.teams};
+      menuGrant={data:index,at:Date.now()};
       const focused=menu.contains(document.activeElement);
       draw(index.teams);
       if (focused) menu.querySelector('[aria-checked="true"]')?.focus();

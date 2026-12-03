@@ -43,9 +43,9 @@
     return { from, to: model().shiftDate(from, 6) };
   }
 
-  function getRange(fallback) {
+  function getRange(fallback, anchor=filters.anchor || fallback) {
     if (filters.period === 'custom' && filters.from && filters.to) return { from: filters.from, to: filters.to };
-    return rangeFor(filters.period, filters.anchor || fallback);
+    return rangeFor(filters.period, anchor);
   }
 
   function summarize(state, range) {
@@ -420,14 +420,10 @@
     try {
       const scope={...perspective}, range=getRange(ctx.date), period=filters.period;
       let snapshot=null;
-      async function readTeam() {
-        if (snapshot) {
-          const fresh=await window.JCollab.readView(teamId,'revision');
-          if (!current()) throw new Error('Cambió el espacio activo.');
-          if (fresh.revision===snapshot.team.revision) return snapshot;
-        }
-        const team=await window.JCollab.readView(teamId,'analysis',{from:range.from,to:range.to});
+      async function readTeam(preferCache=false) {
+        const team=await window.JCollab.readView(teamId,'analysis',range,{preferCache});
         if (!current()) throw new Error('Cambió el espacio activo.');
+        if (snapshot?.team===team) return snapshot;
         snapshot={team,summary:window.JTeamInsights.summarize(team,range,scope)};
         return snapshot;
       }
@@ -435,7 +431,7 @@
       async function refreshView() {
         if (!current() || sharedReport?.open) return;
         try {
-          const {team,summary}=await readTeam();
+          const {team,summary}=await readTeam(true);
           if (!current()) return;
           if (shown===team) return;
           shown=team;
@@ -1218,6 +1214,10 @@
 
   window.JInsights = {
     chatPeriod: getRange,
+    prefetchAnalysis(ctx) {
+      const anchor=filters.lastDate && filters.lastDate!==ctx.date ? ctx.date : filters.anchor || ctx.date;
+      return window.JCollab.readView(ctx.space.id,'analysis',getRange(ctx.date,anchor),{preferCache:true});
+    },
     leaveAnalysis,
     makeTeamReport: teamReport,
     chatGoal: () => filters.goalId,

@@ -61,6 +61,21 @@ test('el modo lectura abre el equipo activo directamente y protege sus opciones 
   a.host.isConnected=false;
 });
 
+test('en el espacio activo solo lee el panel; un redibujado conserva la pestaña, y Actualizar vuelve al servidor',async()=>{
+  const a=mount('admin'), reads=[];
+  a.ctx.space={id:'team1'};
+  JCollab.loadIndex=async options=>{reads.push(['catalog',options.refresh]);return a.index;};
+  JCollab.readView=async (_id,action,_params,options)=>{reads.push([action,options.preferCache]);return a.team;};
+  await JWorkgroups.render(a.stage,a.ctx,'team1');
+  await a.click('tab','goals');
+  await JWorkgroups.render(a.stage,a.ctx,'team1');
+  assert.deepEqual(reads,[['meta',true],['goals',true]]);
+  assert.match(a.host.innerHTML,/Objetivos del equipo/);
+  await a.click('refresh');
+  assert.deepEqual(reads.slice(2),[['catalog',true],['goals',false]]);
+  a.host.isConnected=false;
+});
+
 test('una revalidación luego de la baja retira el contenido del equipo y una respuesta tardía no lo recupera',async()=>{
   const a=mount();
   await JWorkgroups.render(a.stage,a.ctx);await a.click('team','team1');

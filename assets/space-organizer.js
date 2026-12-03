@@ -5,6 +5,7 @@
   const api = (action,params) => window.JStore.calendarSpaceRequest(action,params);
   const C=window.JCalendarModel;
   const fallbackColor='#52748A';
+  const navigationRead={preferCache:true};
 
   function calendarState(result,activities) {
     return {
@@ -40,14 +41,12 @@
     draw();
     document.querySelectorAll('dialog').forEach(d=>{ if(!existing.has(d)) d.dataset.organizerTeam=teamId; });
   }
-  function drawCalendar(v) {
+  function drawCalendar(v,notifyMarkers=false) {
     const {ctx,data}=v;
-    const state=calendarState(data.calendar,data.activities);
-    const teamCtx=eventContext(ctx,state,data.calendar.role);
-    v.state=state;
+    const teamCtx=eventContext(ctx,v.state,data.calendar.role);
     // Reutiliza los controles y el diseño de Mes, Semana y Día.
     window.JWorkCalendar.render(v.host,teamCtx);
-    window.dispatchEvent(new CustomEvent('workance:calendar-markers',{detail:{teamId:ctx.space.id}}));
+    if(notifyMarkers) window.dispatchEvent(new CustomEvent('workance:calendar-markers',{detail:{teamId:ctx.space.id}}));
   }
 
   function eventContext(ctx,state,role) {
@@ -57,6 +56,7 @@
         if(ctx.isCurrentSpace?.()===false || ctx.canEdit?.()===false) return false;
         try {
           await api(action,{teamId,...args});
+          if(window.JStore.activeOwner()===ctx.user.id) window.JCollab.invalidateTeam(teamId);
           if(ctx.isCurrentSpace?.()===false) return false;
           if(active?.ctx.space.id===teamId && active.kind==='calendar') await load(active);
           return true;
@@ -72,8 +72,7 @@
   }
 
   function drawNotes(v) {
-    const {ctx}=v, team=v.data, state=noteState(team,ctx.user.id);
-    const records=new Map(team.records.map(r=>[r.id,r]));
+    const {ctx,state,records}=v, team=v.data;
     function editTeamNote(id,lane) {
       const row=records.get(id);
       if(!alive(v) || ctx.canEdit?.()===false || (id && (!row || row.authorId!==ctx.user.id || row.linked===false))) return;
@@ -94,35 +93,60 @@
       if(!alive(v) || !row || ctx.canEdit?.()===false) return false;
       try {
         await api('order_note',{teamId:team.id,recordId:id,status,beforeId,version:row.version});
+        if(window.JStore.activeOwner()===ctx.user.id) window.JCollab.invalidateTeam(team.id);
         if(!alive(v)) return false;
         if(row.authorId===ctx.user.id) void ctx.refreshPersonal?.();
         await load(v); return true;
       } catch(error) {if(alive(v)){ctx.toast(error.message);void load(v);}return false;}
     }
-    v.state=state;
     window.JNotes.render(v.host,{...ctx,state,noteTeam:team,editTeamNote,moveTeamNote,
       openTeamNote:id=>window.JWorkgroups.openRecord(ctx,team.id,id),refreshPersonal:null,
       tagDialog:d=>{d.dataset.organizerTeam=team.id;}
     });
   }
 
-  async function load(v) {
+  async function readCalendar(ctx,period,options) {
+    const {from,to,activities}=period, id=ctx.space.id;
+    const [calendar,rows]=await Promise.all([
+      window.JCollab.readCalendarRange(id,{from,to},options),
+      activities ? window.JCollab.readView(id,'agenda',{from,to},options) : null
+    ]);
+    return {calendar,activities:rows};
+  }
+  function calendarFocus(stage,ctx) {
+    const origin=document.activeElement;
+    if(active?.kind!=='calendar' || active.ctx.space.id!==ctx.space.id || active.host.parentElement!==stage ||
+       !active.host.contains(origin)) return null;
+    const attribute=['data-wc-mode','data-wc-step','data-wc-number','data-wc-visible','data-wc-date','data-wc-month','data-wc-today']
+      .find(name=>origin.hasAttribute(name));
+    if(!attribute) return null;
+    return {attribute,value:attribute==='data-wc-number'?ctx.date:origin.getAttribute(attribute)};
+  }
+
+  async function load(v,options) {
     if(!alive(v)) return;
     const request=++v.sequence;
     v.host.setAttribute('aria-busy','true');
     try {
       const id=v.ctx.space.id;
       let data;
-      if(v.kind==='notes') data=await window.JCollab.readView(id,'notes');
-      else {
-        const {from,to,activities}=v.period;
-        const [calendar,rows]=await Promise.all([api('range',{teamId:id,from,to}),
-          activities ? window.JCollab.readView(id,'agenda',{from,to}) : Promise.resolve(null)]);
-        data={calendar,activities:rows};
-      }
+      if(v.kind==='notes') data=await window.JCollab.readView(id,'notes',{},options);
+      else data=await readCalendar(v.ctx,v.period,options);
       if(!alive(v) || request!==v.sequence) return;
       v.data=data;
-      if(v.kind==='notes') drawNotes(v); else drawCalendar(v);
+      if(v.kind==='notes') {
+        v.state=noteState(data,v.ctx.user.id);
+        v.records=new Map(data.records.map(row=>[row.id,row]));
+        drawNotes(v);
+      } else {
+        v.state=calendarState(data.calendar,data.activities);
+        drawCalendar(v,true);
+        if(v.focus && document.activeElement===document.body) {
+          const {attribute,value}=v.focus;
+          [...v.host.querySelectorAll('['+attribute+']')].find(el=>el.getAttribute(attribute)===value)?.focus({preventScroll:true});
+        }
+        v.focus=null;
+      }
     } catch(error) {
       if(alive(v) && request===v.sequence) {
         v.data=null; v.state=null;
@@ -142,13 +166,14 @@
       if(active.data) { if(kind==='calendar') drawCalendar(active); else drawNotes(active); }
       return;
     }
+    const focus=kind==='calendar'?calendarFocus(stage,ctx):null;
     const host=document.createElement('div');host.className='wso-content';
     host.setAttribute('role','region');host.setAttribute('aria-label',kind==='notes'?'Notas del equipo':'Calendario del equipo');
     const msg=document.createElement('p');msg.className='wso-loading';msg.setAttribute('role','status');
     msg.textContent=kind==='notes'?'Cargando notas…':'Cargando calendario…';host.append(msg);
     stage.replaceChildren(host);
-    active={key,ctx,kind,period,host,sequence:0};
-    void load(active);
+    active={key,ctx,kind,period,host,focus,sequence:0};
+    void load(active,navigationRead);
   }
 
   async function openEvent(id,ctx) {
@@ -156,10 +181,10 @@
     if(!teamId) return;
     try {
       const result=await api('get',{teamId,id});
-      if(ctx.isCurrentSpace?.()===false) return;
+      if(ctx.isCurrentSpace?.()===false || ctx.isCurrentPage?.()===false) return;
       const scoped=eventContext(ctx,calendarState(result),result.role);
       scopedDialog(teamId,()=>window.JWorkCalendar.openEvent(id,scoped));
-    } catch(error) {if(ctx.isCurrentSpace?.()!==false)ctx.toast(error.message);}
+    } catch(error) {if(ctx.isCurrentSpace?.()!==false && ctx.isCurrentPage?.()!==false)ctx.toast(error.message);}
   }
   window.addEventListener('workance:space-data-changed',e=>{
     if(active && alive(active) && e.detail?.teamId===active.ctx.space.id) void load(active);
@@ -167,6 +192,8 @@
   window.addEventListener('workance:space-changed',leave);
   window.JSpaceOrganizer=Object.freeze({
     renderCalendar:(el,ctx)=>render('calendar',el,ctx),renderNotes:(el,ctx)=>render('notes',el,ctx),
+    prefetchCalendar:ctx=>ctx.space?.id && ctx.isCurrentSpace?.()!==false
+      ? readCalendar(ctx,window.JWorkCalendar.period(ctx),navigationRead) : Promise.resolve(),
     calendarEvents:(teamId,from,to)=>active?.kind==='calendar' && active.state && active.ctx.space.id===teamId
        ? window.JWorkCalendar.visibleEvents(active.state,undefined,from,to) : [],openEvent,leave,calendarState,noteState
   });

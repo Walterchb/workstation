@@ -7,6 +7,7 @@
   let agenda=null, objectives=null, memberId='', memberTeam='', currentBulk=null;
   const active = ctx => !ctx.isCurrentSpace || ctx.isCurrentSpace();
   const option = (id,name,selected) => '<option value="'+esc(id)+'"'+(id===selected?' selected':'')+'>'+esc(name)+'</option>';
+  const navigationRead = {preferCache:true};
   const daysLabel = date => model().formatDate(date,{day:'numeric',month:'short',year:'numeric'});
   const clock = row => (row.segments || []).map(segment=>segment.start+'–'+(segment.end||'sin cierre')).join(' · ');
   function authorList(team) {
@@ -39,10 +40,14 @@
     }
     return {from:ctx.date,to:ctx.date};
   }
+  function readAgendaWeek(ctx) {
+    const {start,end}=window.JWeek.range(ctx.date);
+    return window.JCollab.readView(ctx.space.id,'agenda',{from:start,to:end},navigationRead);
+  }
   function drawAgenda(view) {
     const {ctx,host,team,tasks}=view;
     if (!host.isConnected || !active(ctx) || !team) return;
-    const people=authorList(team);
+    const people=view.people;
     if (memberTeam!==team.id || !people.some(([id])=>id===memberId)) memberId='';
     memberTeam=team.id;
     if (!view.body) {
@@ -50,7 +55,8 @@
       view.body=host.querySelector('.wsa-agenda');
     }
     const members=host.querySelector('[data-wsa-member]');
-    members.innerHTML=option('','Todos',memberId)+people.map(([id,name])=>option(id,name,memberId)).join('');
+    if (!members.options.length) members.innerHTML=option('','Todos',memberId)+people.map(([id,name])=>option(id,name,memberId)).join('');
+    members.value=memberId;
     members.onchange=()=>{memberId=members.value;drawAgenda(view);};
     const editButton=host.querySelector('[data-wsa-add]');
     editButton.hidden=ctx.canEdit?.()===false || window.JAgenda.getMode()!=='week';
@@ -71,9 +77,10 @@
     const view={ctx,range,key,host:loading(el,'Cargando actividades del equipo…'),tasks:[]};
     agenda=view;
     try {
-      const team=await window.JCollab.readView(id,'agenda',range);
+      const week=await readAgendaWeek(ctx);
       if (agenda!==view || !view.host.isConnected || !active(ctx)) return;
-      view.team=team;view.tasks=team.records.filter(row=>row.kind==='activity').map(asTask);
+      const records=week.records.filter(row=>row.kind==='activity' && row.data.date>=range.from && row.data.date<=range.to);
+      view.team=week;view.people=authorList({...week,records});view.tasks=records.map(asTask);
       drawAgenda(view);
       window.dispatchEvent(new Event('workance:calendar-markers'));
     } catch(err) {
@@ -94,18 +101,21 @@
     if (!ctx.canEdit?.() || !ctx.space?.id || !active(ctx)) return;
     try {
       const team=await window.JCollab.readView(ctx.space.id,'agenda',{from:date,to:date});
-      if (!active(ctx)) return;
+      if (!active(ctx) || ctx.isCurrentPage?.()===false) return;
       const state=editableState(ctx,team,date);
       if (sourceId && !state.tasks.some(row=>row.id===sourceId)) {ctx.toast('Esta fila ya no está disponible para edición.');return;}
       window.JSheet.open({...ctx,date,state},{taskId:sourceId,teamGoalId});
-    } catch(error) { if(active(ctx))ctx.toast(error.message); }
+    } catch(error) { if(active(ctx) && ctx.isCurrentPage?.()!==false) ctx.toast(error.message); }
   }
   async function renderGoals(el,ctx) {
     const id=ctx.space.id;
-    if (objectives?.id===id && objectives.host.parentElement===el && objectives.host.isConnected) return;
+    if (objectives?.id===id && objectives.host.parentElement===el && objectives.host.isConnected) {
+      objectives.ctx=ctx;
+      return;
+    }
     const view={id,ctx,host:loading(el,'Cargando objetivos del equipo…')};objectives=view;
     try {
-      const team=await window.JCollab.readView(id,'goals',{});
+      const team=await window.JCollab.readView(id,'goals',{},navigationRead);
       if (objectives!==view || !view.host.isConnected || !active(ctx)) return;
       view.host.innerHTML='<div class="ji-page"><header class="ji-head"><div><h1>Objetivos</h1><p>'+esc(team.name)+'</p></div></header>'+
         (team.goals.length?'<div class="wsa-goals">'+team.goals.map(goal=>'<details class="wsa-goal" data-wsa-goal="'+esc(goal.id)+'"><summary>'+ctx.icon('chevron-right',16)+'<strong>'+esc(goal.title)+'</strong><small>'+Number(goal.count || 0)+' registros</small></summary><div class="wsa-goal-history"></div></details>').join('')+'</div>':
@@ -116,7 +126,7 @@
           if (!details.open || pane.dataset.loaded) return;
           pane.dataset.loaded='loading';pane.textContent='Cargando actividades…';
           try {
-            const result=await window.JCollab.readView(id,'goals',{goalId:details.dataset.wsaGoal});
+            const result=await window.JCollab.readView(id,'goals',{goalId:details.dataset.wsaGoal},navigationRead);
             if (objectives!==view || !active(ctx) || !details.isConnected) return;
             const groups=new Map();
             for (const row of result.records) {
@@ -134,10 +144,10 @@
             pane.dataset.loaded='true';
             pane.onclick=event=>{
               const button=event.target.closest('[data-wsa-record]');
-              if (button) window.JWorkgroups.openRecord(ctx,id,button.dataset.wsaRecord);
-              else if (event.target.closest('[data-wsa-linked]')) edit(ctx,null,ctx.date,details.dataset.wsaGoal);
+              if (button) window.JWorkgroups.openRecord(view.ctx,id,button.dataset.wsaRecord);
+              else if (event.target.closest('[data-wsa-linked]')) edit(view.ctx,null,view.ctx.date,details.dataset.wsaGoal);
             };
-          } catch(error) { if(pane.isConnected && active(ctx)){delete pane.dataset.loaded;notice(pane,ctx,error,show);} }
+          } catch(error) { if(objectives===view && pane.isConnected && active(ctx)){delete pane.dataset.loaded;notice(pane,ctx,error,show);} }
         }
         details.addEventListener('toggle',show);
       }
@@ -300,5 +310,6 @@
   }
   window.addEventListener?.('workance:space-data-changed',invalidate);
   window.JSpaceActivities=Object.freeze({renderAgenda,renderGoals,edit,openRow:edit,shareGoal,historyRows,applyHistory,shareStatus,
+    prefetchAgenda:ctx=>ctx.space?.id && active(ctx) ? readAgendaWeek(ctx) : Promise.resolve(),
     visibleTasks:id=>agenda?.ctx.space.id===id ? agenda.tasks : [],reset});
 })();

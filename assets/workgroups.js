@@ -8,6 +8,7 @@
   const compare = new Intl.Collator('es-PE',{sensitivity:'base',numeric:true}).compare;
   const when = new Intl.DateTimeFormat('es-PE',{timeZone:'America/Lima',dateStyle:'medium',timeStyle:'short'});
   const watchers=new Set();
+  const mounted=new WeakMap();
   const canEdit = ctx => ctx.canEdit?.() !== false;
   const group = () => window.JCollab;
   const plural = (n, one, many) => n+' '+(n === 1 ? one : many);
@@ -250,19 +251,25 @@
   function render(stage,ctx,selectedTeamId) {
     const previous=stage.querySelector('.wg-view');
     const user=ctx.user?.id||'';
-    const ui=previous && previous.dataset.user===user && previous.dataset.entry===(selectedTeamId || '')?{...previous.dataset}:{id:selectedTeamId || '',tab:'members'};
-    if(!Object.hasOwn(tabs,ui.tab))ui.tab='members';
+    const entry=selectedTeamId || '';
+    if(previous && previous.dataset.user===user && previous.dataset.entry===entry && mounted.has(previous)) {
+      mounted.get(previous)(ctx);
+      return;
+    }
+    const ui={id:entry,tab:'members'};
     stage.innerHTML='<div class="jt-view wg-view" aria-live="off"><p class="wg-empty" role="status">Cargando equipos…</p></div>';
-    const host=stage.querySelector('.wg-view'); host.dataset.user=user;host.dataset.entry=selectedTeamId || '';
-    let idx=null,team=null,reading=0,working=false,signature='',unwatch=()=>{},observing=null;
-    function active(){return host.isConnected;}
+    const host=stage.querySelector('.wg-view'); host.dataset.user=user;host.dataset.entry=entry;
+    let idx=null,team=null,reading=0,working=false,painted=null,unwatch=()=>{},observing=null;
+    function active(){return host.isConnected && ctx.isCurrentSpace?.()!==false;}
     function persistView(){for(const name of ['id','tab'])host.dataset[name]=ui[name]||'';}
     function paint(){
-      if(!active()||!idx)return;
+      const source=team || idx, editable=canEdit(ctx);
+      if(!active() || !source || (painted?.source===source && painted.tab===ui.tab && painted.editable===editable)) return;
+      painted={source,tab:ui.tab,editable};
       const old=document.activeElement;
       const key=old && host.contains?.(old) && old.dataset.wgAction && 'wgAction';
       const target=key && old.dataset[key], value=old?.value;
-      host.innerHTML=team?teamContent(team,ui,ctx,idx.userId):teamsList(idx,ctx);
+      host.innerHTML=team?teamContent(team,ui,ctx,user):teamsList(idx,ctx);
       persistView();
       if(key) {
         const matching=[...host.querySelectorAll('button,select')].find(node=>
@@ -271,24 +278,30 @@
         else {const heading=host.querySelector('h1');heading.tabIndex=-1;heading.focus({preventScroll:true});}
       }
     }
+    mounted.set(host,newContext=>{ctx=newContext;paint();});
     async function refresh(force=false) {
-      const seq=++reading,id=ui.id;
+      const seq=++reading,id=ui.id,tab=ui.tab;
       try {
-        const next=(!id || !idx || force)?await group().loadIndex({refresh:force || !id}):idx;
+        // En el espacio seleccionado la consulta de integrantes ya valida el acceso.
+        const needIndex=force || !id || (!idx && ctx.space?.id!==id);
+        const [next,data]=await Promise.all([
+          needIndex?group().loadIndex({refresh:force}):idx,
+          id?group().readView(id,tab==='goals'?'goals':'meta',tab==='members'?{invitations:true}:{},{preferCache:!force}):null
+        ]);
         if(seq!==reading||!active())return;
-        const allowed=id && next.teams.some(t=>t.id===id);
-        const data=allowed?await group().readView(id,ui.tab==='goals'?'goals':'meta',ui.tab==='members'?{invitations:true}:{}):null;
-        if(seq!==reading||!active())return;
+        const allowed=id && (next?next.teams.some(t=>t.id===id):ctx.space?.id===id);
         if(id && !allowed){ui.id='';ui.tab='members';}
-        idx=next;team=data;
-        const target=data?.id || '';
-        if(observing!==target){unwatch();observing=target;unwatch=observeVisibility(host,()=>{if(!working)refresh();},target,data?.revision);}
-        const stamp=JSON.stringify([next,data,ui,canEdit(ctx)]);
-        if(force||signature!==stamp){signature=stamp;paint();}
+        idx=next;team=allowed?data:null;
+        const target=team?.id || '';
+        if(observing!==target){unwatch();observing=target;unwatch=observeVisibility(host,()=>{if(!working)refresh(true);},target,team?.revision);}
+        paint();
       } catch(err) {
         if(seq!==reading||!active())return;
-        if(id && err.code==='ACCESS'){ui.id='';idx=null;team=null;return refresh(true);}
-        idx=null;team=null;signature='';
+        idx=null;team=null;painted=null;
+        if(id && err.code==='ACCESS'){
+          host.replaceChildren();
+          ui.id='';ui.tab='members';return refresh(true);
+        }
         host.innerHTML=back('Equipo','home')+'<header class="jt-head"><h1>Mis equipos</h1></header><section class="panel wg-panel"><p class="wg-empty" role="status">'+
           esc(err.message || 'No se pudieron cargar tus equipos.')+'</p><div class="wg-retry">'+button('refresh','Reintentar')+'</div></section>';
       }
@@ -319,6 +332,7 @@
         ctx.toast('Invitación pendiente de aceptación. '+error.message);
       } finally {
         working=false;host.removeAttribute('aria-busy');
+        if(ctx.isCurrentSpace?.()!==false) group().invalidateTeam?.(args.teamId);
         if(active())await refresh(true);
       }
     }
@@ -333,13 +347,13 @@
         if(action==='home'){ctx.navigate('team');return;}
         if(action==='list'||action==='team'){
           ui.id=action==='team'?id:'';ui.tab='members';
-          await refresh(true);return;
+          await refresh();return;
         }
         if(action==='refresh'){await refresh(true);return;}
         if(action==='tab'&&team&&Object.hasOwn(tabs,id)){ui.tab=id;await refresh();return;}
         if(action==='record'&&team){await openRecord(ctx,team.id,id);return;}
         if(action==='show-goal'&&team){await openGoal(ctx,team.id,id);return;}
-        if(!canEdit(ctx)||!idx)return;
+        if(!canEdit(ctx)||(!idx&&!team))return;
         if(action==='create') {
           formDialog(ctx,'Crear equipo',field('Nombre del equipo','<input name="name" required maxlength="120" autocomplete="off">'),'Crear equipo',
             ({name})=>change('create',{name:name.trim()},'Equipo creado.'));
@@ -373,7 +387,7 @@
         }
       } catch(err){ctx.toast(err.message || 'No se pudo completar la acción.');}
     });
-    return refresh(true);
+    return refresh();
   }
   window.JWorkgroups={render,openRecord,openGoal,reset};
 })();

@@ -9,6 +9,7 @@
   const clock = new Intl.DateTimeFormat('es-PE', {
     timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
   });
+  const dateFormats = new Map();
   const categories = ['Control de gestión', 'Mercado de capitales', 'Coordinación', 'Otros'];
   const categoryColors = ['#087F79', '#3067B6', '#8759A4', '#B16B32'];
   const categoryIds = ['gestion', 'mercados', 'coordinacion', 'otros'];
@@ -48,8 +49,14 @@
   }
 
   function formatDate(value, options = { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) {
-    return new Intl.DateTimeFormat('es-PE', { ...options, timeZone: 'UTC' })
-      .format(new Date(`${value}T12:00:00Z`));
+    const key = JSON.stringify(options);
+    let formatter = dateFormats.get(key);
+    if (!formatter) {
+      formatter = new Intl.DateTimeFormat('es-PE', { ...options, timeZone: 'UTC' });
+      if (dateFormats.size >= 32) dateFormats.delete(dateFormats.keys().next().value);
+      dateFormats.set(key, formatter);
+    }
+    return formatter.format(new Date(`${value}T12:00:00Z`));
   }
 
   function minuteOfDay(value) {

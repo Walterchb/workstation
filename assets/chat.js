@@ -537,7 +537,10 @@
     v.checking=true;
     paint();
     try {
-      const team=await window.JCollab.readView(expected,'meta');
+      // Una conversación existente comprueba sus fuentes antes de volver a mostrarlas.
+      const hasHistory=[...threads].some(([key,t])=>key.startsWith('[') && JSON.parse(key)[0]===expected &&
+        (t.turns.length || t.incomplete || t.pending));
+      const team=await window.JCollab.readView(expected,'meta',{},{preferCache:!hasHistory});
       if (!current()) return;
       if (!team.members.some(person=>person.id===owner)) {revokeAccess(v);return;}
       if (revisions.has(expected) && revisions.get(expected)!==team.revision) {
