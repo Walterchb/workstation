@@ -477,6 +477,9 @@ begin
         select * into card from workance_private.records r where r.id=entity and r.team_id=team;
         if not found then raise exception using errcode='PT404',message='El registro ya no está disponible en este equipo.'; end if;
         if p_action='comment' then
+            if card.kind='activity' then
+                raise exception using errcode='22023',message='Actualiza la actividad en tu espacio Personal.';
+            end if;
             label:=btrim(p_args->>'text');
             if coalesce(length(label),0) not between 1 and 4000 then
                 raise exception using errcode='22023',message='Escribe una actualización de hasta 4000 caracteres.';

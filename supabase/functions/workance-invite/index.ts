@@ -20,6 +20,22 @@ function keyFor(get:Env,privileged:boolean) {
     byName.default || Object.values(byName).find(v=>typeof v==='string'&&v.trim()) || '';
 }
 
+const inviteHash=/^[A-Za-z0-9_-]{32,128}$/;
+async function accountActivation(http:typeof fetch,base:string,serviceHeaders:Record<string,string>,email:string) {
+  let res:Response;
+  try {
+    res=await http(base+'/auth/v1/admin/generate_link',{method:'POST',headers:serviceHeaders,
+      body:JSON.stringify({type:'invite',email}),redirect:'error',signal:AbortSignal.timeout(8000)});
+  } catch {throw new Problem(503,'INVITE_AUTH','Supabase no pudo preparar el acceso. Vuelve a intentar el envío.');}
+  const data=await safeJson(res);
+  const code=data?.error_code || data?.code;
+  if ([400,422].includes(res.status) && ['email_exists','user_already_exists'].includes(code)) return '';
+  if (!res.ok || data?.verification_type!=='invite' || typeof data?.hashed_token!=='string' || !inviteHash.test(data.hashed_token)) {
+    throw new Problem(503,'INVITE_AUTH','No se pudo preparar el acceso de la persona invitada en Supabase Auth.');
+  }
+  return data.hashed_token;
+}
+
 function appLink(get:Env) {
   try {
     const url=new URL(get('WORKANCE_APP_URL') || '');
@@ -41,61 +57,72 @@ function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, char => htmlEntities[char]);
 }
 
-function deliveryBody(from: string, to: string, team: string, href: string) {
+export function deliveryBody(from: string, to: string, team: string, href: string, onboarding = false) {
   const title = team.replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 120);
-  const teamName = escapeHtml(title);
   const account = escapeHtml(to);
   const url = escapeHtml(href);
   const subject = 'Te invitaron a ' + title + ' en Workance';
-  const intro = 'Al unirte, podrás seguir las actividades del equipo y consultar sus notas y eventos compartidos.';
+  const nextStep = onboarding
+    ? 'Crea una contraseña para tu cuenta y luego acepta la invitación en Equipo → Mis equipos.'
+    : 'Inicia sesión con esa dirección y acepta la invitación en Equipo → Mis equipos.';
+  const features = [
+    {name:'Actividades', detail:'Sigue el avance de los objetivos y las actividades que comparte cada integrante.', color:'#197c76'},
+    {name:'Notas', detail:'Consulta y organiza con el equipo los pendientes y acuerdos compartidos.', color:'#507694'},
+    {name:'Calendario', detail:'Encuentra las reuniones y los próximos eventos del equipo.', color:'#9c693e'}
+  ];
   const text = [
-    subject, intro, 'Ver invitación: ' + href,
-    'Inicia sesión con ' + to + '. En Equipo → Mis equipos podrás aceptar o rechazar la invitación.'
+    subject, 'La invitación está dirigida a ' + to + '. ' + nextStep, 'Ver invitación: ' + href,
+    'Dentro del equipo', ...features.map(item=>item.name + ' — ' + item.detail),
+    'Tu espacio Personal sigue siendo privado. El equipo ve el contenido que se comparte con él.'
   ].join('\n\n');
+  const modules = features.map(({name,detail,color})=>`<tr>
+    <td width="7" valign="top" style="padding:9px 0"><table role="presentation" cellspacing="0" cellpadding="0"><tr><td width="4" height="14" bgcolor="${color}" style="font-size:1px;line-height:14px">&nbsp;</td></tr></table></td>
+    <td valign="top" style="padding:7px 0 7px 9px;color:#284854;font-size:14px;line-height:20px"><strong>${name}</strong><br><span style="color:#455d69;font-size:13px">${detail}</span></td>
+  </tr>`).join('');
 
   const html = `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(subject)}</title>
 <style>
 @media only screen and (max-width:540px) {
-  .frame{padding:16px 8px!important}.inner{padding-left:22px!important;padding-right:22px!important}
-  .team-title{font-size:32px!important;line-height:36px!important}
-  .brand-line{padding-bottom:25px!important}
+  .frame{padding:12px 8px!important}.inner{padding-left:21px!important;padding-right:21px!important}
+  .team-title{font-size:30px!important;line-height:34px!important}
 }
 </style></head>
 <body style="margin:0;padding:0;background:#f2f5f6;color:#142e3b;font-family:'Segoe UI',Arial,sans-serif">
-<div style="display:none!important;visibility:hidden;opacity:0;overflow:hidden;height:0;max-height:0;width:0;mso-hide:all">Abre tu invitación para unirte al equipo en Workance.</div>
+<div style="display:none!important;visibility:hidden;overflow:hidden;height:0;max-height:0;mso-hide:all">${onboarding?'Crea tu contraseña y acepta la invitación al equipo.':'Entra con tu cuenta para aceptar la invitación al equipo.'}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f2f5f6"><tr>
-<td align="center" class="frame" style="padding:44px 14px">
+<td align="center" class="frame" style="padding:32px 14px">
 <!--[if mso]><table role="presentation" width="568" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="max-width:568px;table-layout:fixed;border:1px solid #d8e1e4;border-collapse:separate;border-radius:5px;font-family:'Segoe UI',Arial,sans-serif;text-align:left">
-<tr><td class="inner" bgcolor="#102c36" style="padding:20px 36px 0;border-radius:4px 4px 0 0;background-color:#102c36;background-image:linear-gradient(180deg,#181e25 0%,#102c36 100%)">
+<tr><td class="inner" bgcolor="#102c36" style="padding:16px 32px 0;border-radius:4px 4px 0 0;background-color:#102c36;background-image:linear-gradient(180deg,#181e25 0%,#102c36 100%)">
   <table role="presentation" cellspacing="0" cellpadding="0"><tr>
-    <td width="34" valign="middle" class="brand-line" style="padding-bottom:29px"><img alt="" src="cid:workance-mark" width="26" height="26" style="display:block;border:0"></td>
-    <td valign="middle" class="brand-line" style="padding-bottom:29px;color:#ffffff;font-size:19px;line-height:26px;font-weight:700;letter-spacing:-0.6px">Workance</td>
+    <td width="29" valign="middle" style="padding-bottom:12px"><img alt="" src="cid:workance-mark" width="23" height="23" style="display:block;border:0"></td>
+    <td valign="middle" style="padding-bottom:12px;color:#ffffff;font-size:17px;line-height:23px;font-weight:700;letter-spacing:-0.5px">Workance</td>
   </tr></table>
-  <p style="margin:0;color:#9dd1c9;font-size:11px;line-height:17px;font-weight:700;letter-spacing:1.3px">INVITACIÓN DE EQUIPO</p>
-  <h1 class="team-title" style="margin:6px 0 0;padding:0 0 2px;color:#ffffff;font-size:39px;line-height:44px;letter-spacing:-1.1px;word-break:break-word;overflow-wrap:anywhere;word-wrap:break-word">${teamName}</h1>
+  <p style="margin:0;color:#9dd1c9;font-size:10px;line-height:15px;font-weight:700;letter-spacing:1.2px">INVITACIÓN DE EQUIPO</p>
+  <h1 class="team-title" style="margin:3px 0 0;color:#ffffff;font-size:35px;line-height:40px;letter-spacing:-0.9px;word-break:break-word;overflow-wrap:anywhere">${escapeHtml(title)}</h1>
 </td></tr>
-<tr><td bgcolor="#102c36" style="padding:0;background-color:#102c36;font-size:0;line-height:0">
+<tr><td bgcolor="#102c36" style="padding:0;font-size:0;line-height:0">
   <img alt="" aria-hidden="true" src="cid:workance-agenda" width="566" style="display:block;width:100%;max-width:566px;height:auto;border:0">
 </td></tr>
-<tr><td class="inner" style="padding:26px 36px 0">
-  <p style="margin:0;color:#344e5c;font-size:16px;line-height:25px">${intro}</p>
+<tr><td class="inner" style="padding:22px 32px 0">
+  <p style="margin:0;color:#344e5c;font-size:15px;line-height:23px;overflow-wrap:anywhere;word-break:break-word">La invitación está dirigida a <strong style="color:#173e48">${account}</strong>. ${nextStep}</p>
 </td></tr>
-<tr><td class="inner" style="padding:24px 36px 0">
+<tr><td class="inner" style="padding:16px 32px 20px">
   <table role="presentation" cellspacing="0" cellpadding="0"><tr>
-    <td bgcolor="#00756d" style="border-radius:5px;mso-padding-alt:13px 22px">
-      <a href="${url}" style="display:inline-block;background:#00756d;border:1px solid #00756d;border-radius:5px;padding:12px 21px;color:#ffffff;font-size:15px;font-weight:700;line-height:20px;text-decoration:none;mso-padding-alt:0">Ver invitación</a>
+    <td bgcolor="#00756d" style="border-radius:5px;mso-padding-alt:12px 22px">
+      <a href="${url}" style="display:inline-block;background:#00756d;border:1px solid #00756d;border-radius:5px;padding:11px 21px;color:#ffffff;font-size:15px;font-weight:700;line-height:20px;text-decoration:none;mso-padding-alt:0">Ver invitación</a>
     </td>
   </tr></table>
 </td></tr>
-<tr><td class="inner" style="padding:20px 36px 30px">
-  <p style="margin:0;color:#435963;font-size:14px;line-height:22px;overflow-wrap:anywhere;word-wrap:break-word">Inicia sesión con <strong style="color:#203e4a">${account}</strong>. En <strong>Equipo → Mis equipos</strong> podrás aceptar o rechazar la invitación.</p>
+<tr><td class="inner" style="padding:0 32px 16px">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #dce5e8"><tr><td colspan="2" style="padding:17px 0 3px"><h2 style="margin:0;color:#173e48;font-size:17px;line-height:23px">Dentro del equipo</h2></td></tr>
+  ${modules}</table>
 </td></tr>
-<tr><td class="inner" bgcolor="#f8fafb" style="border-top:1px solid #dce5e8;padding:16px 36px 18px;border-radius:0 0 4px 4px">
-  <p style="margin:0;color:#536873;font-size:12px;line-height:19px">Si el botón no abre, copia este enlace en tu navegador.</p>
-  <a href="${url}" style="color:#006b63;font-size:13px;line-height:19px;text-decoration:underline;word-break:break-all">${url}</a>
+<tr><td class="inner" bgcolor="#f6f9fa" style="border-top:1px solid #dce5e8;padding:14px 32px 16px;border-radius:0 0 4px 4px">
+  <p style="margin:0;color:#445d68;font-size:12px;line-height:18px">Tu espacio Personal sigue siendo privado. El equipo ve el contenido que se comparte con él.</p>
+  <p style="margin:6px 0 0;color:#526873;font-size:12px;line-height:18px">Si el botón no abre, copia la dirección de <a href="${url}" style="color:#006b63;text-decoration:underline">este enlace</a> en tu navegador.</p>
 </td></tr></table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table></body></html>`;
@@ -178,9 +205,21 @@ export function createHandler(options:{env?:Env,fetch?:typeof fetch}={}) {
       try {
         const apiKey=get('RESEND_API_KEY'),from=get('WORKANCE_INVITE_FROM')?.trim(),link=appLink(get);
         if(!apiKey||!from||/[\r\n]/.test(from))throw setup();
+        // Confirmar la invitación del equipo y el destinatario precede siempre a cualquier alta.
+        // Un intento recuperado conserva su cuerpo y su enlace, incluso si Resend ya los aceptó.
+        if (!Object.hasOwn(claim,'activationHash')) throw setup();
+        let hash=claim.activationHash;
+        if(hash===null) {
+          hash=await accountActivation(http,base,serviceHeaders,claim.email);
+          const prepared=await rpc('workance_invite_mail_prepare',{p_invitation:invitationId,p_attempt:claim.attempt,p_lease:claim.lease,p_hash:hash},true);
+          if(prepared.status!=='ready')throw new Problem(409,'INVITE_CHANGED','La invitación cambió. Actualiza la lista.');
+        }
+        if(typeof hash!=='string' || (hash && !inviteHash.test(hash)))throw setup();
+        const destination=new URL(link);
+        if(hash)destination.hash='activar='+encodeURIComponent(hash);
         response=await http('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+apiKey,
           'Content-Type':'application/json','Idempotency-Key':'workance-invite/'+claim.attempt},
-          body:JSON.stringify(deliveryBody(from,claim.email,claim.teamName,link)),redirect:'error',signal:AbortSignal.timeout(12000)});
+          body:JSON.stringify(deliveryBody(from,claim.email,claim.teamName,destination.href,Boolean(hash))),redirect:'error',signal:AbortSignal.timeout(12000)});
       } catch(error) {
         const known=error instanceof Problem;
         await finish(known?'failed':'unconfirmed',null);

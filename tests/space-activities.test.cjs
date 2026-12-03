@@ -43,19 +43,32 @@ test('Lote conserva la continuidad de una fila ya compartida y distingue los otr
   assert.equal(A.shareStatus(state.tasks[0],'t','g'),'already');
   assert.equal(state.goals[0].workspaceLinks.otro,'destino');
 });
-test('La hoja del equipo guarda sus filas y conserva la agenda personal, las filas ajenas y la hora',()=>{
+test('El autor actualiza su actividad compartida en Personal y decide qué otras filas comparte',()=>{
   const {sheet:s,model:m}=api();const state=m.empty(), date='2026-12-01',team='equipo';
   const own=m.task({title:'Compartida',date,share:{teamId:team},segments:[{start:'09:00',end:'09:20'}]});
   const personal=m.task({title:'Privada',date});
   const other=m.task({title:'Otro equipo',date,share:{teamId:'otro'}});
   state.tasks=[personal,own,other];const baseline=JSON.stringify([personal,other]);
-  const draft=s.createDraft({...state,tasks:[own]},date);
-  draft.teamId=team;draft.visibleSources=new Set([own.id]);
-  draft.rows[0].comment='Avance';const created=s.insertRow(draft,1,{title:'Nueva'});draft.rows.push(s.newRow(draft));
+  const draft=s.createDraft(state,date);
+  draft.rows.find(r=>r.id===own.id).comment='Avance';const created=s.insertRow(draft,1,{title:'Nueva'});draft.rows.push(s.newRow(draft));
   assert.equal(s.isUnused(draft,draft.rows.at(-1)),true);
   s.applyDay(state,draft);
   assert.equal(state.tasks.length,4);
   const saved=state.tasks.find(t=>t.id===own.id);assert.equal(saved.comment,'Avance');assert.equal(saved.segments[0].start,'09:00');
-  assert.equal(state.tasks.find(t=>t.id===created.id).share.teamId,team);
+  assert.equal(saved.share.teamId,team);assert.equal(state.tasks.find(t=>t.id===created.id).share,undefined);
   assert.equal(JSON.stringify(state.tasks.filter(t=>[personal.id,other.id].includes(t.id))),baseline);
+});
+
+test('Los editores de actividades rechazan abrir una hoja en cualquier espacio de equipo',()=>{
+  const window={};window.window=window;
+  const vm=require('node:vm'), fs=require('node:fs'),path=require('node:path');
+  for(const mod of ['editor','sheet']) {
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets',mod+'.js'),'utf8'),window);
+  }
+  for(const role of ['member','admin']) {
+    const ctx={space:{id:'equipo',role},canEdit:()=>true};
+    window.JSheet.open(ctx);
+    window.JEditor.open(null,{},ctx);
+    window.JEditor.open('existente',{},ctx);
+  }
 });

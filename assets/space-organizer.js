@@ -67,7 +67,7 @@
         return ctx.isCurrentSpace?.()===false ? [] : found.events;
       },
       openTeamActivity:recordId=>window.JWorkgroups.openRecord(ctx,teamId,recordId),
-      tagDialog:d=>{d.dataset.organizerTeam=teamId;}
+      tagDialog:d=>{d.dataset.organizerTeam=teamId;ctx.tagDialog?.(d);}
     };
   }
 

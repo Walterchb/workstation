@@ -121,7 +121,7 @@
   let pending = false;
 
   function fieldsDisabled() {
-    return pending || current?.ctx.canEdit?.() === false;
+    return pending || !!current?.ctx.space?.id || current?.ctx.canEdit?.() === false;
   }
 
   function goalValue(id) {
@@ -193,10 +193,11 @@
       end:entry ? entry.segment.end || (entry.live ? "En curso" : "Sin cierre") : "—",
       duration:entry && (entry.segment.end || entry.live) ? durationLabel(entry.end-entry.start) : "—"
     };
-    const disabled = fieldsDisabled() || !!task.workspaceAuthor;
-    const status = '<select class="jd-status-input" data-jd-field="status" ' + attrs + ' aria-label="Estado de ' + taskName + '"' + (disabled ? ' disabled' : '') + '>' +
+    const shared = Boolean(current?.ctx.space?.id);
+    const disabled = fieldsDisabled();
+    const status = shared ? '<span class="jd-field-value">'+esc(task.status || "—")+'</span>' : '<select class="jd-status-input" data-jd-field="status" ' + attrs + ' aria-label="Estado de ' + taskName + '"' + (disabled ? ' disabled' : '') + '>' +
       model.statuses.map(value => '<option value="' + esc(value) + '"' + (value === task.status ? ' selected' : '') + '>' + esc(value) + '</option>').join("") + '</select>';
-    const done = `<label class="jd-done"><input type="checkbox" data-jd-field="done" ${attrs} aria-label="Hecho: ${taskName}" ${task.done ? "checked" : ""} ${disabled ? "disabled" : ""}></label>`;
+    const done = shared ? '<span class="jd-field-value">'+(task.done ? "Sí" : "No")+'</span>' : `<label class="jd-done"><input type="checkbox" data-jd-field="done" ${attrs} aria-label="Hecho: ${taskName}" ${task.done ? "checked" : ""} ${disabled ? "disabled" : ""}></label>`;
     return '<div class="jd-event-fields">' + headers.map(([key,label]) => {
       const content = key === "status" ? status : key === "done" ? done :
         `<span class="jd-field-value" title="${esc(values[key])}">${key === "comments" && task.comment ? window.JMentions.render(task,"comment") : esc(values[key])}</span>`;
@@ -602,7 +603,7 @@
           ${mode === "calendar" ? scalePicker(ctx.icon) : ""}
           <button type="button" class="jd-unplanned" data-jd-unplanned aria-pressed="${unplannedOnly}" aria-describedby="jd-filter-count" title="Filtrar actividades imprevistas">${ctx.icon("zap",15)}Imprevistas</button>
           ${filterBar(goals,ctx.icon,filtersOpen,dayUnplanned)}
-          ${week ? "" : `<button type="button" class="btn primary jd-edit-day" data-edit-day aria-label="Editar actividades" title="Editar actividades" ${fieldsDisabled() ? "disabled" : ""}>${ctx.icon("pencil",17)}</button>`}
+          ${week || ctx.space?.id ? "" : `<button type="button" class="btn primary jd-edit-day" data-edit-day aria-label="Editar actividades" title="Editar actividades" ${fieldsDisabled() ? "disabled" : ""}>${ctx.icon("pencil",17)}</button>`}
         </div></header>
         ${schedule}</section></div>`;
     const view = el.querySelector(".jd-view");
@@ -674,7 +675,7 @@
         return;
       }
       if (btn.matches("[data-edit-day]")) {
-        if (!fieldsDisabled()) { if (current.ctx.editSharedDay) current.ctx.editSharedDay(); else window.JSheet.open(current.ctx); }
+        if (!fieldsDisabled()) window.JSheet.open(current.ctx);
         return;
       }
       if (btn.matches("[data-jd-detail]")) { openDetail(btn); return; }

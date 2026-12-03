@@ -39,7 +39,7 @@
     resume.focus({preventScroll:true});
   }
 
-  function sync(refresh) {
+  function sync(refresh,showToggle=true) {
     const allowed = canEdit();
     const locked = !allowed;
     if (previousPermission !== allowed) {
@@ -49,7 +49,7 @@
     document.body.toggleAttribute('data-mobile-readonly',locked);
     const trigger = document.querySelector('[data-mobile-edit-toggle]');
     if (trigger) {
-      trigger.hidden = !screen.matches;
+      trigger.hidden = !screen.matches || !showToggle;
       trigger.setAttribute('aria-pressed',String(enabled));
       const action = enabled ? 'Volver a modo lectura' : 'Activar edición';
       trigger.setAttribute('aria-label',action);

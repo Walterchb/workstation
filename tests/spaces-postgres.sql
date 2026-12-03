@@ -6,6 +6,13 @@ insert into auth.users(id,email,email_confirmed_at) values
  ('b0000000-0000-4000-8000-000000000003','externa@workance.invalid',now());
 create function pg_temp.check_space(v boolean,reason text) returns void language plpgsql as $$
 begin if v is distinct from true then raise exception 'Falla de espacio: %',reason;end if;end $$;
+-- Reproduce una firma recibida antes del cambio a modo consulta.
+create function pg_temp.activity_history(row_id uuid, author uuid, content text)
+returns uuid language sql security definer set search_path='' as $$
+    insert into workance_private.updates(record_id,author_id,author_name,body)
+    values(row_id,author,'Integrante de prueba',content) returning id;
+$$;
+
 set local role authenticated;
 do $tests$
 declare
@@ -44,7 +51,7 @@ begin
  result:=public.workance_space('threads',jsonb_build_object('teamId',t,'sourceId','uno','kind','activity'));
  perform pg_temp.check_space(jsonb_array_length(result->'records')=1 and result#>>'{self,id}'=rid::text,'continuidad y estado de autor');
  perform set_config('request.jwt.claim.sub',peer::text,true);
- uid:=(public.workance_teams('comment',jsonb_build_object('teamId',t,'recordId',rid,'text','Se entregó el balance de agosto.'))->>'id')::uuid;
+ uid:=pg_temp.activity_history(rid,peer,'Se entregó el balance de agosto.');
  result:=public.workance_space('analysis',jsonb_build_object('teamId',t,'memberId',peer,'from',to_char(now() at time zone 'America/Lima','YYYY-MM-DD'),
     'to',to_char(now() at time zone 'America/Lima','YYYY-MM-DD')));
  perform pg_temp.check_space(jsonb_array_length(result->'records')=1 and result#>>'{records,0,updates,0,id}'=uid::text,'actualización en período posterior al registro');

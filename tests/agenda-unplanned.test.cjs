@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function openAgenda() {
+function openAgenda(space) {
   const date = '2026-05-11';
   const env = {document:{addEventListener() {}}, Intl, Date};
   env.window = env;
@@ -26,7 +26,7 @@ function openAgenda() {
     entry('sin-hora',{goalId:'b',status:'En proceso'}),entry('tarea-planificada',{origin:'Planificada'}),
     entry('almuerzo',{kind:'space',goalId:''}),entry('dia-siguiente',{date:'2026-05-12'})
   ]};
-  const ctx = {date,state,user:{id:'uno'},icon:()=>'',render:()=>env.JAgenda.render(el,{...ctx})};
+  const ctx = {date,state,space,user:{id:'uno'},icon:()=>'',render:()=>env.JAgenda.render(el,{...ctx})};
   ctx.render();
   const modeHost = {querySelector:()=>({}),querySelectorAll:()=>[]};
   env.JAgenda.renderModes(modeHost,ctx);
@@ -83,4 +83,19 @@ test('Semana comparte el filtro Imprevistas, combina objetivo y estado, y lo lim
   a.toggle(); a.account();
   assert.match(a.html(),/data-jd-unplanned aria-pressed="false"/);
   assert.equal(a.ids().length,5);
+});
+
+
+test('La agenda de equipo ofrece filtros y abre detalles sin ningún control de escritura',()=>{
+  const group=openAgenda({id:'mesa'});
+  for (const mode of ['calendar','list','week']) {
+    group.mode(mode);
+    assert.doesNotMatch(group.html(),/data-edit-day|data-jd-field=/);
+    assert.match(group.html(),/data-jd-unplanned/);
+    if (mode!=='week') assert.match(group.html(),/data-jd-detail/);
+  }
+  const personal=openAgenda({id:''});
+  personal.mode('list');
+  assert.match(personal.html(),/data-edit-day/);
+  assert.match(personal.html(),/data-jd-field="status"/);
 });

@@ -20,7 +20,7 @@ Abre tu sitio e inicia sesión con el correo y la contraseña de tu cuenta en Su
 
 1. En [Supabase](https://supabase.com/dashboard), crea un proyecto para Workance y espera a que esté disponible. Guarda por separado la contraseña de la base de datos. Para iniciar sesión en Workance usarás otra contraseña, la de tu usuario.
 2. En tu proyecto, abre **SQL Editor → New query**. Abre [supabase/schema.sql](./supabase/schema.sql) con el Bloc de notas, copia el archivo completo en la consulta y pulsa **Run**. Espera el mensaje de éxito. El script crea la tabla privada, las funciones de lectura y guardado y las políticas por usuario.
-3. En **Authentication → Sign In / Providers**, comprueba que **Email** esté habilitado. Desactiva **Allow new users to sign up** y guarda el cambio. En **Authentication → Users → Add user → Create new user**, escribe tu correo y una contraseña para Workance, marca **Auto confirm user?** y pulsa **Create user**.
+3. En **Authentication → Sign In / Providers**, comprueba que **Email** esté habilitado. Desactiva **Allow new users to sign up** y guarda el cambio. En **Authentication → Users → Add user → Create new user**, escribe tu correo y una contraseña para Workance, marca **Auto confirm user?** y pulsa **Create user** para crear tu primera cuenta. Después de [configurar las invitaciones de equipo](docs/invitaciones.html), cada persona invitada podrá elegir su propia contraseña desde el correo, con el registro público desactivado.
 4. En **Connect** copia la **Project URL** y la **Publishable key**. También puedes obtener la segunda en **Settings → API Keys**. En la copia extraída, abre [config.js](./config.js) con el Bloc de notas y pega ambos valores entre las comillas. Guarda con **Ctrl + S**.
 
 ```js

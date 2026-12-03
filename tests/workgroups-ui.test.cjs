@@ -90,3 +90,35 @@ test('una revalidación luego de la baja retira el contenido del equipo y una re
   assert.match(a.host.innerHTML,/Equipos a los que pertenezco/);
   a.host.isConnected=false;
 });
+
+test('Detalle de equipo muestra las firmas previas de la actividad y admite nuevas actualizaciones solo en notas',async()=>{
+  const a=mount('admin'), originalDocument=global.document;
+  let box;
+  function node() {
+    const children=new Map(), attributes=new Set();
+    return {
+      dataset:{},isConnected:true,childElementCount:0,innerHTML:'',
+      showModal:noop,addEventListener:noop,append:noop,
+      setAttribute:name=>attributes.add(name),removeAttribute:name=>attributes.delete(name),hasAttribute:name=>attributes.has(name),
+      querySelector(selector) {
+        if (!children.has(selector)) children.set(selector,node());
+        return children.get(selector);
+      }
+    };
+  }
+  try {
+    global.document={...originalDocument,createElement(){box=node();return box;},querySelector:()=>null,body:node()};
+    a.team.records[0].updates=[{authorName:'Ana',text:'Comentario histórico',createdAt:'2026-12-01T12:00:00Z'}];
+    for(const record of a.team.records) {
+      assert.equal(await JWorkgroups.openRecord(a.ctx,a.team.id,record.id),true);
+      const body=box.querySelector('.wg-body'), form=body.querySelector('[data-wg-thread]').innerHTML;
+      if(record.kind==='activity'){
+        assert.match(body.querySelector('.wg-focus').innerHTML,/Comentario histórico/);
+        assert.equal(form,'');
+        assert.equal(box.dataset.editDialog,undefined);
+      }else{
+        assert.match(form,/Añadir actualización/);assert.equal(box.dataset.editDialog,'');
+      }
+    }
+  } finally {global.document=originalDocument;}
+});

@@ -379,3 +379,64 @@ test('Actualizar tras un movimiento de equipo conserva la revisión del borrador
   await app.store.save(fresh);
   assert.equal(api.records.get('ana@test').document.tasks[0].comment,'Actualización posterior');
 });
+
+test('Una invitación se verifica al crear la contraseña y abre la cuenta correspondiente en Mis equipos, incluso en otro navegador',async()=>{
+  const secret='f'.repeat(64),calls=[], cache=sessionCache();
+  await openTab(service().fetch,config,cache).store.signIn('sesion-antigua','pass');
+  let attempts=0;
+  const tab=openTab(async(url,opts)=>{
+    const {pathname}=new URL(url);
+    const body=opts.body?JSON.parse(opts.body):undefined;
+    calls.push(pathname);
+    if(pathname==='/auth/v1/verify'){
+      assert.deepEqual(body,{token_hash:secret,type:'invite'});
+      assert.equal(opts.headers.Authorization,undefined);
+      return authReply(200,{access_token:'nuevo',refresh_token:'refresh',expires_in:3600,user:{id:'nuevo-id',email:'equipo@ejemplo.invalid'}});
+    }
+    assert.equal(opts.headers.Authorization,'Bearer nuevo');
+    if(pathname==='/auth/v1/user'){
+      assert.equal(opts.method,'PUT');
+      if(++attempts===1)return authReply(422,{error_code:'weak_password'});
+      return authReply(200,{id:'nuevo-id',email:'equipo@ejemplo.invalid'});
+    }
+    assert.equal(pathname,'/rest/v1/rpc/jornada_leer');
+    return authReply(200,{revision:0,document:null});
+  },config,cache,'https://pages.example/work/#activar='+secret);
+  assert.equal((await tab.store.boot()).mode,'activation');
+  assert.deepEqual(calls,[]);
+  assert.equal(tab.location.hash,'#equipos');assert.equal(cache.entries.size,0);
+  await assert.rejects(tab.store.activateInvitation('débil'),matchesCode('PASSWORD'));
+  assert.equal(cache.entries.size,0);
+  const result=await tab.store.activateInvitation('Otra clave 123!');
+  assert.equal(result.mode,'cloud');assert.equal(result.user.id,'nuevo-id');
+  assert.deepEqual(calls,['/auth/v1/verify','/auth/v1/user','/auth/v1/user','/rest/v1/rpc/jornada_leer']);
+});
+test('Un enlace usado, cancelado o incompleto nunca actualiza una sesión ajena',async()=>{
+  const token='f'.repeat(64);
+  const app=openTab(async(url)=>{
+    assert.equal(new URL(url).pathname,'/auth/v1/verify');
+    return authReply(403,{error_code:'otp_expired'});
+  },config,sessionCache(),'https://pages.example/#activar='+token);
+  await app.store.boot();
+  await assert.rejects(app.store.activateInvitation('prueba'),matchesCode('INVITE_EXPIRED'));
+  assert.equal(app.store.activeOwner(),null);
+  assert.equal((await app.store.boot()).mode,'auth');
+  const bad=openTab(()=>assert.fail('red inesperada'),config,sessionCache(),'https://pages.example/#activar=no');
+  assert.equal((await bad.store.boot()).mode,'activation-error');
+  bad.store.cancelInvitation();
+  assert.equal((await bad.store.boot()).mode,'auth');
+});
+test('Los enlaces invite emitidos directamente por Auth aplican la contraseña al usuario verificado y mantienen el contexto de equipo',async()=>{
+  const calls=[];
+  const app=openTab(async(url,opts)=>{
+    const {pathname}=new URL(url);calls.push(opts.method+' '+pathname);
+    assert.equal(opts.headers.Authorization,'Bearer de-auth');
+    if(pathname==='/auth/v1/user')return authReply(200,{id:'invitado',email:'persona@ejemplo.invalid'});
+    return authReply(200,{revision:0,document:null});
+  },config,sessionCache(),'https://pages.example/work/#type=invite&access_token=de-auth&refresh_token=continuar&expires_in=3600');
+  assert.equal((await app.store.boot()).mode,'activation');
+  assert.deepEqual(calls,[]);
+  assert.equal((await app.store.activateInvitation('creada')).user.id,'invitado');
+  assert.deepEqual(calls,['GET /auth/v1/user','PUT /auth/v1/user','POST /rest/v1/rpc/jornada_leer']);
+  assert.equal(app.location.hash,'#equipos');
+});

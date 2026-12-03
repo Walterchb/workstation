@@ -9,13 +9,17 @@ li+li{margin-top:10px}dt{font-weight:650;margin-top:10px}dd{margin-left:0}a{colo
 </style></head><body><main>
 <h1>Activar el correo de invitaciones</h1>
 <p>Workance envía el mensaje cuando un administrador pulsa <b>Invitar</b> en los integrantes de un equipo. Las invitaciones pendientes de la versión anterior disponen de <b>Enviar correo</b>.</p>
-<h2>Instalación</h2>
+<h2>Si ya envías invitaciones desde Workance</h2>
+<p>Con la base actualizada, publica primero la web desde GitHub Desktop y espera a que GitHub Pages termine. Después, en <b>Supabase → Edge Functions → workance-invite</b>, reemplaza el contenido de <code>index.ts</code> por <a href="../instalacion/workance-invite/index.ts">la función incluida en la actualización</a> y pulsa <b>Deploy</b>. Para una persona que recibió el correo antiguo y todavía necesita cuenta, abre <b>Mis equipos → Integrantes</b> y pulsa <b>Reenviar correo</b>.</p>
+<p>Para alinear la recuperación de contraseña y los otros correos del proyecto, abre la <a href="../instalacion/correos-auth/index.html">guía de correos de cuenta</a>. Allí puedes ver cada mensaje y copiar el asunto y el HTML.</p>
+<h2>Instalación desde el inicio</h2>
 <ol>
 <li>En Resend, agrega un dominio de envío que controles. Puedes usar un subdominio como <code>correo.workance.app</code>. Copia en tu panel DNS los registros exactos que indique Resend y espera a que el dominio aparezca verificado. Crea una clave con permiso de envío para ese dominio. <a href="https://resend.com/docs/dashboard/domains/introduction">Verificar un dominio en Resend</a>.</li>
 <li>En <b>Supabase → Edge Functions → Secrets</b> guarda <code>RESEND_API_KEY</code> con esa clave, <code>WORKANCE_INVITE_FROM</code> con el remitente autorizado (por ejemplo <code>Workance &lt;equipos@correo.workance.app&gt;</code>) y <code>WORKANCE_APP_URL</code> con la URL HTTPS de tu web (por ejemplo <code>https://workance.app/</code>). Si usas GitHub Pages con subcarpeta, inclúyela en la URL. Las credenciales se guardan en los secretos del servidor.</li>
 <li>La <a href="./espacios.html">actualización de espacios</a> instala el registro del correo al ejecutar <code>instalacion/espacios.sql</code>. Si ya completaste ese paso, continúa con la función de envío.</li>
+<li>Publica los archivos web desde GitHub Desktop y espera a que abra la versión actualizada en tu dominio.</li>
 <li>En <b>Supabase → Edge Functions</b> crea una función llamada <code>workance-invite</code>. Reemplaza <code>index.ts</code> por el contenido íntegro de <a href="../instalacion/workance-invite/index.ts"><code>instalacion/workance-invite/index.ts</code></a> y pulsa <b>Deploy</b>. La función usa la identidad de la sesión y las credenciales internas de Supabase para registrar el envío.</li>
-<li>Publica los archivos web. Para comprobar el circuito usa una cuenta de prueba que controles y que todavía pueda ingresar al equipo. Desde <b>Equipo → Mis equipos → Integrantes</b>, pulsa <b>Invitar persona</b>, escribe el correo de la cuenta y confirma. Abre el enlace recibido e inicia sesión en Workance con esa dirección verificada para aceptar.</li>
+<li>Para comprobar el circuito usa una cuenta de prueba que controles y que todavía pueda ingresar al equipo. Desde <b>Equipo → Mis equipos → Integrantes</b>, pulsa <b>Invitar persona</b>, escribe el correo de la cuenta y confirma. Abre el enlace recibido. Una persona nueva elige su contraseña y quien ya tiene cuenta inicia sesión. Luego acepta la invitación en Mis equipos.</li>
 </ol>
 <h2>Qué muestra la pantalla</h2>
 <dl>
@@ -24,5 +28,6 @@ li+li{margin-top:10px}dt{font-weight:650;margin-top:10px}dd{margin-left:0}a{colo
 <dt>Falló el envío</dt><dd>La invitación permanece disponible. Revisa el dominio, el remitente, la clave y los límites del proveedor. Luego pulsa <b>Reintentar envío</b>.</dd>
 <dt>Envío sin confirmar</dt><dd>Workance recibió una respuesta incompleta o se interrumpió la conexión. Revisa el envío en Resend. Si corresponde, usa <b>Reenviar correo</b>. Los reintentos inmediatos reutilizan la misma solicitud cuando el resultado es incierto.</dd>
 </dl>
-<p>El enlace dirige a la pantalla de invitaciones. La persona debe entrar con la cuenta asociada al correo y aceptar para obtener acceso. Si quiere registrarse por primera vez, puede solicitar una cuenta de Workance a su administrador.</p>
+<p>El enlace dirige a la pantalla de invitaciones. La persona debe entrar con la cuenta asociada al correo y aceptar para obtener acceso. Una cuenta nueva se activa desde su invitación. Para actualizar la portada del correo con una instalación existente, vuelve a desplegar la función de envío con el archivo incluido en esta versión.</p>
+<p>Para recuperar contraseñas, confirmar correos y configurar avisos de seguridad, abre la <a href="../instalacion/correos-auth/index.html">guía de correos de cuenta</a>. Incluye los asuntos y el HTML listos para copiar en Supabase.</p>
 </main></body></html>

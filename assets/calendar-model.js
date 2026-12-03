@@ -50,9 +50,10 @@
     const list = calendars(state);
     if (state.spaceCalendar === true || view !== 'month') return [...list, activityCalendar];
     // Los calendarios que ya se usaban en Mes conservan su nombre, sus eventos y su suscripción.
-    const monthly = list.find(cal => cal.name.trim().toLowerCase() === 'workance') ||
-      list.find(cal => cal.name.trim().toLowerCase() === 'workhub') ||
-      list.find(cal => cal.name.replace(/\s+/g,'').toLowerCase() === 'workhub');
+    const personal = list.filter(cal => !cal.sourceTeam);
+    const monthly = personal.find(cal => cal.name.trim().toLowerCase() === 'workance') ||
+      personal.find(cal => cal.name.trim().toLowerCase() === 'workhub') ||
+      personal.find(cal => cal.name.replace(/\s+/g,'').toLowerCase() === 'workhub');
     return monthly ? [monthly] : [];
   }
 

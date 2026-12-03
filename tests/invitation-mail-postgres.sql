@@ -15,7 +15,10 @@ begin
     insert into workance_private.teams(id,name) values(team_id,'Equipo de prueba');
     insert into workance_private.members values(team_id,admin_id,'admin'),(team_id,member_id,'member');
     insert into workance_private.invitations(id,team_id,email,role) values(recipient,team_id,'nuevo-qa@workance.invalid','member');
-    if has_function_privilege('authenticated','public.workance_invite_mail_finish(uuid,uuid,uuid,text,text)','EXECUTE')
+    if has_function_privilege('authenticated','public.workance_invite_mail_prepare(uuid,uuid,uuid,text)','EXECUTE')
+       or has_function_privilege('anon','public.workance_invite_mail_prepare(uuid,uuid,uuid,text)','EXECUTE')
+       or not has_function_privilege('service_role','public.workance_invite_mail_prepare(uuid,uuid,uuid,text)','EXECUTE')
+       or has_function_privilege('authenticated','public.workance_invite_mail_finish(uuid,uuid,uuid,text,text)','EXECUTE')
        or has_function_privilege('anon','public.workance_invite_mail_claim(uuid,uuid,uuid,boolean)','EXECUTE')
        or not has_function_privilege('service_role','public.workance_invite_mail_claim(uuid,uuid,uuid,boolean)','EXECUTE') then
         raise exception 'Permisos de despacho incorrectos';
@@ -27,16 +30,27 @@ begin
     first_send:=public.workance_invite_mail_claim(admin_id,team_id,recipient,false);
     state:=public.workance_invite_mail_claim(admin_id,team_id,recipient,true);
     if first_send->>'email'<>'nuevo-qa@workance.invalid' or state->>'status'<>'sending' then raise exception 'Reserva duplicada'; end if;
+    if not first_send?'activationHash' or first_send->>'activationHash' is not null then raise exception 'Reserva sin estado inicial de activación'; end if;
+    state:=public.workance_invite_mail_prepare(recipient,(first_send->>'attempt')::uuid,(first_send->>'lease')::uuid,repeat('c',64));
+    if state->>'status'<>'ready' or workance_private.invite_delivery(recipient)?'activationHash' then
+        raise exception 'La preparación no conservó la credencial en privado';
+    end if;
     state:=public.workance_invite_mail_finish(recipient,(first_send->>'attempt')::uuid,(first_send->>'lease')::uuid,'unconfirmed',null);
     if state->>'status'<>'unconfirmed' then raise exception 'Se ocultó una respuesta incierta'; end if;
     update workance_private.teams set name='Nuevo nombre' where id=team_id;
     retry_send:=public.workance_invite_mail_claim(admin_id,team_id,recipient,true);
+    if retry_send->>'activationHash' is distinct from repeat('c',64) then raise exception 'Un intento recuperado perdió su enlace'; end if;
+    state:=public.workance_invite_mail_prepare(recipient,(first_send->>'attempt')::uuid,(first_send->>'lease')::uuid,repeat('e',64));
+    if state->>'status'<>'superseded' then raise exception 'Una reserva anterior pudo sustituir el enlace'; end if;
     if first_send->>'attempt'<>retry_send->>'attempt' or first_send->>'lease'=retry_send->>'lease' or first_send->>'teamName'<>retry_send->>'teamName' then
         raise exception 'Reintento inconsistente con el identificador de Resend';
     end if;
     state:=public.workance_invite_mail_finish(recipient,(first_send->>'attempt')::uuid,(first_send->>'lease')::uuid,'failed',null);
     if state->>'status'<>'superseded' then raise exception 'Un envío anterior pudo sobrescribir el estado'; end if;
     state:=public.workance_invite_mail_finish(recipient,(retry_send->>'attempt')::uuid,(retry_send->>'lease')::uuid,'sent','accepted-by-provider');
+    if exists(select 1 from workance_private.invitation_mail where invitation_id=recipient and activation_hash is not null) then
+        raise exception 'Una entrega confirmada conservó el token transitorio';
+    end if;
     if state->>'status'<>'sent' or state->>'sentAt' is null then raise exception 'Falta fecha de envío'; end if;
     state:=public.workance_invite_mail_claim(admin_id,team_id,recipient,false);
     if not (state->>'reused')::boolean then raise exception 'Se duplicó el correo enviado'; end if;

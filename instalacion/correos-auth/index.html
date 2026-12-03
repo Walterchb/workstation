@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es-PE"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Correos de cuenta · Workance</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f4f5;color:#213d48;font:15px/1.5 system-ui,sans-serif}header{background:#18262d;color:white}header div,main{max-width:920px;margin:auto;padding:19px 24px}header strong{font-size:21px;letter-spacing:-.6px}header span{padding-left:15px;color:#bed4d5;font-size:14px}section{margin:16px 0 23px;background:white;border:1px solid #d5e1e4;border-radius:5px;padding:20px 24px}h1,h2,p{margin:0 0 12px}h1{font-size:26px}h2{font-size:18px}ol{margin:0;padding-left:23px}li+li{margin-top:7px}label{font-weight:650;display:block;margin-top:13px}select,input,textarea{font:inherit;border:1px solid #b5c8cd;padding:9px;border-radius:4px;background:white;color:#173743;width:100%;min-width:0}textarea{height:170px;font:12px/1.5 monospace}button{border:1px solid #08776e;border-radius:4px;background:#08776e;color:white;font:600 14px/1.4 system-ui;padding:9px 13px;cursor:pointer}select:focus,button:focus,input:focus,textarea:focus{outline:2px solid #24867b;outline-offset:2px}.row{display:flex;gap:8px;align-items:center}.row button{white-space:nowrap}.copy{margin-top:8px}iframe{width:100%;height:380px;border:1px solid #d5e1e4;border-radius:4px;background:#f2f5f6}.hint{font-size:13px;color:#485f68;margin-top:8px}details{margin:10px 0}summary{cursor:pointer}code{overflow-wrap:anywhere}a{color:#086b64}#status{min-height:1.5em;color:#086b64;margin-top:4px}@media(max-width:550px){main,header div{padding:15px}section{padding:16px}.row{align-items:stretch;flex-direction:column}.row button{align-self:flex-start}iframe{height:410px}}
+</style></head><body>
+<header><div><strong>Workance</strong><span>Correos de cuenta</span></div></header>
+<main><h1>Configura los correos de Workance</h1><p>Usa esta guía para revisar el envío en Supabase y aplicar el mismo diseño a los mensajes de acceso y seguridad. Puedes abrirla al descomprimir la actualización.</p>
+<section><h2>1. Revisa el envío de Auth</h2>
+<ol>
+<li>En tu proyecto abre <b>Authentication → Email → SMTP Settings</b>. Si ya tienes SMTP propio, comprueba el remitente. <a href="https://supabase.com/dashboard/project/_/auth/smtp">Abrir configuración SMTP</a>.</li>
+<li>Para usar el dominio que verificaste en Resend, activa SMTP personalizado. Escribe <b>Workance</b> como nombre y un remitente del dominio, por ejemplo <code>cuentas@correo.workance.app</code>. En servidor escribe <code>smtp.resend.com</code>, puerto <code>465</code>, usuario <code>resend</code> y como contraseña una clave de Resend autorizada para enviar desde ese dominio. Guárdala únicamente en Supabase. <a href="https://resend.com/docs/send-with-supabase-smtp">Configuración oficial de Resend</a>.</li>
+<li>En <b>Authentication → URL Configuration</b>, comprueba que <b>Site URL</b> abre la app en producción y que la lista de redirecciones incluye su dirección exacta, por ejemplo <code>https://workance.app/</code>. Los enlaces de acceso deben conservar sus direcciones originales; desactiva el seguimiento de clics en el proveedor de correo.</li>
+</ol>
+<p class="hint">Las invitaciones de equipo salen por <code>workance-invite</code> y su clave de Resend. Supabase Auth usa el SMTP del proyecto para recuperar contraseñas y enviar los demás correos de cuenta. Con el servicio predeterminado, el envío de Auth se limita a direcciones autorizadas de la organización Supabase.</p>
+</section>
+<section><h2>2. Aplica el diseño a cada mensaje</h2>
+<p>En <b>Authentication → Email → Templates</b>, abre la plantilla indicada. Copia el asunto y el HTML completos en los campos correspondientes y pulsa <b>Save changes</b>. Repite con los mensajes que utilices. <a href="https://supabase.com/dashboard/project/_/auth/templates">Abrir Email Templates</a>.</p>
+<label for="template">Mensaje</label><select id="template"></select><p class="hint" id="mapping"></p>
+<label for="subject">Asunto</label><div class="row"><input id="subject" readonly><button type="button" data-copy="subject">Copiar asunto</button></div>
+<label for="body">HTML para Supabase</label><textarea id="body" readonly spellcheck="false"></textarea><button type="button" class="copy" data-copy="body">Copiar HTML</button><p id="status" class="hint" role="status"></p>
+<details open><summary>Vista previa con datos de ejemplo</summary><iframe id="preview" sandbox title="Vista previa del correo seleccionado" referrerpolicy="no-referrer"></iframe></details>
+<p class="hint">Puedes preparar todas las plantillas aunque algunos métodos estén deshabilitados. La confirmación de alta depende del flujo y de <b>Confirm email</b>. Los avisos de seguridad solo se envían para los eventos que habilites en Supabase. El registro por invitación funciona con el alta pública desactivada.</p>
+</section>
+<section><h2>3. Verifica la entrega</h2><ol>
+<li>Desde <b>Olvidé mi contraseña</b>, solicita el mensaje para una cuenta de prueba existente. Comprueba el remitente, el diseño y la pantalla para elegir la nueva contraseña.</li>
+<li>Desde <b>Equipo → Mis equipos</b>, invita a una dirección de prueba nueva. Comprueba que llegue el correo de equipo con el nombre correcto y que su botón permita crear la cuenta y aceptar la invitación. <a href="../../docs/invitaciones.html">Instalar o actualizar el correo de equipo</a>.</li>
+<li>Si activaste avisos de seguridad, comprueba «Password changed» al guardar la nueva contraseña. Puedes revisar entregas en Resend → Emails y errores de Auth en Supabase → Logs.</li></ol>
+<details><summary>Aplicar todas las plantillas desde la terminal</summary>
+<p>Con Node.js 22 o posterior y un token de administración del proyecto en la variable de entorno <code>SUPABASE_ACCESS_TOKEN</code>, ejecuta estos comandos desde la carpeta del repositorio. El primero compara el diseño remoto con el local. El segundo actualiza solo los asuntos y cuerpos que difieren y comprueba el resultado.</p>
+<p><code>node instalacion/correos-auth/aplicar.mjs TU_REFERENCIA_DE_PROYECTO</code></p>
+<p><code>node instalacion/correos-auth/aplicar.mjs TU_REFERENCIA_DE_PROYECTO --aplicar</code></p>
+<p class="hint">La referencia de proyecto aparece en Supabase → Project Settings → General. El token de administración de tu cuenta es distinto de las claves de la aplicación y de Resend. Consérvalo en tu equipo y fuera de GitHub. El SMTP y la activación de eventos se gestionan aparte.</p></details>
+</section>
+</main>
+<script src="./plantillas.js"></script>
+<script>
+'use strict';
+const mail=window.WorkanceAuthMail, select=document.getElementById('template');
+const subject=document.getElementById('subject'),body=document.getElementById('body'),status=document.getElementById('status');
+for(const [security,label] of [[false,'Autenticación'],[true,'Avisos de seguridad']]){
+  const group=document.createElement('optgroup'); group.label=label;
+  for(const template of mail.templates.filter(t=>Boolean(t.security)===security)) group.append(new Option(template.label,template.key));
+  select.append(group);
+}
+const examples={ConfirmationURL:'#',SiteURL:'about:blank',Token:'408325',TokenHash:'ejemplo',OldEmail:'anterior@ejemplo.test',NewEmail:'nueva@ejemplo.test',Email:'nueva@ejemplo.test',OldPhone:'+51 ••• •• 1234',Phone:'+51 ••• •• 5678',Provider:'Google',FactorType:'TOTP'};
+function show() {
+  const template=mail.templates.find(t=>t.key===select.value);
+  subject.value=template.subject;body.value=mail.html(template);status.textContent='';
+  document.getElementById('mapping').textContent='En Supabase, elige «'+template.menu+'».';
+  document.getElementById('preview').srcdoc=body.value.replace(/\{\{\s*\.(\w+)\s*\}\}/g,(s,name)=>examples[name]||'');
+}
+select.onchange=show;show();
+for(const button of document.querySelectorAll('[data-copy]'))button.onclick=async()=>{
+  const field=document.getElementById(button.dataset.copy);
+  try{await navigator.clipboard.writeText(field.value);status.textContent='Copiado al portapapeles.';}
+  catch{field.focus();field.select();status.textContent=document.execCommand('copy')?'Copiado al portapapeles.':'Texto seleccionado. Presiona Ctrl+C o ⌘C para copiar.';}
+};
+</script></body></html>

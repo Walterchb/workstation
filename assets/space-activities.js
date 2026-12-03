@@ -1,4 +1,4 @@
-/* Actividades y objetivos del espacio activo. El editor guarda únicamente aportes propios. */
+/* Consulta de actividades y objetivos del equipo. El historial se comparte desde Personal. */
 (() => {
   'use strict';
   const esc = text => window.JUI.esc(String(text ?? ''));
@@ -51,19 +51,16 @@
     if (memberTeam!==team.id || !people.some(([id])=>id===memberId)) memberId='';
     memberTeam=team.id;
     if (!view.body) {
-      host.innerHTML='<div class="wsa-controls"><label>Integrante <select data-wsa-member></select></label><button type="button" class="btn ghost" data-wsa-add>Editar mis actividades</button></div><div class="wsa-agenda"></div>';
+      host.innerHTML='<div class="wsa-controls"><small class="wsa-scope-hint">Las actividades se actualizan desde Personal.</small><label>Integrante <select data-wsa-member></select></label></div><div class="wsa-agenda"></div>';
       view.body=host.querySelector('.wsa-agenda');
     }
     const members=host.querySelector('[data-wsa-member]');
     if (!members.options.length) members.innerHTML=option('','Todos',memberId)+people.map(([id,name])=>option(id,name,memberId)).join('');
     members.value=memberId;
     members.onchange=()=>{memberId=members.value;drawAgenda(view);};
-    const editButton=host.querySelector('[data-wsa-add]');
-    editButton.hidden=ctx.canEdit?.()===false || window.JAgenda.getMode()!=='week';
-    editButton.onclick=()=>edit(ctx);
     const visible=memberId?tasks.filter(task=>task.workspaceAuthorId===memberId):tasks;
     window.JAgenda.render(view.body,{...ctx,state:{version:1,goals:team.goals,tasks:visible},
-      editSharedDay:()=>edit(ctx),openSharedRecord:id=>window.JWorkgroups.openRecord(ctx,team.id,id),
+      openSharedRecord:id=>window.JWorkgroups.openRecord(ctx,team.id,id),
       render:()=>{const now=rangeFor(ctx); if (view.range.from===now.from && view.range.to===now.to) drawAgenda(view);else ctx.render();}});
   }
   async function renderAgenda(el,ctx) {
@@ -88,24 +85,6 @@
         agenda=null;notice(view.host,ctx,err,ctx.render);
       }
     }
-  }
-  function editableState(ctx,team,date) {
-    const live=new Set(team.records.filter(r=>r.kind==='activity'&&r.authorId===ctx.user.id&&r.linked!==false).map(r=>r.sourceId));
-    const tasks=ctx.state.tasks.filter(row=>row.kind!=='space' && row.share?.teamId===team.id &&
-      row.date===date && live.has(row.id));
-    const referenced=new Set(tasks.map(row=>row.goalId));
-    const goals=ctx.state.goals.filter(goal=>goal.workspaceLinks?.[team.id] || referenced.has(goal.id));
-    return {version:1,tasks,goals,categories:model().categoryList(ctx.state)};
-  }
-  async function edit(ctx,sourceId,date=ctx.date,teamGoalId='') {
-    if (!ctx.canEdit?.() || !ctx.space?.id || !active(ctx)) return;
-    try {
-      const team=await window.JCollab.readView(ctx.space.id,'agenda',{from:date,to:date});
-      if (!active(ctx) || ctx.isCurrentPage?.()===false) return;
-      const state=editableState(ctx,team,date);
-      if (sourceId && !state.tasks.some(row=>row.id===sourceId)) {ctx.toast('Esta fila ya no está disponible para edición.');return;}
-      window.JSheet.open({...ctx,date,state},{taskId:sourceId,teamGoalId});
-    } catch(error) { if(active(ctx) && ctx.isCurrentPage?.()!==false) ctx.toast(error.message); }
   }
   async function renderGoals(el,ctx) {
     const id=ctx.space.id;
@@ -140,12 +119,11 @@
               return '<details class="wsa-activity"><summary><strong>'+esc(rows[0].data.title)+'</strong><small>'+rows.length+' '+(rows.length===1?'registro':'registros')+'</small></summary>'+
                 rows.map((row,index)=>'<article class="wsa-history-row"><div><time>'+esc(daysLabel(row.data.date))+'</time><b>'+String(index+1)+'</b><small>'+esc(clock(row.data))+'</small></div><div><strong>'+esc(row.authorName)+'</strong><p>'+window.JMentions.render(row.data,'context')+'</p></div><div><p>'+window.JMentions.render(row.data,'comment')+'</p><button class="ji-goal-sheet-link" type="button" data-wsa-record="'+esc(row.id)+'">Abrir registro</button></div></article>').join('')+'</details>';
             }).join('') || '<p class="wsa-empty">Este objetivo aún no tiene actividades compartidas con horario.</p>';
-            pane.innerHTML=(ctx.canEdit?.() ? '<button type="button" class="wsa-history-share" data-wsa-linked>'+ctx.icon('plus',14)+' Actividad vinculada</button>' : '')+history;
+            pane.innerHTML=history;
             pane.dataset.loaded='true';
             pane.onclick=event=>{
               const button=event.target.closest('[data-wsa-record]');
               if (button) window.JWorkgroups.openRecord(view.ctx,id,button.dataset.wsaRecord);
-              else if (event.target.closest('[data-wsa-linked]')) edit(view.ctx,null,view.ctx.date,details.dataset.wsaGoal);
             };
           } catch(error) { if(objectives===view && pane.isConnected && active(ctx)){delete pane.dataset.loaded;notice(pane,ctx,error,show);} }
         }
@@ -309,7 +287,7 @@
     agenda=null;objectives=null;view.ctx.render();
   }
   window.addEventListener?.('workance:space-data-changed',invalidate);
-  window.JSpaceActivities=Object.freeze({renderAgenda,renderGoals,edit,openRow:edit,shareGoal,historyRows,applyHistory,shareStatus,
+  window.JSpaceActivities=Object.freeze({renderAgenda,renderGoals,shareGoal,historyRows,applyHistory,shareStatus,
     prefetchAgenda:ctx=>ctx.space?.id && active(ctx) ? readAgendaWeek(ctx) : Promise.resolve(),
     visibleTasks:id=>agenda?.ctx.space.id===id ? agenda.tasks : [],reset});
 })();

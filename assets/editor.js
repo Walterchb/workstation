@@ -11,7 +11,7 @@
   }
 
   function open(id, defaults, ctx) {
-    if (ctx.canEdit?.() === false || activeDialog?.open) return;
+    if (ctx.space?.id || ctx.canEdit?.() === false || activeDialog?.open) return;
     const existing = id ? ctx.state.tasks.find(item => item.id === id) : null;
     if (id && !existing) {
       ctx.toast('La actividad ya no está disponible.');

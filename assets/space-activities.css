@@ -1,5 +1,6 @@
 .wsa-controls,.wsa-goal-actions,.wsa-date {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .wsa-controls {justify-content:flex-end;margin-bottom:8px}
+.wsa-scope-hint {margin-right:auto;color:#566875;font-size:.78rem}
 .wsa-controls label,.wsa-fields label {display:flex;align-items:center;gap:8px;font-size:.8rem;color:#385365}
 .wsa-controls select,.wsa-fields select,.wsa-fields input {min-height:32px;max-width:100%;border:1px solid #c5d3dc;border-radius:4px;background:white;color:#213b4e;font:inherit;padding:4px 7px}
 .wsa-author {color:inherit;font-size:.76em;font-weight:550;opacity:.88}

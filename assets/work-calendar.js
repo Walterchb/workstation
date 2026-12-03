@@ -53,6 +53,10 @@
     } else {
       const category = C.categories(state).find(item => item.id === categoryFilter);
       if (category) return {...category, kind:'event'};
+      if (categoryFilter.startsWith('source:team:') && C.calendars(state).some(cal=>
+          cal.sourceTeam && cal.loading && categoryFilter.startsWith(cal.id+':category:'))) {
+        return {id:categoryFilter,kind:'event'};
+      }
     }
     // El filtro puede haber desaparecido tras una edición o sincronización.
     categoryFilter = '';
@@ -60,7 +64,7 @@
   }
 
   function visibleCalendarIds(state, view=activeView) {
-    return C.calendarsForView(state,view).map(calendar=>calendar.id).filter(id=>!hidden.has(id));
+    return C.calendarsForView(state,view).filter(cal=>cal.sourceTeam ? cal.enabled : !hidden.has(cal.id)).map(cal=>cal.id);
   }
 
   function visibleEvents(state, view=activeView, first, last) {
@@ -346,6 +350,10 @@
   }
 
   function eventEditor(ctx,record,origin,defaults={}) {
+    if(record?.sourceTeam && ctx.openPersonalTeamEvent) {
+      return ctx.openPersonalTeamEvent(record.sourceTeam,record.sourceEvent);
+    }
+    if(ctx.personalState) ctx={...ctx,state:ctx.personalState};
     if (record?.calendarId===C.activityCalendar.id && ctx.openTeamActivity) {
       ctx.openTeamActivity(record.sourceTaskId);
       return;
@@ -367,7 +375,7 @@
     const start=initial.startDate||ctx.date;
     const end=initial.endDate||start;
     const id=record?.id||M.id();
-    const activeCategory=record ? null : selectedCategory(ctx.state);
+    const activeCategory=record || categoryFilter.startsWith('source:team:') ? null : selectedCategory(ctx.state);
     const categoryId=initial.categoryId ?? (activeCategory?.kind==='event' ? activeCategory.id : '');
     const reminder=record ? initial.reminderMinutes??null : 5;
     const fieldId='wc-editor-'+(dialogNumber+1);
@@ -570,6 +578,7 @@
   function render(stage,ctx) {
     useSpace(ctx);
     const shared=Boolean(ctx.teamCalendar);
+    const editCtx=ctx.personalState ? {...ctx,state:ctx.personalState} : ctx;
     const editCategories=!shared || ctx.space.role==='admin';
     const dayMode=activeView==='day', weekMode=activeView==='week';
     if(!weekMode) window.JCalendarWeek?.disconnect();
@@ -592,11 +601,22 @@
       return '<li><label class="wc-category-choice"><input type="radio" name="wc-category-filter" value="'+id+'" data-wc-category-filter="'+id+'"'+
         (category.id===categoryFilter?' checked':'')+'>'+marker+'<span class="wc-category-name">'+name+'</span></label>'+edit+'</li>';
     }
-    const categoriesList=categoryRow({id:'',name:'Todas'}) + categories.map(c=>categoryRow(c,editCategories)).join('') + categoryRow(uncategorized);
+    const categoriesList=categoryRow({id:'',name:'Todas'}) + categories.filter(c=>!c.sourceTeam).map(c=>categoryRow(c,editCategories)).join('') + categoryRow(uncategorized);
+    const sources=C.calendars(ctx.state).filter(cal=>cal.sourceTeam);
+    const teamCategories=sources.map(cal=>{
+      const rows=categories.filter(c=>c.sourceTeam===cal.sourceTeam);
+      return rows.length?'<h3 class="wc-objective-heading">'+esc(cal.name)+'</h3><ul>'+rows.map(c=>categoryRow(c)).join('')+'</ul>':'';
+    }).join('');
     const objectiveList=(ctx.state.goals||[]).map(C.objectiveCategory).filter(c=>shared || activeView!=='month' || c.id===categoryFilter)
       .map(c=>categoryRow(c)).join('');
-    const calendarList=calendars.map(cal=>'<li><label style="--wc-color:'+esc(cal.color)+'"><input type="checkbox" data-wc-visible="'+esc(cal.id)+'"'+
+    const calendarList=calendars.filter(cal=>!cal.sourceTeam).map(cal=>'<li><label style="--wc-color:'+esc(cal.color)+'"><input type="checkbox" data-wc-visible="'+esc(cal.id)+'"'+
       (hidden.has(cal.id)?'':' checked')+'><span>'+esc(cal.name)+'</span></label>'+(cal===C.activityCalendar?'<small class="wc-auto-source">Automático</small>':editable && !shared?'<button type="button" class="wc-icon" data-wc-cal-edit="'+esc(cal.id)+'" aria-label="Editar calendario '+esc(cal.name)+'">'+icon('pencil',14)+'</button>':'')+'</li>').join('');
+    const teamList=sources.map(cal=>{
+      const name=esc(cal.name),id=esc(cal.sourceTeam);
+      if(activeView==='month') return '<li><span class="wc-shared-name">'+icon('team',14)+name+'</span><button type="button" class="wc-team-week" data-wc-team-week="'+id+'" aria-label="Ver calendario de '+name+' en Semana">Ver en Semana</button></li>';
+      return '<li><label style="--wc-color:'+esc(cal.color)+'"><input type="checkbox" data-wc-team="'+id+'"'+(cal.enabled?' checked':'')+'><span>'+name+'</span></label><small class="wc-auto-source">Equipo</small></li>';
+    }).join('');
+    const teamNotice=ctx.teamCalendarNotice ? '<p class="wc-source-notice" role="status">'+esc(ctx.teamCalendarNotice)+' <button type="button" class="wc-team-week" data-wc-team-retry>Reintentar</button></p>' : '';
     function dayBox(date) {
       if(!date) return '<div class="wc-cell outside" aria-hidden="true"></div>';
       const events=onDay.get(date), other=date.slice(0,7)!==ctx.date.slice(0,7);
@@ -637,9 +657,9 @@
       '<div class="wc-layout"><section class="wc-month panel" aria-label="'+(dayMode?'Vista de día':weekMode?'Vista semanal':'Vista mensual')+'"><header class="wc-month-head"><h2><label class="wc-month-picker"><span>'+esc(label)+'</span>'+icon('chevron-down',14)+picker+'</label></h2>'+
       '<div class="wc-month-controls">'+expansionButton+modePicker+'<div class="wc-month-nav"><button type="button" class="wc-today" data-wc-today>Hoy</button>'+
       '<button class="wc-icon" type="button" data-wc-step="-1" aria-label="'+(dayMode?'Día anterior':weekMode?'Semana anterior':'Mes anterior')+'"'+(!movePage(ctx.date,-1)?' disabled':'')+'>'+icon('chevron-left',16)+'</button><button class="wc-icon" type="button" data-wc-step="1" aria-label="'+(dayMode?'Día siguiente':weekMode?'Semana siguiente':'Mes siguiente')+'"'+(!movePage(ctx.date,1)?' disabled':'')+'>'+icon('chevron-right',16)+'</button></div></div></header>'+body+'</section>'+
-      '<aside class="wc-right">'+dayAgenda+'<section class="wc-calendars panel" aria-label="Calendarios"><header><h2>'+(shared?'Calendarios del equipo':'Mis calendarios')+'</h2>'+(editable && !shared?'<button type="button" class="wc-icon" data-wc-cal-new aria-label="Agregar calendario" title="Agregar calendario">'+icon('plus',17)+'</button>':'')+'</header><ul>'+calendarList+'</ul></section>'+
+      '<aside class="wc-right">'+dayAgenda+'<section class="wc-calendars panel" aria-label="Calendarios"><header><h2>'+(shared?'Calendarios del equipo':'Mis calendarios')+'</h2>'+(editable && !shared?'<button type="button" class="wc-icon" data-wc-cal-new aria-label="Agregar calendario" title="Agregar calendario">'+icon('plus',17)+'</button>':'')+'</header><ul>'+calendarList+teamList+'</ul>'+teamNotice+'</section>'+
       '<section class="wc-calendars wc-categories panel" aria-label="Categorías"><header><h2>Categorías</h2>'+(editable && editCategories?'<button type="button" class="wc-icon" data-wc-category-new aria-label="Agregar categoría" title="Agregar categoría">'+icon('plus',17)+'</button>':'')+'</header><div role="radiogroup" aria-label="Filtrar por categoría"><ul>'+categoriesList+'</ul>'+
-      (objectiveList?'<h3 class="wc-objective-heading">Objetivos de Actividades</h3><ul>'+objectiveList+'</ul>':'')+'</div></section></aside></div></section>';
+      (objectiveList?'<h3 class="wc-objective-heading">Objetivos de Actividades</h3><ul>'+objectiveList+'</ul>':'')+teamCategories+'</div></section></aside></div></section>';
     const view=stage.querySelector('.wc-view');
     window.JCalendarLayout?.bind(view,ctx.user?.id);
     if(dayMode || weekMode) {
@@ -660,6 +680,12 @@
       }
     }
     view.onchange=event=>{
+      if(event.target.hasAttribute('data-wc-team')) {
+        const id=event.target.dataset.wcTeam;
+        ctx.togglePersonalTeam(id,event.target.checked);
+        focusControl(stage,'[data-wc-team]','wcTeam',id);
+        return;
+      }
       if(event.target.hasAttribute('data-wc-category-filter')) {
         categoryFilter=event.target.dataset.wcCategoryFilter;
         ctx.render();
@@ -694,7 +720,13 @@
     view.onclick=event=>{
       const button=event.target.closest('button');
       const day=event.target.closest('[data-wc-day]')?.dataset.wcDay;
-      if(button?.hasAttribute('data-wc-month-expand')){
+      if(button?.hasAttribute('data-wc-team-week')) {
+        activeView='week';
+        ctx.togglePersonalTeam(button.dataset.wcTeamWeek,true);
+        focusControl(stage,'[data-wc-team]','wcTeam',button.dataset.wcTeamWeek);
+      } else if(button?.hasAttribute('data-wc-team-retry')) {
+        ctx.retryTeamCalendars();
+      } else if(button?.hasAttribute('data-wc-month-expand')){
         monthExpanded=!monthExpanded;
         ctx.render();
         focusControl(stage,'[data-wc-month-expand]');
@@ -717,11 +749,11 @@
       } else if(button?.hasAttribute('data-wc-mode')){
         activeView=button.dataset.wcMode;ctx.render();focusControl(stage,'[data-wc-mode]','wcMode',activeView);
       } else if(button?.hasAttribute('data-wc-new')) eventEditor(ctx,null,button);
-      else if(button?.hasAttribute('data-wc-cal-new')) collectionEditor(ctx,null,button);
-      else if(button?.hasAttribute('data-wc-cal-edit')) collectionEditor(ctx,byId.get(button.dataset.wcCalEdit),button);
-      else if(button?.hasAttribute('data-wc-category-new')) collectionEditor(ctx,null,button,true);
-      else if(button?.hasAttribute('data-wc-category-edit')) collectionEditor(ctx,categories.find(c=>c.id===button.dataset.wcCategoryEdit),button,true);
-      else if(button?.hasAttribute('data-wc-apple')) appleChooser(ctx,button);
+      else if(button?.hasAttribute('data-wc-cal-new')) collectionEditor(editCtx,null,button);
+      else if(button?.hasAttribute('data-wc-cal-edit')) collectionEditor(editCtx,byId.get(button.dataset.wcCalEdit),button);
+      else if(button?.hasAttribute('data-wc-category-new')) collectionEditor(editCtx,null,button,true);
+      else if(button?.hasAttribute('data-wc-category-edit')) collectionEditor(editCtx,categories.find(c=>!c.sourceTeam && c.id===button.dataset.wcCategoryEdit),button,true);
+      else if(button?.hasAttribute('data-wc-apple')) appleChooser(editCtx,button);
     };
   }
   function openEvent(id,ctx) {
@@ -729,5 +761,5 @@
     if(item)eventEditor(ctx,item,document.activeElement);
   }
 
-  window.JWorkCalendar={render,period,visibleEvents,visibleCalendarIds,selectedCategory,openEvent};
+  window.JWorkCalendar={render,period,mode:()=>activeView,visibleEvents,visibleCalendarIds,selectedCategory,openEvent};
 })();

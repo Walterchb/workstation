@@ -11,6 +11,8 @@
   let mode = "auth";
   let user = null;
   let session = null;
+  let activation = readInvitationLink();
+  let accountCallback = window.JAuthCallback?.read(location, window.history);
   let recovery = readRecoveryLink();
   let revision = null;
   let pendingWrite = null;
@@ -134,6 +136,9 @@
       if (status === 429) throw failure("RATE_LIMIT", "Demasiados intentos. Espera un momento y vuelve a ingresar.", status);
       if (status >= 500 || status === 408) throw failure("NETWORK", "Supabase no pudo confirmar la operación. Intenta nuevamente.", status);
       const authCode = data?.error_code || data?.code;
+      if (path === "/auth/v1/verify" && (status === 401 || status === 403 || ["otp_expired","invalid_token","validation_failed"].includes(authCode))) {
+        throw failure("INVITE_EXPIRED", invalidInvite, status);
+      }
       if (path.startsWith("/auth/v1/recover?") && authCode === "user_not_found") return null;
       if (path === "/auth/v1/user") {
         if (authCode === "weak_password") throw failure("PASSWORD", "Elige una contraseña más larga que combine letras, números y símbolos.", status);
@@ -302,6 +307,66 @@
     return data.document;
   }
 
+  const invalidInvite = "Abre el correo de invitación más reciente o pide al administrador que lo reenvíe. Si ya tienes cuenta, inicia sesión.";
+  function readInvitationLink() {
+    if (!location.hash && !location.search) return null;
+    const url = new URL(location.href);
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    const ownsLink = fragment.has("activar") || (fragment.get("type") || url.searchParams.get("type")) === "invite";
+    if (!ownsLink) return null;
+    const hash = fragment.get("activar");
+    const token = fragment.get("access_token"), refresh = fragment.get("refresh_token");
+    url.hash = "equipos";
+    for (const key of ["error","error_code","error_description","type","access_token","refresh_token","token_hash","code"]) {
+      url.searchParams.delete(key);
+    }
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    if (/^[A-Za-z0-9_-]{32,128}$/.test(hash || "")) return {hash};
+    if (token && refresh && !fragment.has("error")) {
+      return {credential:{access_token:token,refresh_token:refresh,expires_in:Number(fragment.get("expires_in")) || 0}};
+    }
+    return {expired:true};
+  }
+
+  function cancelInvitation() {
+    if (!activation) return;
+    const credential = activation.credential;
+    activation = null;
+    mode = "auth";
+    if (credential?.access_token) {
+      void request("/auth/v1/logout?scope=local", {}, credential.access_token).catch(() => {});
+    }
+  }
+
+  async function activateInvitation(password) {
+    const link = activation;
+    if (!link || link.expired || mode !== "activation") throw failure("INVITE_EXPIRED", invalidInvite);
+    try {
+      if (!link.credential) {
+        // Un lector de correos puede abrir el enlace; únicamente el envío del formulario consume el código.
+        link.credential = await request("/auth/v1/verify", {type:"invite", token_hash:link.hash});
+        delete link.hash;
+      }
+      const credential = link.credential;
+      if (!credential?.access_token || !credential.refresh_token) throw failure("INVITE_EXPIRED", invalidInvite);
+      // El enlace de Auth del panel devuelve tokens sin el usuario. Verifica también su identidad.
+      if (!credential.user?.id) credential.user = await request("/auth/v1/user", undefined, credential.access_token, "GET");
+      if (!credential.user?.id) throw failure("INVITE_EXPIRED", invalidInvite);
+      const account = await request("/auth/v1/user", {password}, credential.access_token, "PUT");
+      if (account?.id !== credential.user.id) throw failure("INVITE_EXPIRED", invalidInvite);
+      setSession({...credential,user:account});
+      activation = null;
+    } catch (error) {
+      if (["RECOVERY_EXPIRED","INVITE_EXPIRED"].includes(error.code)) {
+        cancelInvitation();
+        throw failure("INVITE_EXPIRED", invalidInvite);
+      }
+      throw error;
+    }
+    try { return await openCloud(); }
+    catch { throw failure("ACCOUNT_READY", "Tu cuenta ya está activa. Inicia sesión para ver tu invitación."); }
+  }
+
   function readRecoveryLink() {
     if (!location.hash && !location.search) return null;
     const url = new URL(location.href);
@@ -317,7 +382,11 @@
     for (const key of ["type", "error", "error_code", "error_description", "access_token", "refresh_token", "token_hash", "code"]) {
       url.searchParams.delete(key);
     }
-    window.history.replaceState(window.history.state, "", url.pathname + url.search);
+    if (url.searchParams.get("destino") === "equipos") {
+      url.searchParams.delete("destino");
+      url.hash = "equipos";
+    }
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
     return {token, id: null, message: token ? "" : expiredRecoveryMessage};
   }
 
@@ -344,6 +413,7 @@
     config = readConfig();
     // Se conserva la subruta de GitHub Pages incluso al abrir index.html directamente.
     const redirect = new URL(appPath + "/", location.origin);
+    if (location.hash === "#equipos") redirect.searchParams.set("destino", "equipos");
     await request("/auth/v1/recover?redirect_to=" + encodeURIComponent(redirect.href), {email: String(email).trim()});
   }
 
@@ -377,6 +447,16 @@
 
   async function boot() {
     config = readConfig();
+    if (activation) {
+      forgetSession();
+      mode = activation.expired ? "activation-error" : "activation";
+      return {...view(),message:activation.expired ? invalidInvite : ""};
+    }
+    if (accountCallback) {
+      const result = await window.JAuthCallback.resolve(accountCallback,{request,forgetSession,setSession,openCloud});
+      accountCallback = null;
+      return result;
+    }
     if (recovery) return openRecovery();
     if (!session) {
       let stored;
@@ -396,6 +476,7 @@
 
   async function signIn(email, password) {
     config = readConfig();
+    cancelInvitation();
     cancelPasswordRecovery();
     const data = await request("/auth/v1/token?grant_type=password", { email: String(email).trim(), password });
     chatRequest?.abort();
@@ -649,6 +730,7 @@
 
   window.JStore = Object.freeze({
     boot: exclusive(boot), signIn: exclusive(signIn), signOut: exclusive(signOut), save: exclusive(save), askChat, syncChatBudget,
+    activateInvitation: exclusive(activateInvitation), cancelInvitation,
     requestPasswordReset: exclusive(requestPasswordReset), updateRecoveredPassword: exclusive(updateRecoveredPassword), cancelPasswordRecovery,
     activeOwner, teamsRequest, spaceRequest, calendarSpaceRequest, sendTeamInvitation, refreshAgenda
   });

@@ -79,25 +79,14 @@
   }
 
   function open(ctx, options={}) {
-    if (currentDialog?.open || ctx.canEdit?.() === false) return;
+    if (ctx.space?.id || currentDialog?.open || ctx.canEdit?.() === false) return;
     const model = window.JModel;
     const sheet = window.JSheetModel;
     const draft = sheet.createDraft(ctx.state,ctx.date);
-    if (ctx.space?.id) {
-      draft.teamId=ctx.space.id;
-      draft.visibleSources=new Set(draft.baseline.map(row=>row.id));
-    }
     const baseline = JSON.stringify(draft.baseline);
     const savedIds = new Set(draft.baseline.map(row=>row.id));
     const requested = options.taskId ? draft.rows.findIndex(row=>row.id===options.taskId) : -1;
-    if (requested < 0) {
-      const first=sheet.newRow(draft);
-      if (draft.teamId && options.teamGoalId) {
-        first.share.goalId=options.teamGoalId;
-        first.goalId=ctx.state.goals.find(goal=>goal.workspaceLinks?.[draft.teamId]===options.teamGoalId)?.id || '';
-      }
-      draft.rows.push(first);
-    }
+    if (requested < 0) draft.rows.push(sheet.newRow(draft));
     let mode = requested < 0 ? 'plan' : 'full';
     try { if (requested < 0 && localStorage.getItem('workhub:sheet-mode') === 'full') mode = 'full'; } catch { /* El modo también funciona sin almacenamiento. */ }
     if (['plan','full'].includes(options.mode)) mode = options.mode;
@@ -128,13 +117,13 @@
     const dateLabel = model.formatDate(ctx.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
     dialog.innerHTML = `
       <div class="jsheet-layout">
-        <header class="jsheet-head"><div><h2 id="jsheet-title">Editar actividades</h2><p>${esc(dateLabel)}${ctx.space?.id ? ' · '+esc(ctx.space.name) : ''}</p></div>
+        <header class="jsheet-head"><div><h2 id="jsheet-title">Editar actividades</h2><p>${esc(dateLabel)}</p></div>
           <div class="jsheet-head-actions"><div class="jsheet-modes" role="group" aria-label="Vista de la hoja">
           <button type="button" data-act="mode-plan">Planificar</button><button type="button" data-act="mode-full">Registro completo</button></div>
           <button class="icon-btn" type="button" data-act="cancel" aria-label="Cerrar edición">${icon('x',19)}</button></div></header>
         <div class="jsheet-tools" role="group" aria-label="Herramientas de la hoja">
           <div class="jsheet-tool-group"><button class="jsheet-add" type="button" data-act="append">${icon('plus')}Añadir fila</button>
-            <button type="button" data-act="add-space" ${draft.teamId ? 'hidden' : ''} title="Registrar el tiempo de almuerzo, pausas u otros espacios sin objetivo">${icon('clock')}Añadir espacio</button>
+            <button type="button" data-act="add-space" title="Registrar el tiempo de almuerzo, pausas u otros espacios sin objetivo">${icon('clock')}Añadir espacio</button>
             <details class="jsheet-menu"><summary>Opciones de fila ${icon('chevron-down',13)}</summary>
               <div>${action('insert-before','Insertar encima')}${action('insert-after','Insertar debajo')}${action('up','Mover arriba')}${action('down','Mover abajo')}${action('remove','Eliminar fila')}${action('copy-sheet','Copiar hoja')}</div>
             </details></div>
@@ -570,7 +559,7 @@
         const segmentOptions = Array.from({length:Math.max(1,row.segments.length)},(_,i)=>option(String(i),String(selectedSegment),'Tramo ' + (i+1)));
         extra.innerHTML = '<div class="jsheet-extra-head"><strong>Fila ' + (selected+1) + ' · ' + esc(title) +
           '</strong>' + action('hide-extra','Cerrar') + '</div><div class="jsheet-details">' +
-          (draft.teamId ? '' : detailSelect('kind','Tipo de fila',[['activity','Actividad'],['space','Espacio sin objetivo']])) +
+          detailSelect('kind','Tipo de fila',[['activity','Actividad'],['space','Espacio sin objetivo']]) +
           (space ? '' : detailSelect('goalId','Objetivo general',goals) + detailSelect('priority','Prioridad',model.priorities) +
           detailSelect('origin','Origen',model.origins) + detailSelect('category','Categoría',model.categoryOptions(ctx.state,row.category).map(category => [category.title, category.title + (category.archived ? ' (archivada)' : '')]))) +
           (space ? '' : '<label class="jsheet-meeting" title="Ocultar en las sugerencias de título. Disponible en Reutilizar."><input type="checkbox" data-detail="meeting"' + (row.meeting ? ' checked' : '') + '>Reunión</label>') +
@@ -1009,7 +998,6 @@
         if (copies.length) {
           if (sheet.isUnused(draft,draft.rows.at(-1))) draft.rows.pop();
           selected = draft.rows.length;
-          if (draft.teamId) for (const copy of copies) if (copy.kind!=='space') copy.share={teamId:draft.teamId};
           draft.rows.push(...copies); selectedSegment=0;
         }
         reuseIds.clear(); panel=''; drawPanel(); drawTable({col:1});

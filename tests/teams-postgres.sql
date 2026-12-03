@@ -25,6 +25,13 @@ create function pg_temp.login_as(n integer) returns void language sql as $$
 select set_config('request.jwt.claim.sub','ae000000-0000-4000-8000-'||lpad(n::text,12,'0'),true)::text;
 $$;
 
+-- Reproduce una firma recibida antes del cambio a modo consulta.
+create function pg_temp.activity_history(row_id uuid, author uuid, content text)
+returns uuid language sql security definer set search_path='' as $$
+    insert into workance_private.updates(record_id,author_id,author_name,body)
+    values(row_id,author,'Integrante de prueba',content) returning id;
+$$;
+
 set local role authenticated;
 do $tests$
 declare
@@ -101,16 +108,21 @@ begin
     select r into next_record from jsonb_array_elements(snap->'records') r where r->>'authorId'=b;
     perform pg_temp.expect(next_record->>'id'<>original->>'id' and next_record->>'threadId'=original->>'threadId','continuidad entre autores con ID local y título iguales');
     args:=team||jsonb_build_object('recordId',original->>'id','text','Actualización firmada','operationId',gen_random_uuid());
-    perform pg_temp.expect(public.workance_teams('comment',args)=public.workance_teams('comment',args),'comentario idempotente');
+    perform pg_temp.denied('comment',args,'22023');
+    perform pg_temp.denied('comment',args||jsonb_build_object('recordId',next_record->>'id'),'22023');
+    perform pg_temp.activity_history((original->>'id')::uuid,b::uuid,'Actualización anterior al modo consulta');
     status:=public.workance_teams('move_note',team||jsonb_build_object('recordId',card->>'id','version',1,'status','waiting'));
     perform pg_temp.expect(status#>>'{record,data,lane}'='waiting' and status->>'version'='2','movimiento canónico');
     perform pg_temp.denied('move_note',team||jsonb_build_object('recordId',card->>'id','version',1,'status','resolved'),'PT409');
 
     perform pg_temp.login_as(1);
+    perform pg_temp.denied('comment',args,'22023');
+    args:=team||jsonb_build_object('recordId',card->>'id','text','Seguimiento de la nota','operationId',gen_random_uuid());
+    perform pg_temp.expect(public.workance_teams('comment',args)=public.workance_teams('comment',args),'las notas conservan las actualizaciones idempotentes');
     saved:=public.jornada_leer();
     perform pg_temp.expect(saved#>>'{document,notes,0,lane}'='waiting' and saved->>'revision'='2','una columna en ambas vistas');
     select r into original from jsonb_array_elements(public.workance_teams('team',team)->'records') r where r->>'id'=original->>'id';
-    perform pg_temp.expect(jsonb_array_length(original->'updates')=1 and original#>>'{updates,0,authorId}'=b,'autoría del comentario y reintento');
+    perform pg_temp.expect(jsonb_array_length(original->'updates')=1 and original#>>'{updates,0,authorId}'=b,'autoría del comentario histórico');
     perform pg_temp.deny_save(1,doc,'PT409');
     doc:=saved->'document';
     perform pg_temp.deny_save(2,doc#-'{tasks,0,share}','PT409');

@@ -69,9 +69,7 @@
     const values = clone(defaults);
     delete values.id;
     delete values.share;
-    const row=model.task({ category:draft.defaultCategory, ...values, date:draft.date });
-    if (draft.teamId && row.kind!=='space') row.share={teamId:draft.teamId};
-    return row;
+    return model.task({ category:draft.defaultCategory, ...values, date:draft.date });
   }
 
   function insertRow(draft, index, defaults = {}) {
@@ -248,16 +246,16 @@
     return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameJSON(a[key], b[key]));
   }
 
-  function emptyNewRow(row, defaultCategory, teamId) {
+  function emptyNewRow(row, defaultCategory) {
     return !row.title.trim() && !row.context.trim() && !row.comment.trim() && !row.goalId && !row.done && !row.meeting &&
-      (!row.share || (teamId && row.share.teamId === teamId && Object.keys(row.share).length===1)) &&
+      !row.share &&
       row.segments.length === 0 && row.status === 'Pendiente' && row.origin === 'Planificada' &&
       row.priority === 'Media' && row.category === defaultCategory;
   }
 
   function isUnused(draft, row) {
     return !draft.baseline.some(saved => saved.id === row.id) &&
-      emptyNewRow({ ...row, segments:row.segments.filter(part => part.start || part.end) },draft.defaultCategory,draft.teamId);
+      emptyNewRow({ ...row, segments:row.segments.filter(part => part.start || part.end) },draft.defaultCategory);
   }
 
   function readPlan(table) {
@@ -304,7 +302,7 @@
         }
         return [segment];
       });
-      if (!existing.has(row.id) && emptyNewRow(row,draft.defaultCategory,draft.teamId)) return [];
+      if (!existing.has(row.id) && emptyNewRow(row,draft.defaultCategory)) return [];
       if (!row.title.trim()) throw fieldError(row.kind === 'space' ? 'Escribe el nombre del espacio.' : 'Escribe el nombre de la actividad.', rowIndex, 'title');
       const open = row.segments.findIndex(segment => !segment.end);
       if (open >= 0) {
@@ -317,7 +315,7 @@
   }
 
   function applyDay(state, draft) {
-    const visible=row=>row.date===draft.date && (!draft.visibleSources || draft.visibleSources.has(row.id));
+    const visible=row=>row.date===draft.date;
     const current = state.tasks.filter(visible);
     if (!sameJSON(current, draft.baseline)) {
       throw new Error('Esta jornada cambió desde que abriste la hoja. Vuelve a abrirla para editar la versión actual.');

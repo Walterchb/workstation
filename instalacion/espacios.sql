@@ -524,6 +524,8 @@ create table if not exists workance_private.invitation_mail (
     team_name text not null,
     provider_id text
 );
+-- Credencial transitoria exclusiva del servidor; permite repetir exactamente el mismo correo ante una respuesta incierta.
+alter table workance_private.invitation_mail add column if not exists activation_hash text;
 create table if not exists workance_private.mail_history (
     attempt uuid primary key,
     actor uuid not null,
@@ -614,12 +616,30 @@ begin
         (invitation_id,attempt,lease,status,started_at,leased_at,team_name)
         values(inv.id,generation,lease_id,'sending',case when replay then previous.started_at else now() end,now(),team_name)
         on conflict(invitation_id) do update set attempt=excluded.attempt,lease=excluded.lease,
-            status='sending',started_at=excluded.started_at,leased_at=excluded.leased_at,team_name=excluded.team_name;
+            status='sending',started_at=excluded.started_at,leased_at=excluded.leased_at,team_name=excluded.team_name,
+            activation_hash=case when replay then m.activation_hash else null end;
     perform workance_private.bump_space_revision(p_team);
     return jsonb_build_object('status','reserved','email',inv.email,'teamName',team_name,
-        'attempt',generation,'lease',lease_id);
+        'attempt',generation,'lease',lease_id,'activationHash',case when replay then previous.activation_hash end);
 end
 $$;
+
+create or replace function public.workance_invite_mail_prepare(p_invitation uuid,p_attempt uuid,p_lease uuid,p_hash text)
+returns jsonb language plpgsql security definer set search_path='' as $$
+begin
+    -- Una cadena vacía conserva también la elección del enlace para cuentas ya activas.
+    if p_hash is null or (p_hash<>'' and p_hash !~ '^[A-Za-z0-9_-]{32,128}$') then
+        raise exception using errcode='22023',message='Enlace de activación no válido.';
+    end if;
+    update workance_private.invitation_mail set activation_hash=p_hash
+        where invitation_id=p_invitation and attempt=p_attempt and lease=p_lease and status='sending'
+        and (activation_hash is null or activation_hash=p_hash);
+    if not found then return jsonb_build_object('status','superseded'); end if;
+    return jsonb_build_object('status','ready');
+end
+$$;
+revoke all on function public.workance_invite_mail_prepare(uuid,uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.workance_invite_mail_prepare(uuid,uuid,uuid,text) to service_role;
 
 create or replace function public.workance_invite_mail_finish(p_invitation uuid,p_attempt uuid,p_lease uuid,p_status text,p_provider_id text)
 returns jsonb language plpgsql security definer set search_path='' as $$
@@ -636,6 +656,7 @@ begin
     -- El orden de bloqueo coincide con claim y con los cambios de miembros del equipo.
     perform t.id from workance_private.teams t where t.id=team for update;
     update workance_private.invitation_mail m set status=p_status,
+        activation_hash=case when p_status='unconfirmed' then m.activation_hash else null end,
         sent_at=case when p_status='sent' then now() else m.sent_at end,
         provider_id=case when p_status='sent' then p_provider_id else m.provider_id end
         where m.invitation_id=p_invitation and m.attempt=p_attempt and m.lease=p_lease and m.status='sending'

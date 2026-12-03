@@ -182,6 +182,7 @@
   }
 
   async function updateTaskField(day,id,field,value) {
+    if (hasTeam()) return false;
     const valid=field==='status' ? model.statuses.includes(value) : field==='done' && typeof value==='boolean';
     if(!valid){notify('Revisa el valor seleccionado.');return false;}
     const activity=state.tasks.find(task=>task.date===day && task.id===id);
@@ -269,7 +270,10 @@
       updateTaskFieldForDate:updateTaskField,
       openTask:(id=null,defaults={})=>{
         if (!isCurrentSpace()) return;
-        if (space.id) return id ? window.JWorkgroups.openRecord(getContext(),space.id,id) : window.JSpaceActivities.edit(getContext());
+        if (space.id) {
+          if (id) return window.JWorkgroups.openRecord(getContext(),space.id,id);
+          return;
+        }
         if (mobileEdit.canEdit()) return window.JEditor.open(id,defaults,getContext());
         if (id) openSearchTask(id);
       }};
@@ -344,7 +348,7 @@
     const daysInMonth=new Date(Date.UTC(firstDay.getUTCFullYear(),firstDay.getUTCMonth()+1,0)).getUTCDate();
     const inCalendar=view==='calendar';
     const last=calendarMonth+'-'+String(daysInMonth);
-    const events=inCalendar?(hasTeam()?window.JSpaceOrganizer.calendarEvents(currentSpace().id,first,last):window.JWorkCalendar.visibleEvents(state,undefined,first,last)):[];
+    const events=inCalendar?(hasTeam()?window.JSpaceOrganizer.calendarEvents(currentSpace().id,first,last):window.JPersonalCalendar.visibleEvents(state,first,last)):[];
     const marked=new Set(inCalendar?[]:visibleTasks().map(x=>x.date));
     let body=['L','M','M','J','V','S','D'].map(x=>'<span class="cal-weekday" aria-hidden="true">'+x+'</span>').join('')+'<span></span>'.repeat(blanks);
     const today=model.today();
@@ -405,10 +409,11 @@
 
   function render() {
     if(!state||!root.querySelector('.stage'))return;
-    mobileEdit.sync(render);
+    mobileEdit.sync(render,!(hasTeam() && (view==='agenda' || view==='goals')));
     const route=currentSpace().id+'|'+view;
     let el=root.querySelector('.stage');
     if (renderedRoute!==route) {
+      window.JPersonalCalendar.leave();
       window.JSpaceOrganizer.leave();
       if (renderedRoute) {const fresh=el.cloneNode(false);el.replaceWith(fresh);el=fresh;}
       renderedRoute=route;
@@ -429,7 +434,7 @@
     else if(hasTeam() && view==='team') window.JWorkgroups.render(el,getContext(),currentSpace().id);
     else if(view==='agenda') window.JAgenda.render(el,getContext());
     else if(view==='notes') window.JNotes.render(el,getContext());
-    else if(view==='calendar') window.JWorkCalendar.render(el,getContext());
+    else if(view==='calendar') window.JPersonalCalendar.render(el,getContext());
     else if(view==='chat') window.JChat.render(el,getContext());
     else if(view==='categories') window.JCategories.render(el,getContext());
     else if(view==='team') window.JTeam.render(el,getContext());
@@ -538,7 +543,11 @@
   }
 
   const authScreens={
+    'email-entry':{title:'Accede a Workance',copy:'',icon:'mail'},
     login:{title:'Iniciar sesión',copy:'Ingresa a tu estación de trabajo.',icon:'lock',action:'Ingresar',busy:'Ingresando…'},
+    activation:{title:'Crear cuenta',copy:'Elige una contraseña para tu cuenta de Workance. Después podrás revisar y aceptar la invitación de tu equipo.',icon:'lock',action:'Crear cuenta',busy:'Creando cuenta…'},
+    'activation-error':{title:'Enlace de invitación no disponible',copy:'Pide al administrador de tu equipo que reenvíe la invitación y abre el correo más reciente.',icon:'mail'},
+    'invitation-help':{title:'Crear cuenta por invitación',copy:'Abre «Ver invitación» en el correo más reciente que te envió Workance. Si ese enlace te trae de nuevo a Iniciar sesión, pide al administrador de tu equipo que pulse «Reenviar correo» en Mis equipos. El nuevo enlace te permitirá crear tu contraseña.',icon:'mail'},
     forgot:{title:'Recuperar contraseña',copy:'Ingresa el correo que usas en Workance para recibir un enlace de recuperación.',icon:'mail',action:'Enviar enlace',busy:'Enviando enlace…'},
     sent:{title:'Revisa tu correo',copy:'Si hay una cuenta asociada al correo indicado, recibirás un enlace para crear una nueva contraseña. Revisa también tu carpeta de correo no deseado.',icon:'mail'},
     recovery:{title:'Crea una nueva contraseña',copy:'Escribe tu nueva contraseña y confírmala para volver a ingresar.',icon:'lock',action:'Guardar contraseña',busy:'Guardando…'},
@@ -557,20 +566,29 @@
   function auth(screen='login',email='',notice='') {
     const page=authScreens[screen];
     const login=screen==='login', recovery=screen==='recovery';
+    const activating=screen==='activation', inviteHelp=screen==='invitation-help' || screen==='activation-error';
     const forgot=screen==='forgot', expired=screen==='recovery-error';
     const retry=screen==='recovery-retry', linkProblem=expired||retry;
     const back='<button class="auth-link" type="button" data-auth-back>Volver a iniciar sesión</button>';
     let description=page.copy;
-    if(linkProblem&&notice)description=notice;
+    if(screen==='email-entry') description='Confirma que quieres ingresar con la cuenta '+email+'.';
+    if((linkProblem||inviteHelp)&&notice)description=notice;
+    if(login && location.hash==='#equipos')description='Ingresa con el correo que recibió la invitación para verla en Mis equipos.';
     if(recovery&&email)description='Elige una nueva contraseña para '+email+'.';
     let controls='';
-    if(page.action) {
+    if(screen==='email-entry') {
+      controls='<div class="auth-actions"><p class="auth-err" role="alert" hidden></p>'+
+        '<button class="btn primary" type="button" data-email-continue>Continuar con esta cuenta</button>'+
+        '<button class="auth-link" type="button" data-auth-back>Usar otra cuenta</button></div>';
+    } else if(page.action) {
       controls='<form>'+
         (login||forgot?'<label>Correo electrónico<input name="email" type="email" autocomplete="'+(login?'username':'email')+'" required placeholder="tu@correo.com"></label>':'')+
         (login?authPassword('password','Contraseña','current-password')+'<button class="auth-link" type="button" data-auth-forgot>Olvidé mi contraseña</button>':'')+
-        (recovery?authPassword('password','Nueva contraseña','new-password')+authPassword('confirmPassword','Confirmar contraseña','new-password'):'')+
+        (recovery||activating?authPassword('password',activating?'Contraseña':'Nueva contraseña','new-password')+authPassword('confirmPassword','Confirmar contraseña','new-password'):'')+
         '<p id="auth-error" class="auth-err" role="alert" hidden></p><button class="btn primary" type="submit">'+page.action+'</button></form>'+
-        (login?'':back);
+        (login?(location.hash==='#equipos'?'<button class="auth-link" type="button" data-auth-invite-help>¿Primera vez? Crear cuenta</button>':''):back);
+    } else if(inviteHelp) {
+      controls='<div class="auth-actions"><button class="btn primary" type="button" data-auth-back>Iniciar sesión</button></div>';
     } else {
       controls='<div class="auth-actions">'+(retry?'<button class="btn primary" type="button" data-auth-retry>Reintentar</button>':'')+
         '<button class="'+(retry?'auth-link':'btn primary')+'" type="button" data-auth-forgot>Solicitar otro enlace</button>'+back+'</div>';
@@ -581,8 +599,8 @@
       '<h2>Eleva tu forma de trabajar.</h2><p>Conecta a tu equipo, tus procesos y tus objetivos en un solo espacio de trabajo inteligente.</p>'+
       '<small>© '+new Date().getFullYear()+' Workance</small></div></aside>'+
       '<section class="auth-main" aria-labelledby="auth-title"><div class="auth-card" data-auth-screen="'+screen+'"><span class="auth-ico">'+icon(page.icon,24)+'</span>'+
-      '<h1 id="auth-title" tabindex="-1" aria-describedby="'+(notice&&!linkProblem?'auth-feedback':'auth-copy')+'">'+page.title+'</h1><p id="auth-copy">'+esc(description)+'</p>'+
-      (notice&&!linkProblem?'<p id="auth-feedback" class="auth-notice" role="status">'+esc(notice)+'</p>':'')+controls+'</div></section></main>';
+      '<h1 id="auth-title" tabindex="-1" aria-describedby="'+(notice&&!linkProblem&&!inviteHelp?'auth-feedback':'auth-copy')+'">'+page.title+'</h1><p id="auth-copy">'+esc(description)+'</p>'+
+      (notice&&!linkProblem&&!inviteHelp?'<p id="auth-feedback" class="auth-notice" role="status">'+esc(notice)+'</p>':'')+controls+'</div></section></main>';
     document.title='Workance · '+page.title;
     const card=root.querySelector('.auth-card');
     const form=card.querySelector('form');
@@ -592,8 +610,11 @@
 
     const go=destination=>{
       if(recovery||linkProblem)store.cancelPasswordRecovery();
+      if(activating||screen==='activation-error')store.cancelInvitation();
       auth(destination,emailField?.value.trim()??email);
     };
+    const help=card.querySelector('[data-auth-invite-help]');
+    if(help)help.onclick=()=>go('invitation-help');
     const toForgot=card.querySelector('[data-auth-forgot]');
     if(toForgot)toForgot.onclick=()=>go('forgot');
     const toLogin=card.querySelector('[data-auth-back]');
@@ -645,6 +666,8 @@
       try {
         if(login) {
           accept(await store.signIn(emailField.value.trim(),password));
+        } else if(activating) {
+          accept(await store.activateInvitation(password));
         } else if(forgot) {
           const address=emailField.value.trim();
           await store.requestPasswordReset(address);
@@ -654,6 +677,14 @@
           auth('login',email,'Contraseña actualizada. Ya puedes ingresar con tu nueva contraseña.');
         }
       } catch(error) {
+        if(activating && error.code==='ACCOUNT_READY') {
+          auth('login','',error.message);
+          return;
+        }
+        if(activating && error.code==='INVITE_EXPIRED') {
+          auth('activation-error','',error.message);
+          return;
+        }
         if(recovery&&error.code==='RECOVERY_EXPIRED') {
           auth('recovery-error',email,error.message);
           return;
@@ -667,9 +698,28 @@
     };
   }
 
+  function showEmailEntry(opened) {
+    auth('email-entry',opened.email);
+    const submit=root.querySelector('[data-email-continue]');
+    const back=root.querySelector('[data-auth-back]');
+    back.onclick=()=>{ opened.dismiss(); auth('login'); };
+    submit.onclick=async()=>{
+      submit.disabled=true; back.disabled=true;
+      submit.textContent='Ingresando…';
+      try { accept(await opened.continueSession()); }
+      catch(error) {
+        if (!submit.isConnected) return;
+        const alert=root.querySelector('.auth-err');
+        alert.hidden=false; alert.textContent=error.message;
+        submit.disabled=false; back.disabled=false; submit.textContent='Reintentar';
+      }
+    };
+  }
+
   function accept(opened) {
     if(!opened.user || opened.user.id!==session?.user?.id) {
       window.JSpaces.reset(opened.user?.id || null);
+      window.JPersonalCalendar.reset();
       window.JSpaceTools.reset();window.JSpaceActivities.reset();window.JSpaceOrganizer.leave();
       renderedRoute='';
       window.JCollab?.reset();
@@ -680,7 +730,11 @@
       window.JInsights.reset();
     }
     session=opened;
-    if(session.mode==='auth'){state=null;auth();return;}
+    if(session.mode==='email-entry'){state=null;showEmailEntry(session);return;}
+    if(session.mode==='auth'){state=null;auth('login',session.email,session.message);return;}
+    if(session.mode==='activation'||session.mode==='activation-error'){
+      state=null;auth(session.mode,'',session.message);return;
+    }
     if(session.mode==='recovery'||session.mode==='recovery-error'){
       state=null;
       auth(session.retryable?'recovery-retry':session.mode,session.email,session.message);
@@ -697,7 +751,7 @@
       document.title=(configuration?'Configuración':'Acceso')+' · Workance';
       root.innerHTML='<main id="main" class="boot boot-error">'+mark+'<h1>'+(configuration?'Configura la conexión de Workance':'No se pudo abrir Workance')+'</h1><p role="status"></p><button class="btn primary">Reintentar</button></main>';
       root.querySelector('p').textContent=error.message;
-      root.querySelector('button').onclick=()=>location.reload();
+      root.querySelector('button').onclick=()=>configuration?location.reload():boot();
     }
   }
   document.addEventListener('keydown',e=>{
@@ -716,12 +770,19 @@
   });
   document.addEventListener('close',()=>{ if (personalRefreshPending && state) void refreshPersonal(); },true);
   window.addEventListener('hashchange',()=>{
+    // Los clientes de correo pueden abrir el enlace sobre una pestaña que ya tenía Workance.
+    const fragment=new URLSearchParams(location.hash.slice(1));
+    if (fragment.has('activar') || fragment.has('access_token') || fragment.has('error_code') ||
+        ['invite','signup','magiclink','email_change','recovery'].includes(fragment.get('type'))) {
+      location.reload();
+      return;
+    }
     if (state && location.hash === '#equipos') {
       history.replaceState(history.state,'',location.pathname+location.search);
       navigate('teamGroups');
     }
   });
-  window.addEventListener('workance:calendar-markers',()=>{if(state && hasTeam()){renderCalendar();updateDateTools();updateStatus();}});
+  window.addEventListener('workance:calendar-markers',()=>{if(state && (hasTeam() || view==='calendar')){renderCalendar();updateDateTools();updateStatus();}});
   window.addEventListener('workance:space-data-changed',()=>{if(state && hasTeam())refreshBell(true);});
   mobileEdit.connect(render);
   boot();

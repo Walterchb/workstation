@@ -181,15 +181,15 @@
     }
     const related=team.related || [];
     const comments=(row.updates || []).slice().sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
-    return readFields(meta,d)+(related.length?'<section class="wg-related"><h3>Actividades vinculadas</h3>'+activities(related)+'</section>':'')+
-      '<section class="wg-updates"><h3>Actualizaciones</h3>'+(comments.length?'<ol>'+comments.map(c=>
+    const fields=readFields(meta,d)+(related.length?'<section class="wg-related"><h3>Actividades vinculadas</h3>'+activities(related)+'</section>':'');
+    if (row.kind==='activity' && !comments.length) return fields;
+    return fields+'<section class="wg-updates"><h3>Actualizaciones</h3>'+(comments.length?'<ol>'+comments.map(c=>
         '<li><strong>'+esc(c.authorName)+'</strong> <small>'+esc(stamp(c.createdAt))+'</small><p>'+esc(c.text)+'</p></li>').join('')+'</ol>':
         '<p class="wg-help">Aún no hay actualizaciones firmadas.</p>')+'</section>';
   }
   function accessDetail(ctx,teamId,id,isGoal) {
     if (!teamId || !id) return Promise.resolve(false);
     const {box,body}=modal(isGoal?'Objetivo del equipo':'Registro del equipo');
-    if(canEdit(ctx) && !isGoal) box.dataset.editDialog='';
     body.innerHTML='<div class="wg-focus" role="status">Cargando…</div><div data-wg-thread></div>';
     const panel=body.querySelector('.wg-focus'),thread=body.querySelector('[data-wg-thread]');
     let saved='',reading=0,stop=()=>{},active=true,lastTeam,posting=false;
@@ -213,7 +213,8 @@
           panel.innerHTML=markup;saved=markup;panel.removeAttribute('role');
           box.querySelector('h2').textContent=isGoal?entry.title:title(entry);
         }
-        if (!isGoal && canEdit(ctx) && !thread.childElementCount) {
+        if (!isGoal && entry.kind==='note' && canEdit(ctx) && !thread.childElementCount) {
+          box.dataset.editDialog='';
           thread.innerHTML='<form class="wg-comment" data-wg-comment-form><label class="jcat-field">Añadir actualización<textarea rows="3" name="text" required maxlength="4000"></textarea></label>'+
             '<p class="jcat-error" role="alert" hidden></p><button type="submit" class="btn primary">Publicar actualización</button></form>';
           const form=thread.querySelector('form'),error=form.querySelector('[role=alert]');
