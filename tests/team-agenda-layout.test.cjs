@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 const env = {Intl,Date};
 env.window=env;
-for (const name of ['ui','team-agenda']) {
+for (const name of ['ui','mentions','team-agenda']) {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets',name+'.js'),'utf8'),env);
 }
 const agenda = env.JTeamAgenda;
@@ -21,10 +21,10 @@ test('Integrantes homónimos mantienen columnas separadas por ID y el mismo eje 
   const day=agenda.layout(tasks,entries,false);
   assert.deepEqual(Array.from(day.members,m=>m.id),['a','z']);
   const [short,long]=day.members.map(m=>m.slots[0]);
-  assert.equal(short.top,long.top);
-  assert.ok(long.height>short.height);
-  assert.equal(day.ticks.find(t=>t.time===540).top,long.top);
-  assert.equal(day.ticks.find(t=>t.time===720).top,long.top+long.height);
+  assert.equal(short.startLine,long.startLine);
+  assert.ok(long.endLine>short.endLine);
+  assert.equal(day.ticks.find(t=>t.time===540).line,long.startLine);
+  assert.equal(day.ticks.find(t=>t.time===720).line,long.endLine);
   const html=agenda.renderDay(tasks,entries,opts);
   assert.equal((html.match(/class="wta-day-member"/g)||[]).length,2);
   assert.doesNotMatch(html,/data-jd-field|data-edit-day/);
@@ -38,11 +38,12 @@ test('Tramos cortos contiguos de un integrante son legibles, sin solaparse o cam
     const input=structuredClone(intervals);
     const day=agenda.layout([row,other],input.reverse(),compact);
     const [first,second]=day.members[0].slots;
-    assert.ok(first.height>=30 && second.height>=30);
-    assert.equal(first.top+first.height,second.top);
+    assert.match(day.rows,/minmax\([.0-9]+px,auto\)/);
+    assert.ok(first.endLine>first.startLine && second.endLine>second.startLine);
+    assert.equal(first.endLine,second.startLine);
     assert.equal(first.lane,second.lane);
-    assert.equal(day.members[1].slots[0].top, first.top);
-    assert.equal(day.members[1].slots[0].height, first.height+second.height);
+    assert.equal(day.members[1].slots[0].startLine, first.startLine);
+    assert.equal(day.members[1].slots[0].endLine, second.endLine);
     assert.equal(input[0].lane,undefined);
   }
 });
@@ -56,7 +57,7 @@ test('Solapes del mismo integrante utilizan un subcarril y las marcas sin cierre
   const [background,concurrent,mark]=member.slots;
   assert.notEqual(background.lane,concurrent.lane);
   assert.equal(concurrent.lane,mark.lane);
-  assert.ok(mark.height>=30);
+  assert.ok(mark.endLine>mark.startLine);
   assert.match(agenda.renderDay([a,b,c],entries,opts),/data-start-minute="560" data-end-minute="560"/);
   assert.match(agenda.renderDay([a,b,c],entries,opts),/sin cierre/);
 });
@@ -78,4 +79,15 @@ test('Lista reúne los tramos por identidad, ordena por hora y coloca sin horari
   });
   assert.match(html, /data-member-id="u"[\s\S]*Cierre\/1[\s\S]*Cierre\/2[\s\S]*Borrador\/0[\s\S]*data-member-id="v"[\s\S]*Comité\/1/);
   assert.match(html,/2 registros/);
+});
+
+test('El horario muestra título, rango y contexto multilínea íntegros en las filas de altura automática',()=>{
+  const t=task('Acta','u','Ana');
+  t.title='Coordinar y revisar el acta del comité';
+  t.context='Continuar el acuerdo del comité.\nSolicitar los tres anexos <finales>.';
+  const html=agenda.renderDay([t],[entry(t,540,541)],{...opts,entryRange:()=>'09:00 – 09:01'});
+  assert.match(html,/<strong>Coordinar y revisar el acta del comité<\/strong><small>09:00 – 09:01<\/small>/);
+  assert.match(html,/<span class="wta-context">Continuar el acuerdo del comité.\nSolicitar los tres anexos &lt;finales&gt;.<\/span>/);
+  assert.match(html,/grid-template-rows:minmax\(/);
+  assert.match(html,/data-end-minute="541" style="grid-row:2\/3;grid-column:1/);
 });

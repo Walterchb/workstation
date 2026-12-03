@@ -379,7 +379,7 @@
     host.innerHTML='<div class="ji-kpis compact">'+summaryCards+'</div>'+
       (report.takeaway ? empty(report.takeaway) : '')+
       (histories ? '<section class="panel ji-panel"><header class="ji-panel-head"><h2>Evolución de los aportes</h2></header>'+histories+'</section>' : '')+
-      '<div class="ji-team-tables">'+report.sections.filter(section=>section.kind!=='comments').map(reportSection).join('')+'</div>';
+      '<div class="ji-team-tables">'+report.sections.filter(section=>section.kind!=='comments').map(section=>reportSection(section,true)).join('')+'</div>';
     for(const link of host.querySelectorAll('[data-team-source]')) link.onclick=()=>window.JWorkgroups.openRecord(ctx,team.id,link.dataset.teamSource);
   }
 
@@ -398,7 +398,7 @@
     } else {
       if (filters.lastDate && filters.lastDate!==ctx.date) filters.anchor=ctx.date;
       filters.lastDate=ctx.date;
-      el.innerHTML=`<div class="ji-page"><header class="ji-head"><div><h1>Análisis</h1><p>${esc(ctx.space.name)}</p></div><button class="btn primary" data-team-report disabled>${ctx.icon('file-text',16)} Informe gerencial</button></header>
+      el.innerHTML=`<div class="ji-page"><header class="ji-head"><div><h1>Análisis</h1><p>${esc(ctx.space.name)}</p></div><div class="ji-actions"><button class="btn primary" data-team-report disabled>${ctx.icon('file-text',16)} Informe gerencial</button></div></header>
         <div data-analysis-scope></div>${rangeControls(ctx,getRange(ctx.date))}<div class="ji-team-results" data-team-results role="region" aria-label="Resultados del equipo"><p role="status">Cargando los aportes del equipo…</p></div></div>`;
       bindRange(el,ctx,getRange(ctx.date));
     }
@@ -669,7 +669,7 @@
       filename:`Informe_${({day:'diario',week:'semanal',month:'mensual',custom:'de_gestion'})[period]}_${s.range.from}${s.range.from===s.range.to?'':'_'+s.range.to}.pdf`};
   }
 
-  function reportSection(section) {
+  function reportSection(section,dashboard=false) {
     const rowHTML = (row,i) => {
       if (section.kind !== 'comments') return '<tr>'+row.map(cell=>`<td>${esc(cell)}</td>`).join('')+'</tr>';
       const [title,...objective] = row[0].split('\n');
@@ -677,8 +677,10 @@
       const comment = commentHTML({comment:row[2],mentions:section.mentions?.[i]});
       return `<tr class="ji-comment-row ${section.joins[i] ? 'ji-repeat' : ''}"><td><div class="ji-comment-key"><b>${esc(title)}</b><small>${esc(objective.join('\n'))}</small></div></td><td><time>${esc(date)}</time><small>${esc(stage)}</small></td><td>${comment}</td></tr>`;
     };
-    return `<section class="ji-paper-section"><h3>${esc(section.title)}</h3>${section.subtitle ? `<p>${esc(section.subtitle)}</p>` : ''}
-      <div class="ji-paper-scroll"><table><colgroup>${section.widths.map(w => `<col style="width:${Math.round(w*100)}%">`).join('')}</colgroup>
+    const title=esc(section.title), subtitle=section.subtitle ? `<p>${esc(section.subtitle)}</p>` : '';
+    const heading=dashboard ? `<header class="ji-panel-head"><div><h2>${title}</h2>${subtitle}</div></header>` : `<h3>${title}</h3>${subtitle}`;
+    return `<section class="${dashboard ? 'panel ji-panel' : 'ji-paper-section'}">${heading}
+      <div class="${dashboard ? 'ji-table-scroll' : 'ji-paper-scroll'}"><table${dashboard ? ' class="ji-table"' : ''}><colgroup>${section.widths.map(w => `<col style="width:${Math.round(w*100)}%">`).join('')}</colgroup>
       <thead><tr>${section.columns.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>
       <tbody>${section.rows.map(rowHTML).join('')}</tbody></table></div></section>`;
   }
@@ -691,7 +693,7 @@
       <h2 id="ji-report-title">${esc(report.title)}</h2><p>${esc(report.periodLabel)}</p></header>
       ${report.takeaway ? `<p class="ji-paper-lead">${esc(report.takeaway)}</p>` : ''}
       <dl class="ji-paper-metrics" style="--ji-metric-count:${report.metrics.length}">${report.metrics.map(m=>`<div><dt>${esc(m.label)}</dt><dd>${esc(m.value)}</dd><small>${esc(m.note)}</small></div>`).join('')}</dl>
-      ${report.sections.map(reportSection).join('')}
+      ${report.sections.map(section=>reportSection(section)).join('')}
       <footer class="ji-paper-note">${esc(report.footnote)}</footer></article>`;
   }
 
@@ -866,7 +868,7 @@
   }
 
   function annotation(record,field) {
-    if (!record[field].trim()) return '<span class="ji-field-empty">Sin '+(field === 'context' ? 'contexto' : 'comentario')+'</span>';
+    if (!String(record[field] ?? '').trim()) return '<span class="ji-field-empty">Sin '+(field === 'context' ? 'contexto' : 'comentario')+'</span>';
     return window.JMentions?.render?.(record,field) ?? esc(record[field]);
   }
 
@@ -888,8 +890,8 @@
         return `<li class="ji-log-item" data-history-record="${esc(record.id)}">
           <div class="ji-log-stamp"><span class="ji-log-number" data-history-number aria-hidden="true">${sequence}</span>
             <div class="ji-log-times" role="group" aria-label="Horario">${times}</div></div>
-          <div class="ji-log-entry"><dl class="ji-log-evidence"><div><dt>Contexto</dt><dd>${annotation(record,'context')}</dd></div><div><dt>Comentario</dt><dd>${annotation(record,'comment')}</dd></div></dl>
-          <button type="button" class="ji-open-log" data-open-goal-record="${esc(record.id)}" aria-label="Abrir registro ${sequence} de ${esc(record.title)} del ${dateLabel}">Abrir registro ${ctx.icon('arrow-up-right',13)}</button></div>
+          <div class="ji-log-entry">${ctx.openSharedRecord ? '<span class="ji-log-author">'+esc(record.workspaceAuthor)+'</span>' : ''}<dl class="ji-log-evidence"><div><dt>Contexto</dt><dd>${annotation(record,'context')}</dd></div><div><dt>Comentario</dt><dd>${annotation(record,'comment')}</dd></div></dl>
+          <button type="button" class="ji-open-log" data-open-goal-record="${esc(record.id)}"${ctx.openSharedRecord ? ' data-wsa-record="'+esc(record.id)+'"' : ''} aria-label="Abrir registro ${sequence} de ${esc(record.title)} del ${dateLabel}">Abrir registro ${ctx.icon('arrow-up-right',13)}</button></div>
         </li>`;
       }).join('');
       return `<section class="ji-log-day" data-history-date="${esc(date)}"><h4>${window.JUI.faIcon('calendar-days',13)}<time datetime="${esc(date)}">${dateLabel}</time></h4><ol start="${start}" aria-label="Registros del ${dateLabel} en orden de inicio">${items}</ol></section>`;
@@ -952,9 +954,9 @@
     openRecord(record,ctx.state.goals.find(goal=>goal.id===record.goalId),ctx);
   }
 
-  function activityBrowser(entry, ctx, inDirectory) {
+  function activityBrowser(entry, ctx, inDirectory, expanded = openActivities) {
     const {goal, activities, tasks} = entry;
-    const active = openActivities.get(goal.id);
+    const active = expanded.get(goal.id);
     const groups = [...activities.values()].sort((a,b) => b.latest.localeCompare(a.latest) ||
       (a.next?.stamp || '').localeCompare(b.next?.stamp || '') || goalTitleOrder.compare(a.title,b.title));
     const list = groups.map(group => {
@@ -974,7 +976,7 @@
     </section>`;
   }
 
-  function bindActivityBrowsers(el, directory, ctx) {
+  function bindActivityBrowsers(el, directory, ctx, expanded = openActivities) {
     el.querySelectorAll('[data-history-for]').forEach(browser => {
       const id = browser.dataset.historyFor;
       const entry = directory.entries.get(id);
@@ -983,12 +985,12 @@
         details.addEventListener('toggle', () => {
           if (!details.isConnected) return;
           if (details.open) {
-            if (!openActivities.has(id)) openActivities.set(id, new Set());
-            openActivities.get(id).add(key);
+            if (!expanded.has(id)) expanded.set(id, new Set());
+            expanded.get(id).add(key);
             const body = details.querySelector('.ji-record-timeline');
             if (!body.firstElementChild) body.innerHTML = recordTimeline(entry.activities.get(key),ctx);
           } else {
-            openActivities.get(id)?.delete(key);
+            expanded.get(id)?.delete(key);
           }
         });
       });
@@ -998,6 +1000,7 @@
           return window.JSpaceActivities.shareGoal(ctx,id,button.dataset.shareGoalHistory || '');
         }
         if (button?.hasAttribute('data-open-goal-record')) {
+          if (ctx.openSharedRecord) return ctx.openSharedRecord(button.dataset.openGoalRecord);
           const record = entry.tasks.find(task => task.id === button.dataset.openGoalRecord);
           if (record) openRecord(record,entry.goal,ctx,button);
         }
@@ -1238,6 +1241,14 @@
 
   window.JInsights = {
     openCitedDetail,
+    renderSharedGoalHistory(host,goal,tasks,ctx) {
+      const directory=goalDirectory({goals:[goal],categories:[],tasks});
+      const expanded=new Map();
+      const readOnly={...ctx,canEdit:()=>false,openSharedRecord:recordId=>
+        window.JWorkgroups.openRecord(ctx,ctx.space.id,recordId)};
+      host.innerHTML=activityBrowser(directory.entries.get(goal.id),readOnly,false,expanded);
+      bindActivityBrowsers(host,directory,readOnly,expanded);
+    },
     chatPeriod: getRange,
     prefetchAnalysis(ctx) {
       const anchor=filters.lastDate && filters.lastDate!==ctx.date ? ctx.date : filters.anchor || ctx.date;

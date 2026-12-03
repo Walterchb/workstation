@@ -112,7 +112,7 @@
     }
     if (!response.ok) {
       const status = response.status;
-      const teams = /\/(workance_teams|workance_space|workance_calendar_space)$/.test(path);
+      const teams = /\/(workance_teams|workance_space|workance_calendar_space|workance_unlink)$/.test(path);
       if (path.endsWith("/functions/v1/workance-invite") && status !== 401) {
         const error = failure(status === 404 && !data?.code ? "INVITE_SETUP" : String(data?.code || "INVITE_DELIVERY"),
           String(data?.message || (status === 404 ? "Despliega la función workance-invite en Supabase." : "No se pudo confirmar el envío de la invitación.")).slice(0,350), status);
@@ -237,6 +237,14 @@
     return summary;
   }
 
+  async function suggestActivityTitles(owner,query) {
+    const currentUser = user;
+    if (!owner || activeOwner() !== owner) return [];
+    const result = await rpc("workance_activity_suggestions",{p_query:query},owner,false);
+    if (activeOwner() !== owner || currentUser !== user || !Array.isArray(result)) return [];
+    return result;
+  }
+
   async function readAgenda(owner) {
     const data = await rpc("jornada_leer", {}, owner);
     if (!Number.isSafeInteger(data?.revision) || data.revision < 0 ||
@@ -273,8 +281,9 @@
   }
 
   const teamsRequest=(action,args)=>scopedRequest("workance_teams",action,args,action === "index" || action === "team");
-  const spaceRequest=(action,args)=>scopedRequest("workance_space",action,args,
-    ["catalog","meta","revision","agenda","notes","analysis","goals","record","threads","chat","search","reminders","updates"].includes(action));
+  const spaceRequest=(action,args)=>scopedRequest(
+    ["unlinkPreview","unlink"].includes(action) ? "workance_unlink" : "workance_space",action,args,
+    ["catalog","meta","revision","agenda","notes","analysis","goals","record","threads","chat","search","reminders","updates","unlinkPreview"].includes(action));
   const calendarSpaceRequest=(action,args)=>scopedRequest("workance_calendar_space",action,args,
     ["range","search","event","detail","categories"].includes(action));
 
@@ -751,7 +760,7 @@
   }
 
   window.JStore = Object.freeze({
-    boot: exclusive(boot), signIn: exclusive(signIn), signOut: exclusive(signOut), save: exclusive(save), completeProfile: exclusive(completeProfile), askChat, syncChatBudget,
+    boot: exclusive(boot), signIn: exclusive(signIn), signOut: exclusive(signOut), save: exclusive(save), completeProfile: exclusive(completeProfile), askChat, syncChatBudget, suggestActivityTitles,
     activateInvitation: exclusive(activateInvitation), cancelInvitation,
     requestPasswordReset: exclusive(requestPasswordReset), updateRecoveredPassword: exclusive(updateRecoveredPassword), cancelPasswordRecovery,
     activeOwner, teamsRequest, spaceRequest, calendarSpaceRequest, sendTeamInvitation, refreshAgenda

@@ -170,7 +170,8 @@
 
   function taskFields(task,entry,place) {
     const attrs = identity(task,entry,place);
-    const taskName = esc(task.title) + (entry ? ", tramo " + entry.index : "");
+    const description = task.title + (entry ? ", tramo " + entry.index : "");
+    const taskName = esc(description);
     const values = {
       comments:task.comment || "—",
       start:entry?.segment.start || "—",
@@ -179,9 +180,10 @@
     };
     const shared = Boolean(current?.ctx.space?.id);
     const disabled = fieldsDisabled();
-    const status = shared ? '<span class="jd-field-value">'+esc(task.status || "—")+'</span>' : '<select class="jd-status-input" data-jd-field="status" ' + attrs + ' aria-label="Estado de ' + taskName + '"' + (disabled ? ' disabled' : '') + '>' +
+    const readonly = shared && window.JTeamAgenda.readonlyFields(task,description);
+    const status = shared ? readonly.status : '<select class="jd-status-input" data-jd-field="status" ' + attrs + ' aria-label="Estado de ' + taskName + '"' + (disabled ? ' disabled' : '') + '>' +
       model.statuses.map(value => '<option value="' + esc(value) + '"' + (value === task.status ? ' selected' : '') + '>' + esc(value) + '</option>').join("") + '</select>';
-    const done = shared ? '<span class="jd-field-value">'+(task.done ? "Sí" : "No")+'</span>' : `<label class="jd-done"><input type="checkbox" data-jd-field="done" ${attrs} aria-label="Hecho: ${taskName}" ${task.done ? "checked" : ""} ${disabled ? "disabled" : ""}></label>`;
+    const done = shared ? readonly.done : `<label class="jd-done"><input type="checkbox" data-jd-field="done" ${attrs} aria-label="Hecho: ${taskName}" ${task.done ? "checked" : ""} ${disabled ? "disabled" : ""}></label>`;
     return '<div class="jd-event-fields">' + headers.map(([key,label]) => {
       const content = key === "status" ? status : key === "done" ? done :
         `<span class="jd-field-value" title="${esc(values[key])}">${key === "comments" && task.comment ? window.JMentions.render(task,"comment") : esc(values[key])}</span>`;

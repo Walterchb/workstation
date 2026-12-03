@@ -98,9 +98,16 @@
     try {
       const team=await window.JCollab.readView(id,'goals',{},navigationRead);
       if (objectives!==view || !view.host.isConnected || !active(ctx)) return;
-      view.host.innerHTML='<div class="ji-page"><header class="ji-head"><div><h1>Objetivos</h1><p>'+esc(team.name)+'</p></div></header>'+
-        (team.goals.length?'<div class="wsa-goals">'+team.goals.map(goal=>'<details class="wsa-goal" data-wsa-goal="'+esc(goal.id)+'"><summary>'+ctx.icon('chevron-right',16)+'<strong>'+esc(goal.title)+'</strong><small>'+Number(goal.count || 0)+' registros</small></summary><div class="wsa-goal-history"></div></details>').join('')+'</div>':
-          '<p class="wsa-empty">Aún no hay objetivos compartidos con este equipo.</p>')+'</div>';
+      const directory=team.goals.map(goal=>{
+        const count=Number(goal.count || 0);
+        const accent=/^#[0-9a-f]{6}$/i.test(goal.color || '') ? goal.color : '#667b87';
+        return `<details class="wsa-goal" data-wsa-goal="${esc(goal.id)}"><summary>
+          ${ctx.icon('chevron-right',15)}<span class="ji-dot" style="--ji-color:${accent}" aria-hidden="true"></span>
+          <strong>${esc(goal.title)}</strong><span class="ji-goal-count">${count} ${count===1?'registro':'registros'}</span>
+          </summary><div class="wsa-goal-history"></div></details>`;
+      }).join('');
+      view.host.innerHTML='<div class="ji-page ji-goal-directory"><header class="ji-head"><div><h1>Objetivos generales</h1><p>'+esc(team.name)+'</p></div></header>'+
+        '<section class="panel ji-directory-panel wsa-goals">'+(directory || '<div class="ji-no-goals"><h2>Aún no hay objetivos compartidos con este equipo</h2></div>')+'</section></div>';
       for (const details of view.host.querySelectorAll('[data-wsa-goal]')) {
         const pane=details.querySelector('.wsa-goal-history');
         async function show() {
@@ -109,24 +116,19 @@
           try {
             const result=await window.JCollab.readView(id,'goals',{goalId:details.dataset.wsaGoal},navigationRead);
             if (objectives!==view || !active(ctx) || !details.isConnected) return;
-            const groups=new Map();
-            for (const row of result.records) {
-              if (row.kind!=='activity' || !row.data.segments?.length || row.goalId!==details.dataset.wsaGoal) continue;
-              const key=titleKey(row.data.title);
-              if (!groups.has(key)) groups.set(key,[]);
-              groups.get(key).push(row);
+            const goalId=details.dataset.wsaGoal, goal=team.goals.find(item=>item.id===goalId);
+            const rows=result.records.filter(row=>row.kind==='activity' && row.goalId===goalId);
+            const tasks=rows.map(row=>({...row.data,id:row.id,goalId,segments:row.data.segments || [],workspaceAuthor:row.authorName || 'Integrante'}));
+            window.JInsights.renderSharedGoalHistory(pane,goal,tasks,view.ctx);
+            const unlink=window.JTeamUnlink;
+            if (unlink?.canGoal(view.ctx,id,goalId,result.records)) {
+              const button=document.createElement('button');
+              button.type='button';button.className='ji-goal-sheet-link';button.setAttribute('data-unlink-goal','');
+              button.textContent='Desvincular mis aportes';
+              button.onclick=()=>unlink.goal(view.ctx,id,goalId,()=>{},result.records);
+              pane.querySelector('.wsa-goal-actions').append(button);
             }
-            const history=[...groups.values()].map(rows=>{
-              rows.sort((a,b)=>a.data.date.localeCompare(b.data.date) || (a.data.segments[0]?.start||'').localeCompare(b.data.segments[0]?.start||''));
-              return '<details class="wsa-activity"><summary><strong>'+esc(rows[0].data.title)+'</strong><small>'+rows.length+' '+(rows.length===1?'registro':'registros')+'</small></summary>'+
-                rows.map((row,index)=>'<article class="wsa-history-row"><div><time>'+esc(daysLabel(row.data.date))+'</time><b>'+String(index+1)+'</b><small>'+esc(clock(row.data))+'</small></div><div><strong>'+esc(row.authorName)+'</strong><p>'+window.JMentions.render(row.data,'context')+'</p></div><div><p>'+window.JMentions.render(row.data,'comment')+'</p><button class="ji-goal-sheet-link" type="button" data-wsa-record="'+esc(row.id)+'">Abrir registro</button></div></article>').join('')+'</details>';
-            }).join('') || '<p class="wsa-empty">Este objetivo aún no tiene actividades compartidas con horario.</p>';
-            pane.innerHTML=history;
             pane.dataset.loaded='true';
-            pane.onclick=event=>{
-              const button=event.target.closest('[data-wsa-record]');
-              if (button) window.JWorkgroups.openRecord(view.ctx,id,button.dataset.wsaRecord);
-            };
           } catch(error) { if(objectives===view && pane.isConnected && active(ctx)){delete pane.dataset.loaded;notice(pane,ctx,error,show);} }
         }
         details.addEventListener('toggle',show);

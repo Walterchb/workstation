@@ -164,39 +164,76 @@
     if(detach && document.body) detach.observe(document.body,{subtree:true,childList:true});
     watchers.add(stop);return stop;
   }
-  function readFields(pairs,data) {
-    return '<dl class="wg-details">'+pairs.filter(([,content])=>content).map(([label,value,mentionField])=>
-      '<div'+(['Contexto','Comentario','Nota'].includes(label)?' class="wg-wide"':'')+'><dt>'+esc(label)+'</dt><dd>'+(mentionField && window.JMentions ? window.JMentions.render(data,mentionField) : esc(value))+'</dd></div>').join('')+'</dl>';
+  function timeTable(data) {
+    const segments=(data.segments || []).slice().sort((a,b)=>a.start.localeCompare(b.start));
+    if (!segments.length) return '<p class="wg-record-unscheduled">'+icon('clock',15)+'Sin horario</p>';
+    const {minutes,duration}=window.JModel;
+    const total=segments.some(segment=>segment.end)?duration(minutes({segments})):'Sin tramos cerrados';
+    return '<table class="ji-record-times"><caption>Tramos registrados</caption><thead><tr><th scope="col">Inicio</th><th scope="col">Cierre</th><th scope="col">Duración</th></tr></thead><tbody>'+
+      segments.map(segment=>'<tr><td>'+esc(segment.start)+'</td><td>'+esc(segment.end || 'Sin cierre')+'</td><td>'+
+        (segment.end?esc(duration(minutes({segments:[segment]}))):'—')+'</td></tr>').join('')+
+      '</tbody><tfoot><tr><th scope="row" colspan="2">Total de tramos con cierre</th><td>'+esc(total)+'</td></tr></tfoot></table>';
+  }
+  function activityDetail(team,row,goal) {
+    const d=row.data;
+    const author=team.members.find(member=>member.id===row.authorId)?.name || row.authorName || 'Sin registrar';
+    const byline='<div class="wg-record-byline"><span>'+icon('user',15)+'<span class="jd-sr">Autor: </span>'+esc(author)+'</span>'+
+      (d.date?'<span>'+icon('calendar',15)+'<time datetime="'+esc(d.date)+'">'+esc(day(d.date))+'</time></span>':'')+
+      '<span>'+icon('team',15)+'<span class="jd-sr">Equipo: </span>'+esc(team.name)+'</span></div>';
+    const indicators=window.JTeamAgenda.readonlyFields(d);
+    const done=typeof d.done==='boolean'?indicators.done+'<span aria-hidden="true">'+(d.done?'Sí':'No')+'</span>':'Sin registrar';
+    const color=/^#[a-f0-9]{6}$/i.test(goal?.color)?' style="--wg-goal-color:'+goal.color+'"':'';
+    const overview='<dl class="wg-record-overview"><div class="wg-record-goal"'+color+'><dt>Objetivo</dt><dd>'+
+      icon('target',16)+esc(goal?.title || 'Sin objetivo de equipo')+'</dd></div><div><dt>Estado</dt><dd>'+(d.status?indicators.status:'Sin registrar')+
+      '</dd></div><div><dt>Hecho</dt><dd>'+done+'</dd></div></dl>';
+    const annotations=[['context','Contexto','Sin contexto registrado'],['comment','Comentario','Sin comentario registrado']];
+    const evidence='<dl class="wg-record-evidence">'+annotations.map(([key,label,missing])=>'<div><dt>'+label+'</dt><dd>'+
+      (d[key]?.trim()?(window.JMentions?.render(d,key) ?? esc(d[key])):'<span class="wg-record-missing">'+missing+'</span>')+'</dd></div>').join('')+'</dl>';
+    const facts=[['Categoría',d.category],['Origen',d.origin],['Prioridad',d.priority],['Tipo',d.meeting?'Reunión':'']];
+    const cells=facts.filter(([,value])=>value).map(([label,value])=>'<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>').join('');
+    return byline+overview+evidence+(cells?'<dl class="wg-record-classification">'+cells+'</dl>':'')+timeTable(d);
   }
   function detail(team,row) {
-    const d=row.data,goal=team.goals.find(g=>g.id===row.goalId),assignee=team.members.find(m=>m.id===row.assigneeId);
-    const meta=[['Autor',row.authorName],['Equipo',team.name],['Objetivo',goal?.title]];
-    if(row.kind==='note') {
-      const mover=typeof row.lastMovedBy==='string' && team.members.find(m=>m.id===row.lastMovedBy);
-      meta.push(['Columna',lanes[d.lane]],['Responsable',assignee?.name],['Tema',d.topic],['Revisión',day(d.reviewDate)],
-        ['Último movimiento',[row.lastMovedByName||mover?.name,stamp(row.lastMovedAt)].filter(Boolean).join(' · ')],['Nota',d.body]);
+    const d=row.data,goal=team.goals.find(g=>g.id===row.goalId);
+    let fields;
+    if (row.kind==='activity') {
+      fields=activityDetail(team,row,goal);
     } else {
-      meta.push(['Fecha',day(d.date)],['Horario',(d.segments || []).map(s=>s.start+(s.end?'–'+s.end:' (sin cierre)')).join(' · ')],
-        ['Estado',d.status],['Hecho',typeof d.done==='boolean'?(d.done?'Sí':'No'):''],['Origen',d.origin],['Prioridad',d.priority],['Categoría',d.category],['Reunión',d.meeting?'Sí':''],['Contexto',d.context,'context'],['Comentario',d.comment,'comment']);
+      const assignee=team.members.find(m=>m.id===row.assigneeId);
+      const mover=team.members.find(m=>m.id===row.lastMovedBy);
+      const noteFields=[['Autor',row.authorName],['Equipo',team.name],['Objetivo',goal?.title],['Columna',lanes[d.lane]],
+        ['Responsable',assignee?.name],['Tema',d.topic],['Revisión',day(d.reviewDate)],
+        ['Último movimiento',[row.lastMovedByName||mover?.name,stamp(row.lastMovedAt)].filter(Boolean).join(' · ')],['Nota',d.body]];
+      fields='<dl class="wg-details">'+noteFields.filter(([,value])=>value).map(([label,value])=>
+        '<div'+(label==='Nota'?' class="wg-wide"':'')+'><dt>'+esc(label)+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>';
     }
     const related=team.related || [];
-    const comments=(row.updates || []).slice().sort((a,b)=>String(a.createdAt).localeCompare(String(b.createdAt)));
-    const fields=readFields(meta,d)+(related.length?'<section class="wg-related"><h3>Actividades vinculadas</h3>'+activities(related)+'</section>':'');
-    if (row.kind==='activity' && !comments.length) return fields;
-    return fields+'<section class="wg-updates"><h3>Actualizaciones</h3>'+(comments.length?'<ol>'+comments.map(c=>
-        '<li><strong>'+esc(c.authorName)+'</strong> <small>'+esc(stamp(c.createdAt))+'</small><p>'+esc(c.text)+'</p></li>').join('')+'</ol>':
+    const comments=(row.updates || []).slice().sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt));
+    if (comments.length || row.kind==='note') {
+      fields+='<section class="wg-updates"><h3>'+(row.kind==='activity'?'Actualizaciones firmadas':'Actualizaciones')+'</h3>'+(comments.length?'<ol>'+comments.map(c=>
+        '<li><strong>'+esc(c.authorName)+'</strong> <small><time datetime="'+esc(c.createdAt)+'">'+esc(stamp(c.createdAt))+'</time></small><p>'+esc(c.text)+'</p></li>').join('')+'</ol>':
         '<p class="wg-help">Aún no hay actualizaciones firmadas.</p>')+'</section>';
+    }
+    return fields+(related.length?'<section class="wg-related"><h3>Actividades vinculadas</h3>'+activities(related)+'</section>':'');
   }
   function accessDetail(ctx,teamId,id,isGoal) {
     if (!teamId || !id) return Promise.resolve(false);
     const {box,body}=modal(isGoal?'Objetivo del equipo':'Registro del equipo');
     body.innerHTML='<div class="wg-focus" role="status">Cargando…</div><div data-wg-thread></div>';
     const panel=body.querySelector('.wg-focus'),thread=body.querySelector('[data-wg-thread]');
-    let saved='',reading=0,stop=()=>{},active=true,lastTeam,posting=false;
+    let saved='',reading=0,stop=()=>{},active=true,lastTeam,lastEntry,posting=false;
     box.addEventListener('close',()=>{active=false;stop();},{once:true});
     function recordButton(event) {
-      const button=event.target.closest('[data-wg-action="record"]');
-      if(button) openRecord(ctx,teamId,button.value);
+      const target=event.target.closest('[data-wg-action]');
+      if(target?.dataset.wgAction==='record') openRecord(ctx,teamId,target.value);
+      if(target?.dataset.wgAction==='unlink' && lastTeam && lastEntry) {
+        const unlink=window.JTeamUnlink;
+        if(isGoal && unlink?.canGoal(ctx,teamId,id,lastTeam.records)) unlink.goal(ctx,teamId,id,closeDetail,lastTeam.records);
+        if(!isGoal && lastEntry.kind==='activity' && unlink?.canRecord(ctx,teamId,lastEntry)) unlink.record(ctx,teamId,lastEntry,closeDetail);
+      }
+    }
+    function closeDetail() {
+      if (active && box.open) {active=false;box.close();}
     }
     panel.addEventListener('click',recordButton);
     async function refresh() {
@@ -206,12 +243,17 @@
         if(!active || !box.isConnected || request!==reading) return false;
         const entry=isGoal?team.goals.find(g=>g.id===id):team.records.find(r=>r.id===id);
         if(!entry) throw new Error('Este registro ya no está disponible para tu cuenta.');
-        lastTeam=team;thread.inert=false;
-        const markup=isGoal?'<p class="wg-sub">'+esc(team.name)+'</p>'+((team.records.some(r=>r.goalId===id))?
+        lastTeam=team;lastEntry=entry;thread.inert=false;
+        box.dataset.wgKind=isGoal?'goal':entry.kind;
+        box.querySelector('h2').textContent=isGoal?entry.title:title(entry);
+        let markup=isGoal?'<p class="wg-sub">'+esc(team.name)+'</p>'+((team.records.some(r=>r.goalId===id))?
           activities(team.records.filter(r=>r.goalId===id)):empty('El equipo todavía no ha vinculado aportes a este objetivo.')):detail(team,entry);
+        const unlink=window.JTeamUnlink;
+        if (isGoal ? unlink?.canGoal(ctx,teamId,id,team.records) : entry.kind==='activity' && unlink?.canRecord(ctx,teamId,entry)) {
+          markup+='<div class="wg-record-actions">'+button('unlink',isGoal?'Desvincular mis aportes':'Desvincular actividad')+'</div>';
+        }
         if(saved!==markup || panel.hasAttribute('role')) {
           panel.innerHTML=markup;saved=markup;panel.removeAttribute('role');
-          box.querySelector('h2').textContent=isGoal?entry.title:title(entry);
         }
         if (!isGoal && entry.kind==='note' && canEdit(ctx) && !thread.childElementCount) {
           box.dataset.editDialog='';
@@ -235,7 +277,8 @@
       } catch(err) {
         if(!active || !box.isConnected || request!==reading) return false;
         if (err.code==='NETWORK' || err.code==='RATE_LIMIT') {
-          lastTeam=null;saved='';thread.inert=true;
+          lastTeam=null;lastEntry=null;saved='';thread.inert=true;
+          box.querySelector('h2').textContent=isGoal?'Objetivo del equipo':'Registro del equipo';
           panel.innerHTML='<p class="wg-help" role="status"></p>'+button('retry','Reintentar');
           panel.querySelector('p').textContent=err.message || 'No se pudo actualizar el registro.';
           panel.querySelector('button').onclick=()=>refresh();

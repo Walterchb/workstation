@@ -1,4 +1,4 @@
-/* Coincidencias de títulos en el historial de actividades de la cuenta abierta. */
+/* Títulos del historial personal y de las actividades compartidas con la cuenta abierta. */
 (() => {
   'use strict';
   const normalize = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es').trim().replace(/\s+/g,' ');
@@ -30,18 +30,36 @@
     const query = normalize(value);
     if (!query) return [];
     const words = query.split(' ');
-    const prefix = [], other = [];
+    const exact = [], prefix = [], other = [];
     for (const item of items) {
-      if (item.search.startsWith(query)) {
-        prefix.push(item);
-        if (prefix.length === 8) break;
+      if (item.search === query) {
+        exact.push(item);
+        if (exact.length === 8) break;
+      } else if (item.search.startsWith(query)) {
+        if (prefix.length < 8) prefix.push(item);
       } else if (other.length < 8 && words.every(word => item.search.includes(word))) other.push(item);
     }
-    return prefix.concat(other).slice(0,8);
+    return exact.concat(prefix,other).slice(0,8);
   }
 
-  function bind(dialog, state, eligible, apply) {
-    let items, input = null, found = [], active = -1;
+  function withSharedTitles(personal, titles) {
+    const seen = new Set(personal.map(item => item.search));
+    const shared = [];
+    for (const title of titles) {
+      if (typeof title !== 'string') continue;
+      const search = normalize(title);
+      if (!search || seen.has(search)) continue;
+      seen.add(search);
+      shared.push({search,shared:true,details:{title:title.trim()}});
+    }
+    return personal.concat(shared);
+  }
+
+  function bind(dialog, state, eligible, apply, ctx) {
+    let items, input = null, found = [], active = -1, generation = 0, timer;
+    const owner = ctx?.user?.id;
+    const canReadShared = () => owner && !ctx.space?.id && ctx.isCurrentSpace?.() !== false &&
+      globalThis.JStore?.activeOwner?.() === owner;
     const list = document.createElement('div');
     list.id = 'activity-suggestions-' + (++nextListId);
     list.className = 'activity-suggestions';
@@ -51,6 +69,9 @@
     dialog.appendChild(list);
 
     function close() {
+      generation++;
+      clearTimeout(timer);
+      found = [];
       if (input) {
         input.setAttribute('aria-expanded','false');
         input.removeAttribute('aria-activedescendant');
@@ -85,36 +106,58 @@
       field.setAttribute('aria-expanded','false');
     }
 
-    function update(field) {
-      close();
-      if (!eligible(field) || !field.value.trim()) return;
-      items ??= history(typeof state === 'function' ? state() : state);
-      found = matches(items,field.value);
+    function render(results) {
+      const selected = found[active];
+      found = results;
+      active = selected ? found.indexOf(selected) : -1;
       if (!found.length) return;
-      input = field;
-      prepare(field);
       list.replaceChildren(...found.map((item,index) => {
         const option = document.createElement('div');
         option.id = list.id + '-' + index;
         option.dataset.indexOption = String(index);
         option.setAttribute('role','option');
-        option.setAttribute('aria-selected','false');
+        option.setAttribute('aria-selected',String(index === active));
         const name = document.createElement('strong'), details = document.createElement('small');
         name.textContent = item.details.title;
-        details.textContent = [item.goal,item.details.category,'Prioridad ' + item.details.priority.toLocaleLowerCase('es'),item.details.origin].join(' · ');
+        details.textContent = item.shared ? 'Actividad compartida con tu equipo' : [item.goal,item.details.category,'Prioridad ' + item.details.priority.toLocaleLowerCase('es'),item.details.origin].join(' · ');
         option.append(name,details);
         return option;
       }));
-      list.scrollTop = 0;
+      if (active < 0) {
+        list.scrollTop = 0;
+        input.removeAttribute('aria-activedescendant');
+      } else {
+        input.setAttribute('aria-activedescendant',list.children[active].id);
+      }
       list.hidden = false;
       input.setAttribute('aria-expanded','true');
       position();
     }
 
+    function update(field) {
+      close();
+      if (!eligible(field) || !field.value.trim()) return;
+      items ??= history(typeof state === 'function' ? state() : state);
+      input = field;
+      prepare(field);
+      const query = field.value, ticket = generation;
+      render(matches(items,query));
+      if (!canReadShared() || query.length > 256) return;
+      timer = setTimeout(async () => {
+        if (!canReadShared()) return;
+        let titles;
+        try { titles = await globalThis.JStore.suggestActivityTitles(owner,query); }
+        catch { return; } // El historial personal está disponible durante fallos de conexión.
+        if (ticket !== generation || input !== field || field.value !== query || !field.isConnected ||
+            !eligible(field) || !canReadShared() || !titles.length) return;
+        render(matches(withSharedTitles(items,titles),query));
+      },200);
+    }
+
     function choose(index) {
       const field = input, item = found[index];
       close();
-      if (field && item && eligible(field)) apply(field,item.details);
+      if (field && item && eligible(field) && (!item.shared || canReadShared())) apply(field,item.details);
     }
 
     dialog.addEventListener('focusin', event => {
@@ -136,6 +179,10 @@
     });
     dialog.addEventListener('keydown', event => {
       if (event.target !== input || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (list.hidden) {
+        if (['Tab','Enter','Escape'].includes(event.key)) close();
+        return;
+      }
       if (event.key === 'Escape') close();
       else if (event.key === 'Enter' && active >= 0) choose(active);
       else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -151,10 +198,16 @@
       event.stopImmediatePropagation();
     },true);
     dialog.addEventListener('scroll',event => { if (event.target !== list) position(); },true);
+    const onVisibility = () => { if (document.hidden) close(); };
+    document.addEventListener('visibilitychange',onVisibility);
+    window.addEventListener('workance:teams-changed',close);
     window.addEventListener('resize',position);
     window.visualViewport?.addEventListener('resize',position);
     window.visualViewport?.addEventListener('scroll',position);
     dialog.addEventListener('close',() => {
+      close();
+      document.removeEventListener('visibilitychange',onVisibility);
+      window.removeEventListener('workance:teams-changed',close);
       window.removeEventListener('resize',position);
       window.visualViewport?.removeEventListener('resize',position);
       window.visualViewport?.removeEventListener('scroll',position);
@@ -162,5 +215,5 @@
     return {close};
   }
 
-  globalThis.JActivitySuggest = {history,matches,bind};
+  globalThis.JActivitySuggest = {history,matches,withSharedTitles,bind};
 })();

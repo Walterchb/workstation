@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 global.window=global;
-require('../assets/ui');require('../assets/model');require('../assets/team-model');require('../assets/workgroups');
+require('../assets/ui');require('../assets/model');require('../assets/team-model');require('../assets/mentions');require('../assets/team-agenda');require('../assets/workgroups');
 
 const noop=()=>{};
 global.document={addEventListener:noop,removeEventListener:noop};
@@ -91,14 +91,17 @@ test('una revalidación luego de la baja retira el contenido del equipo y una re
   a.host.isConnected=false;
 });
 
-test('Detalle de equipo muestra las firmas previas de la actividad y admite nuevas actualizaciones solo en notas',async()=>{
-  const a=mount('admin'), originalDocument=global.document;
+function mockDialogs(t) {
+  const originalDocument=global.document;
   let box;
   function node() {
-    const children=new Map(), attributes=new Set();
+    const children=new Map(), attributes=new Set(),listeners=new Map();
     return {
       dataset:{},isConnected:true,childElementCount:0,innerHTML:'',
-      showModal:noop,addEventListener:noop,append:noop,
+      showModal() {this.open=true;},close() {this.open=false;this.isConnected=false;for (const listener of listeners.get('close') || []) listener();},
+      addEventListener(name,fn) {if (!listeners.has(name)) listeners.set(name,[]);listeners.get(name).push(fn);},
+      clickAction(action){for(const fn of listeners.get('click') || []) fn({target:{closest:()=>({dataset:{wgAction:action}})}});},
+      append:noop,remove:noop,
       setAttribute:name=>attributes.add(name),removeAttribute:name=>attributes.delete(name),hasAttribute:name=>attributes.has(name),
       querySelector(selector) {
         if (!children.has(selector)) children.set(selector,node());
@@ -106,19 +109,68 @@ test('Detalle de equipo muestra las firmas previas de la actividad y admite nuev
       }
     };
   }
-  try {
-    global.document={...originalDocument,createElement(){box=node();return box;},querySelector:()=>null,body:node()};
-    a.team.records[0].updates=[{authorName:'Ana',text:'Comentario histórico',createdAt:'2026-12-01T12:00:00Z'}];
-    for(const record of a.team.records) {
-      assert.equal(await JWorkgroups.openRecord(a.ctx,a.team.id,record.id),true);
-      const body=box.querySelector('.wg-body'), form=body.querySelector('[data-wg-thread]').innerHTML;
-      if(record.kind==='activity'){
-        assert.match(body.querySelector('.wg-focus').innerHTML,/Comentario histórico/);
-        assert.equal(form,'');
-        assert.equal(box.dataset.editDialog,undefined);
-      }else{
-        assert.match(form,/Añadir actualización/);assert.equal(box.dataset.editDialog,'');
-      }
-    }
-  } finally {global.document=originalDocument;}
+  global.document={...originalDocument,createElement(){box=node();return box;},querySelector:()=>null,body:node()};
+  t.after(()=>{global.document=originalDocument;});
+  return ()=>box;
+}
+
+test('la ficha de actividad distingue estado, Hecho, anotaciones y tiempo cerrado, y preserva la firma de cada actualización',async t=>{
+  const a=mount('admin'),current=mockDialogs(t);
+  const row=a.team.records[0], d=row.data;
+  d.status='Culminado'; d.done=false;d.context='Revisión con @Ana';d.comment='Se revisó <alcance>.\nFalta la firma.';
+  d.mentions=[{kind:'person',field:'context',id:'p1',label:'Ana',start:13,end:17}];
+  d.segments=[{start:'14:00',end:''},{start:'11:00',end:'12:10'},{start:'09:00',end:'09:30'}];
+  d.category='Finanzas';d.origin='Imprevista';d.priority='Alta';d.meeting=true;
+  row.updates=[{authorName:'Luis',text:'Segundo & último',createdAt:'2026-12-02T09:00:00-05:00'},
+    {authorName:'Ana',text:'Primero',createdAt:'2026-12-02T13:30:00Z'}];
+  a.team.related=[{id:'b',kind:'activity',data:{title:'Seguimiento',date:'2026-12-03'}}];
+  assert.equal(await JWorkgroups.openRecord(a.ctx,a.team.id,row.id),true);
+  const box=current(),body=box.querySelector('.wg-body'),html=body.querySelector('.wg-focus').innerHTML;
+  assert.equal(box.dataset.wgKind,'activity');
+  assert.equal(box.querySelector('h2').textContent,d.title);
+  assert.match(html,/Analista A/);assert.match(html,/Bono &amp; 2/);assert.match(html,/Mercado &amp; Tasas/);
+  assert.match(html,/data-status="Culminado"/);assert.match(html,/aria-checked="false"/);
+  assert.match(html,/<mark [^>]*data-mention-kind="person"[^>]*>@Ana<\/mark>/);
+  assert.match(html,/Se revisó &lt;alcance&gt;\.\nFalta la firma\./);
+  for (const fact of ['Finanzas','Imprevista','Alta','Reunión','1 h 40 min','Sin cierre']) assert.ok(html.includes(fact),fact);
+  assert.ok(html.indexOf('09:30')<html.indexOf('12:10') && html.indexOf('12:10')<html.indexOf('14:00'));
+  assert.ok(html.indexOf('Primero')<html.indexOf('Segundo &amp; último'));assert.match(html,/Actualizaciones firmadas/);
+  assert.match(html,/data-wg-action="record" value="b"/);
+  assert.equal(body.querySelector('[data-wg-thread]').innerHTML,'');assert.equal(box.dataset.editDialog,undefined);
+  assert.doesNotMatch(html,/<(?:select|input|textarea)\b|data-wg-action="unlink"/);box.close();
+});
+
+test('sin horario y sin cierre tienen significados distintos, y una nota conserva su formulario',async t=>{
+  const a=mount(),current=mockDialogs(t),row=a.team.records[0];
+  for(const [segments,text,absent] of [[[],'Sin horario','Tramos registrados'],[[{start:'10:05',end:''}],'Sin tramos cerrados','0 min']]) {
+    row.data.segments=segments;
+    assert.equal(await JWorkgroups.openRecord(a.ctx,a.team.id,row.id),true);
+    const box=current(),html=box.querySelector('.wg-body').querySelector('.wg-focus').innerHTML;
+    assert.ok(html.includes(text));assert.ok(!html.includes(absent));assert.match(html,/Sin comentario registrado/);
+    assert.match(html,/Hecho<\/dt><dd>Sin registrar/);box.close();
+  }
+  const note=a.team.records[1];
+  assert.equal(await JWorkgroups.openRecord(a.ctx,a.team.id,note.id),true);
+  const box=current(),body=box.querySelector('.wg-body');
+  assert.equal(box.dataset.wgKind,'note');assert.equal(box.dataset.editDialog,'');
+  assert.match(body.querySelector('[data-wg-thread]').innerHTML,/Añadir actualización/);
+  assert.doesNotMatch(body.querySelector('.wg-focus').innerHTML,/Tramos registrados|wg-record-overview/);box.close();
+});
+
+test('el detalle vuelve a comprobar el permiso para desvincular antes de la acción y se cierra tras el éxito',async t=>{
+  const a=mount(),current=mockDialogs(t),row=a.team.records[0],calls=[];
+  let permitted=true;
+  window.JTeamUnlink={canRecord:()=>permitted,canGoal:()=>permitted,
+    record:(ctx,teamId,entry,closed)=>{calls.push(['activity',teamId,entry.id]);closed();},
+    goal:(ctx,teamId,id,closed)=>{calls.push(['goal',teamId,id]);closed();}};
+  t.after(()=>{delete window.JTeamUnlink;});
+  for(const [kind,open,id] of [['activity',JWorkgroups.openRecord,row.id],['goal',JWorkgroups.openGoal,'g']]) {
+    assert.equal(await open(a.ctx,a.team.id,id),true);
+    const box=current(),panel=box.querySelector('.wg-body').querySelector('.wg-focus');
+    assert.match(panel.innerHTML,/data-wg-action="unlink"/);
+    permitted=false;panel.clickAction('unlink');assert.equal(box.open,true);
+    permitted=true;panel.clickAction('unlink');assert.equal(box.open,false);
+    assert.deepEqual(calls.at(-1),[kind,a.team.id,id]);
+  }
+  assert.equal(calls.length,2);
 });

@@ -260,18 +260,23 @@
 .jd-field-start, .jd-field-end, .jd-field-duration { font-weight: 670; font-variant-numeric: tabular-nums; }
 .jd-field-start .jd-field-value, .jd-field-end .jd-field-value, .jd-field-duration .jd-field-value { white-space: nowrap; }
 .jd-field-status { padding: 0 3px; }
-.jd-status-input:not([multiple]) {
+.jd-status-input:not([multiple]), .jd-status-readonly {
   display: block; width: 100%; max-width: 113px; min-height: 0; height: 17px; margin: 0;
   border: 1px solid #adc3bb; border-radius: 0; padding: 0 15px 0 4px;
   background-color: #f4f8f4; background-position: right 2px center; background-size: 11px; color: #35584b;
   font: inherit; font-size: .6875rem; font-weight: 660; line-height: 1.05; cursor: pointer;
 }
-.jd-status-input:has(option:checked[value="Pendiente"]) { color: #455967; border-color: #bfcdd3; background-color: #f4f6f8; }
-.jd-status-input:has(option:checked[value="En proceso"]) { color: #724911; border-color: #dabd8b; background-color: #fff3d9; }
-.jd-status-input:has(option:checked[value="Culminado"]) { color: #235c3e; border-color: #a4c6af; background-color: #eef8ee; }
+.jd-status-input:has(option:checked[value="Pendiente"]), .jd-status-readonly[data-status="Pendiente"] { color: #455967; border-color: #bfcdd3; background-color: #f4f6f8; }
+.jd-status-input:has(option:checked[value="En proceso"]), .jd-status-readonly[data-status="En proceso"] { color: #724911; border-color: #dabd8b; background-color: #fff3d9; }
+.jd-status-input:has(option:checked[value="Culminado"]), .jd-status-readonly[data-status="Culminado"] { color: #235c3e; border-color: #a4c6af; background-color: #eef8ee; }
+.jd-status-readonly { display: flex; align-items: center; padding-right: 4px; cursor: default; }
 .jd-field-done { display: flex; justify-content: center; padding: 0 1px; }
 .jd-done { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 18px; cursor:pointer; }
 .jd-done input { width: 13px; height: 13px; margin: 0; accent-color: #147769; cursor: pointer; }
+.jd-done-readonly { display: inline-grid; grid-template-columns: 13px; place-content: center; place-items: center; cursor: default; }
+.jd-done-readonly::before { grid-area: 1/1; content: ""; box-sizing: border-box; width: 13px; height: 13px; border: 1px solid #767676; border-radius: 2px; background: white; }
+.jd-done-readonly[aria-checked="true"]::before { border-color: #147769; background: #147769; }
+.jd-done-readonly[aria-checked="true"]::after { grid-area: 1/1; content: ""; box-sizing: border-box; width: 4px; height: 8px; margin-top: -2px; border: solid white; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .jd-event-open { box-shadow: inset 3px 0 var(--event-accent,#147769),inset 0 -1px #649b8b; }
 .jd-event-goal { display: none; position: absolute; bottom: 3px; left: var(--jd-title-inset); max-width: calc(100% - 22px); gap: 4px; align-items: center; color: #516b76; font-size: .6875rem; line-height: 1.25; }
 .jd-event-goal span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -23,7 +23,7 @@ function openAgenda(space) {
     context:'',comment:'',segments:[],goalId:'a',...extra});
   const state = {goals:[{id:'a',title:'Uno'},{id:'b',title:'Dos'}],tasks:[
     entry('con-hora',{segments:[{start:'09:00',end:'09:15'},{start:'11:00',end:'11:30'}]}),
-    entry('sin-hora',{goalId:'b',status:'En proceso'}),entry('tarea-planificada',{origin:'Planificada'}),
+    entry('sin-hora',{goalId:'b',status:'En proceso',done:true}),entry('tarea-planificada',{origin:'Planificada',status:'Culminado'}),
     entry('almuerzo',{kind:'space',goalId:''}),entry('dia-siguiente',{date:'2026-05-12'})
   ]};
   const ctx = {date,state,space,user:{id:'uno'},icon:()=>'',render:()=>env.JAgenda.render(el,{...ctx})};
@@ -98,4 +98,19 @@ test('La agenda de equipo ofrece filtros y abre detalles sin ningún control de 
   personal.mode('list');
   assert.match(personal.html(),/data-edit-day/);
   assert.match(personal.html(),/data-jd-field="status"/);
+});
+
+test('Lista de equipo conserva los tres distintivos de estado y el check Hecho accesible y estático',()=>{
+  const team=openAgenda({id:'mesa'});
+  team.mode('list');
+  assert.match(team.html(),/<span class="jd-status-readonly" data-status="Pendiente">Pendiente<\/span>/);
+  assert.match(team.html(),/<span class="jd-status-readonly" data-status="En proceso">En proceso<\/span>/);
+  assert.match(team.html(),/<span class="jd-status-readonly" data-status="Culminado">Culminado<\/span>/);
+  assert.match(team.html(),/role="checkbox" aria-readonly="true" aria-checked="true" aria-label="Hecho: sin-hora"/);
+  assert.match(team.html(),/role="checkbox" aria-readonly="true" aria-checked="false" aria-label="Hecho: con-hora, tramo 1"/);
+  assert.doesNotMatch(team.html(),/data-jd-field=/);
+  const personal=openAgenda({id:''});
+  personal.mode('list');
+  assert.match(personal.html(),/<select class="jd-status-input" data-jd-field="status"/);
+  assert.match(personal.html(),/<input type="checkbox" data-jd-field="done"[^>]*aria-label="Hecho: sin-hora" checked/);
 });

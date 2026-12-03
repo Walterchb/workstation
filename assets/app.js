@@ -231,7 +231,10 @@
     if ((source.teamId || '')!==currentSpace().id) {notify('La cita corresponde a otro espacio.');return;}
     const ctx=getContext();
     // Al consultar desde un formulario, la referencia se lee encima del borrador.
-    if (overDialog) ctx.canEdit=()=>false;
+    if (overDialog) {
+      ctx.canEdit=()=>false;
+      ctx.requestLinkEdit=null;
+    }
     if (source.teamId) {
       if (source.type === 'event') return window.JSpaceOrganizer.openEvent(source.id,ctx);
       if (source.type === 'goal') return window.JWorkgroups.openGoal(ctx,source.teamId,source.id);
@@ -276,6 +279,13 @@
     const day=date, page=view, space=currentSpace(), version=window.JSpaces.version(), user=session?.user;
     const isCurrentSpace=()=>space.id===currentSpace().id && version===window.JSpaces.version() && user===session?.user && session?.mode==='cloud';
     return {state,user,date:day,space,isCurrentSpace,isCurrentPage:()=>isCurrentSpace() && view===page && date===day,canEdit:()=>isCurrentSpace() && mobileEdit.canEdit(),setDate,mutate:change=>isCurrentSpace()?mutate(change):Promise.resolve(false),refreshPersonal,toast:notify,render,icon,navigate,openSearch,openSearchTask:space.id?id=>window.JWorkgroups.openRecord(getContext(),space.id,id):openSearchTask,
+      requestLinkEdit:resume=>{
+        if (!isCurrentSpace() || mobileEdit.canEdit()) return;
+        mobileEdit.toggle(()=>{
+          render();
+          if (isCurrentSpace() && mobileEdit.canEdit()) resume?.();
+        });
+      },
       openSearchNote:space.id?id=>window.JWorkgroups.openRecord(getContext(),space.id,id):openSearchNote,
       openCalendarEvent:space.id?id=>window.JSpaceOrganizer.openEvent(id,getContext()):openCalendarEvent,openChatSource,askChat,
       updateTaskField:(id,field,value)=>updateTaskField(day,id,field,value),
@@ -806,7 +816,7 @@
     if(!document.hidden && button && state) refreshBell();
   });
   window.addEventListener('workance:teams-changed',event=>{
-    if (state && ['move_note','profile'].includes(event.detail?.action)) void refreshPersonal();
+    if (state && ['move_note','profile','unlink'].includes(event.detail?.action)) void refreshPersonal();
   });
   document.addEventListener('close',()=>{ if (personalRefreshPending && state) void refreshPersonal(); },true);
   window.addEventListener('hashchange',()=>{

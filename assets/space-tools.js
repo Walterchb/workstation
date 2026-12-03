@@ -32,7 +32,7 @@
     box.className='jsearch-dialog'; box.setAttribute('aria-labelledby','ws-search-title');
     box.innerHTML='<header><div><h2 id="ws-search-title">Buscar en '+esc(ctx.space.name)+'</h2></div><button type="button" class="icon-btn" aria-label="Cerrar">'+icon('x',16)+'</button></header>'+
       '<div class="jsearch-tools"><label class="jsearch-input">'+icon('search',17)+'<input type="search" aria-label="Buscar en el espacio" placeholder="Actividad, objetivo, nota o evento…" autocomplete="off" autofocus></label></div>'+
-      '<div class="jsearch-list"><p role="status"></p><ul aria-label="Resultados"></ul></div>';
+      '<div class="jsearch-list"><p class="jsearch-status" role="status" aria-live="polite"></p><ul aria-label="Resultados"></ul></div>';
     const input=box.querySelector('input'), list=box.querySelector('ul'), status=box.querySelector('[role=status]');
     let timer, sequence=0, rows=[];
     function draw() {
@@ -48,7 +48,12 @@
             ...result.goals.map(g=>({id:g.id,title:g.title,kind:'Objetivo'})),
             ...cal.events.map(e=>({id:e.id,title:e.title,kind:e.kind==='meeting'?'Reunión':'Evento',detail:e.startDate}))];
           status.textContent=rows.length?'Resultados del equipo':'Sin coincidencias.';
-          list.innerHTML=rows.map((r,i)=>'<li><button type="button" data-row="'+i+'"><b>'+esc(r.title)+'</b><small>'+esc([r.kind,r.detail].filter(Boolean).join(' · '))+'</small></button></li>').join('');
+          list.innerHTML=rows.map((row,i)=>{
+            const symbol=row.kind==='Nota'?'file-text':row.kind==='Objetivo'?'target':row.kind==='Actividad'?'list':'calendar-days';
+            return '<li><button type="button" class="jsearch-result" data-row="'+i+'"><span class="jsearch-kind'+(row.kind==='Nota'?' notes':'')+'">'+icon(symbol,17)+'</span>'+
+              '<span class="jsearch-copy"><small>'+esc([row.kind,row.detail].filter(Boolean).join(' · '))+'</small><strong>'+esc(row.title)+'</strong></span>'+
+              '<span class="jsearch-arrow">'+icon('arrow-right',16)+'</span></button></li>';
+          }).join('');
         }catch(error){if(box.open && ticket===sequence)status.textContent=error.message;}
       },220);
     }

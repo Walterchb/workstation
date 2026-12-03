@@ -164,8 +164,8 @@
         field => field === fields.title && fields.kind.value !== 'space' && !busy && ctx.canEdit?.() !== false,
         (_, details) => {
           for (const [key,value] of Object.entries(details)) fields[key].value = value;
-          selectedGoalChanged();
-        });
+          if (Object.hasOwn(details,'goalId')) selectedGoalChanged();
+        },ctx);
     }
     fields.kind.value = activity.kind || 'activity';
     fields.kind.addEventListener('change',() => {

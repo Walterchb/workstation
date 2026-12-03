@@ -89,6 +89,10 @@ function screen(state) {
   }
   return {
     get html() { return el.innerHTML; },
+    showShared(goal,tasks) {
+      controls.clear();
+      insights.renderSharedGoalHistory(el,goal,tasks,{...ctx,space:{id:'equipo'},canEdit:()=>true});
+    },
     rows() {
       return [...el.innerHTML.matchAll(/<tr\b[^>]*data-goal-row="([^"]+)"[^>]*>([\s\S]*?)<\/tr>/g)];
     },
@@ -361,4 +365,31 @@ test('Una cita sobre un formulario muestra la referencia guardada sin navegar ni
     if (before) global.document=before;
     else delete global.document;
   }
+});
+
+test('Equipo usa el historial de Personal y abre el registro de su autor en modo lectura',t=>{
+  const view=screen(fixture()), target=goal('meta');
+  const data={goalId:target.id,title:'Conciliación',date:'2023-02-06'};
+  const rows=[
+    {...data,id:'tarde',segments:[{start:'12:00',end:'12:20'}],workspaceAuthor:'DÍAZ, ANA',context:'',comment:'Validado'},
+    {...data,id:'temprano',segments:[{start:'09:00',end:'09:20'}],workspaceAuthor:'CRUZ, JOSÉ',context:'Cotejar saldos'},
+    {...data,id:'sin-horas',segments:[],comment:'Pendiente de programar'}
+  ];
+  const calls=[];
+  const before=globalThis.JWorkgroups;
+  globalThis.JWorkgroups={openRecord:(_ctx,team,id)=>calls.push([team,id])};
+  t.after(()=>{if(before) globalThis.JWorkgroups=before; else delete globalThis.JWorkgroups;});
+  view.showShared(target,rows);
+  assert.match(view.html,/class="ji-activity-group"/);
+  assert.match(view.html,/2 registros/);
+  assert.doesNotMatch(view.html,/data-share-goal-history|data-goal-detail/);
+  const timeline=view.timeline('meta','conciliación');
+  assert.match(timeline,/class="ji-log-evidence"/);
+  assert.ok(timeline.indexOf('CRUZ, JOSÉ')<timeline.indexOf('DÍAZ, ANA'));
+  assert.match(timeline,/Cotejar saldos/);
+  assert.match(timeline,/Sin comentario/);
+  assert.match(timeline,/data-wsa-record="tarde"/);
+  assert.doesNotMatch(timeline,/sin-horas|Pendiente de programar/);
+  view.openRecord('meta','tarde');
+  assert.deepEqual(calls,[['equipo','tarde']]);
 });

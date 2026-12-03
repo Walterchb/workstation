@@ -57,3 +57,27 @@ test('Reutilizar ofrece reuniones y distingue una actividad homónima; el autoco
   assert.equal(Object.hasOwn(onlyMeeting,'meeting'),false);
   assert.equal(matches(history(state),'Comité')[0].details.title,'Comité extraordinario');
 });
+
+test('En personal, cada título de equipos aporta solo el título y el historial propio tiene preferencia', () => {
+  const state = model.empty();
+  state.tasks = [model.task({title:'Revisión   de contratos',priority:'Alta'})];
+  const personal = history(state);
+  const result = JActivitySuggest.withSharedTitles(personal,[
+    'revision de CONTRATOS','Revisión de riesgo','revision DE  riesgo',null,{title:'Dato no válido'}
+  ]);
+  assert.equal(result.length,2);
+  const [own,shared] = matches(result,'revision de');
+  assert.equal(own,personal[0]);
+  assert.deepEqual(shared.details,{title:'Revisión de riesgo'});
+  assert.equal(shared.shared,true);
+  const draft = {context:'Mi contexto',comment:'Mi avance',segments:[{start:'08:00',end:'08:30'}],goalId:'mio',priority:'Baja'};
+  assert.deepEqual({...draft,...shared.details},{...draft,title:'Revisión de riesgo'});
+  assert.equal(personal.length,1);
+});
+
+test('La coincidencia exacta de un equipo aparece aunque haya ocho prefijos personales', () => {
+  const state = model.empty();
+  state.tasks = Array.from({length:8},(_,i) => model.task({title:'Cierre de reporte '+i}));
+  const items = JActivitySuggest.withSharedTitles(history(state),['Cierre']);
+  assert.deepEqual(matches(items,'cierre')[0].details,{title:'Cierre'});
+});

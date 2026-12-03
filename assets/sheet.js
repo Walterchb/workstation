@@ -251,7 +251,7 @@
       finishEdit();
       readCell(cell);
       if (panel === 'details') drawPanel();
-    });
+    },ctx);
 
     const rowForCell = cell => draft.rows[Number(cell.closest('tr[data-index]').dataset.index)];
     const mentions = window.JMentions.bind(dialog,{
