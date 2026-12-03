@@ -232,15 +232,20 @@
 .jchat :is(button, select, a, [tabindex="0"]):focus-visible, [data-jchat-widget] button:focus-visible { outline: 2px solid #176eaa; outline-offset: 2px; }
 
 .jchat-widget-launcher {
-  position: fixed; z-index: 11; right: max(20px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
+  position: fixed; z-index: 11; right: max(20px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom), calc(var(--jchat-covered, 0px) + 8px));
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px;
   border: 1px solid #171b21; border-radius: 24px; color: #fff; background: var(--sidebar-surface);
   box-shadow: 0 4px 12px #171b212e, 0 0 0 3px #ffffffb3; font-size: .84rem; font-weight: 750;
   transition: border-color .15s, box-shadow .15s;
 }
 .jchat-widget-launcher:hover { border-color: #596470; box-shadow: 0 5px 14px #171b2142, 0 0 0 3px #fff; }
-body:has(dialog[open], .rail.is-open) .jchat-widget-launcher { visibility: hidden; }
-body:has([data-jchat-widget]:not([hidden])):not(:has(dialog[open], .rail.is-open)) .notices:not(:empty) { bottom: max(73px, calc(env(safe-area-inset-bottom) + 58px)); }
+body:has(.rail.is-open) .jchat-widget-launcher { z-index: 18; }
+body:not(:has(.rail.is-open)) [data-jchat-widget] > .jchat-widget-launcher[data-on-chat-page],
+.jchat-widget-launcher[aria-expanded="true"] { display: none; }
+dialog[open] > .jchat-widget-launcher { z-index: 25; }
+dialog[open] > .jchat-widget-launcher:focus-visible { outline: 2px solid #176eaa; outline-offset: 2px; }
+dialog:is(.jsheet,.je-dialog)[open] > .jchat-widget-launcher { bottom: max(78px,calc(env(safe-area-inset-bottom) + 66px),calc(var(--jchat-covered, 0px) + 8px)); }
+body:has([data-jchat-widget] > .jchat-widget-launcher:not([data-on-chat-page])) .notices:not(:empty) { bottom: max(73px, calc(env(safe-area-inset-bottom) + 58px)); }
 .jchat-widget-dialog {
   position: fixed; inset: auto max(18px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) auto;
   width: min(432px, calc(100vw - 32px)); height: min(670px, calc(100dvh - 42px));
@@ -249,6 +254,10 @@ body:has([data-jchat-widget]:not([hidden])):not(:has(dialog[open], .rail.is-open
   background: #fff; color: var(--ink); box-shadow: 0 16px 55px #171b2138, 0 2px 8px #171b2118;
 }
 .jchat-widget-dialog[open] { display: flex; flex-direction: column; }
+.jchat-widget-dialog[data-expanded] {
+  inset: 0; margin: auto; width: min(920px,calc(100vw - 16px)); height: calc(100dvh - 24px);
+}
+.jchat-widget-icon[aria-pressed="true"] svg { transform: rotate(180deg); }
 .jchat-widget-dialog::backdrop { background: #171b2124; backdrop-filter: none; }
 .jchat-widget-head {
   display: flex; flex: none; align-items: center; gap: 10px; min-height: 54px; padding: 9px 12px 9px 15px;
@@ -321,7 +330,7 @@ html:has(.jchat-widget-dialog[open]) { overflow: hidden; }
   .jchat-footer { padding-bottom: 9px; }
   .jchat-compose textarea { font-size: 1rem; }
   .jchat-compact { --chat-pad: 13px; gap: 0; }
-  .jchat-widget-launcher { right: max(13px, env(safe-area-inset-right)); bottom: max(13px, env(safe-area-inset-bottom)); }
+  .jchat-widget-launcher { right: max(13px, env(safe-area-inset-right)); bottom: max(13px, env(safe-area-inset-bottom),calc(var(--jchat-covered, 0px) + 8px)); }
   .jchat-widget-dialog { width: calc(100vw - 16px); inset: auto max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) auto; max-width: calc(100vw - 16px); }
 }
 @media (max-height: 520px) {
@@ -331,6 +340,9 @@ html:has(.jchat-widget-dialog[open]) { overflow: hidden; }
   .jchat-compact .jchat-compose { padding-block: 4px; }
 }
 @media (prefers-reduced-motion: reduce) { .jchat-wait i { animation: none; } }
+.jchat-widget-dialog[data-keyboard][open] {
+  top: auto; bottom: calc(var(--jchat-covered) + 6px); margin-block: 0; max-height: calc(var(--jchat-visible-height) - 12px);
+}
 @media print { [data-jchat-widget], .jchat-widget-dialog, .jchat-widget-launcher { display: none !important; } }
 
 @media (prefers-reduced-motion: no-preference) {

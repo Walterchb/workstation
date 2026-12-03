@@ -78,12 +78,14 @@
     (title || board.querySelector('[data-jn-add]'))?.focus();
   }
 
+  let dialogNumber=0;
   function createDialog(title, content, actions, ctx, returnId, readOnly=false) {
     const dialog = document.createElement('dialog');
     dialog.className = 'jn-dialog';
     dialog.setAttribute(readOnly ? 'data-record-detail' : 'data-edit-dialog','');
-    dialog.setAttribute('aria-labelledby', 'jn-dialog-title');
-    dialog.innerHTML = '<form><header><h2 id="jn-dialog-title">' + esc(title) + '</h2>' +
+    const titleId='jn-dialog-title-'+(++dialogNumber);
+    dialog.setAttribute('aria-labelledby', titleId);
+    dialog.innerHTML = '<form><header><h2 id="'+titleId+'">' + esc(title) + '</h2>' +
       '<button class="icon-btn" type="button" data-close aria-label="Cerrar">' + icon('x',18) + '</button></header>' +
       '<div class="jn-fields">' + content + '</div>' + (actions ? '<footer>' + actions + '</footer>' : '') + '</form>';
     const form = dialog.querySelector('form');

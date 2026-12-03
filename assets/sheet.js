@@ -724,14 +724,14 @@
         segment ? '¿Quitar el tramo ' + (selectedSegment+1) + ' de la fila ' + (selected+1) + '?' : 'Tienes cambios sin guardar. ¿Descartar la edición de esta jornada?';
       btn('discard').textContent = actionName;
       btn('keep').textContent = several ? 'Conservar filas' : remove ? 'Conservar fila' : 'Seguir editando';
-      for (const node of [$('.jsheet-head'),$('.jsheet-command'),$('.jsheet-tools'),$('.jsheet-guide'),extra,scroll]) node.inert = true;
+      for (const node of [$('.jsheet-head'),$('.jsheet-tools'),$('.jsheet-guide'),extra,scroll]) node.inert = true;
       btn('keep').focus();
     }
 
     function hideConfirm() {
       pending = ''; removal=null;
       confirm.hidden = true; footer.hidden = false;
-      for (const node of [$('.jsheet-head'),$('.jsheet-command'),$('.jsheet-tools'),$('.jsheet-guide'),extra,scroll]) node.inert = false;
+      for (const node of [$('.jsheet-head'),$('.jsheet-tools'),$('.jsheet-guide'),extra,scroll]) node.inert = false;
     }
 
     function requestClose() {

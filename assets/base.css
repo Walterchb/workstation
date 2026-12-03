@@ -319,6 +319,6 @@ dialog::backdrop{background:#09263b65;backdrop-filter:blur(2px)}
 .mobile-edit-dialog>div,.mobile-draft-guard>div{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
 .mobile-edit-dialog .btn,.mobile-draft-guard .btn{min-height:42px}
 dialog[data-draft-frozen]{width:min(380px,calc(100% - 28px));height:auto;max-height:90dvh;padding:0}
-dialog[data-draft-frozen]>:not(.mobile-draft-guard){display:none!important}
+dialog[data-draft-frozen]>:not(.mobile-draft-guard,[data-chat-launcher]){display:none!important}
 .mobile-draft-guard{background:#fff;padding:18px}
 @media print{.mobile-edit-toggle{display:none!important}}

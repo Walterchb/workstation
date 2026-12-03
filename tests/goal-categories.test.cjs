@@ -329,3 +329,36 @@ test('Abrir registro muestra todos los campos en lectura, vincula la mención y 
     else delete global.document;
   }
 });
+
+test('Una cita sobre un formulario muestra la referencia guardada sin navegar ni abrir otro editor', () => {
+  const state=fixture();
+  const objective=state.goals[0];
+  objective.description='Plan aprobado <2026>';
+  state.tasks.push(model.task({id:'pausa',kind:'space',title:'Almuerzo',comment:'Comentario registrado',segments:[]}));
+  const original=structuredClone(state);
+  const boxes=[],messages=[];
+  const before=global.document;
+  global.document={
+    createElement() {
+      return {setAttribute(){},showModal(){this.open=true;},addEventListener(){},
+        querySelector(){return {addEventListener(){},focus(){}};}};
+    },
+    body:{appendChild(box){boxes.push(box);}}
+  };
+  const ctx={state,icon:()=>'',toast:message=>messages.push(message)};
+  try {
+    insights.openCitedDetail({type:'goal',id:objective.id},ctx);
+    insights.openCitedDetail({type:'space',id:'pausa'},ctx);
+    insights.openCitedDetail({type:'task',id:'eliminada'},ctx);
+    assert.equal(boxes.length,2);
+    assert.ok(boxes.every(box=>box.open && !/<(?:form|input|select|textarea)\b/i.test(box.innerHTML)));
+    assert.match(boxes[0].innerHTML,/Plan aprobado &lt;2026&gt;/);
+    assert.match(boxes[1].innerHTML,/Espacio sin objetivo/);
+    assert.match(boxes[1].innerHTML,/Comentario registrado/);
+    assert.deepEqual(messages,['El registro ya no está disponible.']);
+    assert.deepEqual(state,original);
+  } finally {
+    if (before) global.document=before;
+    else delete global.document;
+  }
+});

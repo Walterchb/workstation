@@ -20,7 +20,7 @@
   function freeze(dialog,refresh) {
     if (frozen.has(dialog)) return;
     const focus = dialog.contains(document.activeElement) ? document.activeElement : null;
-    const children = [...dialog.children].filter(child=>!child.inert);
+    const children = [...dialog.children].filter(child=>!child.inert && !child.hasAttribute('data-chat-launcher'));
     for (const child of children) child.inert = true;
     const guard = document.createElement('section');
     guard.className = 'mobile-draft-guard';

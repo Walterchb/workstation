@@ -226,13 +226,24 @@
     window.JWorkCalendar.openEvent(id,getContext());
   }
 
-  function openChatSource(source) {
-    if(!state || !source || typeof source.id!=='string')return;
+  function openChatSource(source,{overDialog=false}={}) {
+    if(!state || session?.mode!=='cloud' || !source || typeof source.id!=='string')return;
     if ((source.teamId || '')!==currentSpace().id) {notify('La cita corresponde a otro espacio.');return;}
+    const ctx=getContext();
+    // Al consultar desde un formulario, la referencia se lee encima del borrador.
+    if (overDialog) ctx.canEdit=()=>false;
     if (source.teamId) {
-      if (source.type === 'event') return window.JSpaceOrganizer.openEvent(source.id,getContext());
-      if (source.type === 'goal') return window.JWorkgroups.openGoal(getContext(),source.teamId,source.id);
-      return window.JWorkgroups.openRecord(getContext(),source.teamId,source.recordId || source.id);
+      if (source.type === 'event') return window.JSpaceOrganizer.openEvent(source.id,ctx);
+      if (source.type === 'goal') return window.JWorkgroups.openGoal(ctx,source.teamId,source.id);
+      return window.JWorkgroups.openRecord(ctx,source.teamId,source.recordId || source.id);
+    }
+    if (overDialog) {
+      if (source.type==='note') return window.JNotes.open(source.id,ctx);
+      if (source.type==='event') {
+        if (!window.JCalendarModel.events(state).some(event=>event.id===source.id)) return notify('El evento ya no está disponible.');
+        return window.JWorkCalendar.openEvent(source.id,ctx);
+      }
+      return window.JInsights.openCitedDetail(source,ctx);
     }
     switch(source.type) {
       case 'task':

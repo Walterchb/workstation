@@ -896,36 +896,60 @@
     }).join('');
   }
 
-  function openRecord(record,goal,ctx,trigger) {
+  let detailNumber=0;
+  function showReadOnlyDetail(title,kind,date,body,ctx,trigger,recordId) {
     const dialog = document.createElement('dialog');
+    const heading='ji-record-title-'+(++detailNumber);
     dialog.className = 'ji-dialog ji-record-detail';
-    dialog.setAttribute('data-goal-record-detail',record.id);
-    dialog.setAttribute('aria-labelledby','ji-record-title');
-    const fields = [
-      ['Objetivo general',goal.title],['Categoría',record.category],['Estado',record.status],
-      ['Hecho',record.done ? 'Sí' : 'No'],['Prioridad',record.priority],['Origen',record.origin],
-      ['Reunión',record.meeting === true ? 'Sí' : 'No']
-    ];
-    const segments = [...record.segments].sort((a,b) => a.start.localeCompare(b.start)).map(({start,end}) =>
-      `<tr><td>${esc(start)}</td><td>${esc(end || 'Sin cierre')}</td><td>${end ? esc(formatTime(model().minutes({segments:[{start,end}]}))) : '—'}</td></tr>`).join('');
-    dialog.innerHTML = `<header><div><span>Detalle del registro</span><h2 id="ji-record-title">${esc(record.title)}</h2>
-      <time datetime="${esc(record.date)}">${esc(model().formatDate(record.date))}</time></div>
+    if (recordId) dialog.setAttribute('data-goal-record-detail',recordId);
+    dialog.setAttribute('aria-labelledby',heading);
+    dialog.innerHTML = `<header><div><span>${esc(kind)}</span><h2 id="${heading}">${esc(title)}</h2>
+      ${date ? '<time datetime="'+esc(date)+'">'+esc(model().formatDate(date))+'</time>' : ''}</div>
       <button class="icon-btn" type="button" data-close-record aria-label="Cerrar detalle">${ctx.icon('x',18)}</button></header>
-      <div class="ji-record-body"><dl class="ji-record-facts">${fields.map(([name,value]) => '<div><dt>'+name+'</dt><dd>'+esc(value)+'</dd></div>').join('')}</dl>
-      <dl class="ji-record-text"><div><dt>Contexto</dt><dd>${annotation(record,'context')}</dd></div>
-      <div><dt>Comentario</dt><dd>${annotation(record,'comment')}</dd></div></dl>
-      <table class="ji-record-times"><caption>Tramos registrados</caption><thead><tr><th scope="col">Inicio</th><th scope="col">Cierre</th><th scope="col">Duración</th></tr></thead>
-      <tbody>${segments}</tbody><tfoot><tr><th scope="row" colspan="2">Total de tramos con cierre</th><td>${esc(formatTime(model().minutes(record)))}</td></tr></tfoot></table>
-      <p class="ji-record-id">ID del registro · ${esc(record.id)}</p></div>`;
+      <div class="ji-record-body">${body}</div>`;
     document.body.appendChild(dialog);
     const close = dialog.querySelector('[data-close-record]');
     close.addEventListener('click',() => dialog.close());
     dialog.addEventListener('close',() => {
       dialog.remove();
-      if (trigger.isConnected) trigger.focus({preventScroll:true});
+      if (trigger?.isConnected) trigger.focus({preventScroll:true});
     },{once:true});
     dialog.showModal();
     close.focus({preventScroll:true});
+  }
+
+  function openRecord(record,goal,ctx,trigger) {
+    const fields = record.kind==='space' ? [['Tipo','Espacio sin objetivo'],['Estado',record.status]] : [
+      ['Objetivo general',goal?.title || 'Sin objetivo'],['Categoría',record.category],['Estado',record.status],
+      ['Hecho',record.done ? 'Sí' : 'No'],['Prioridad',record.priority],['Origen',record.origin],
+      ['Reunión',record.meeting === true ? 'Sí' : 'No']
+    ];
+    const segments = [...record.segments].sort((a,b) => a.start.localeCompare(b.start)).map(({start,end}) =>
+      `<tr><td>${esc(start)}</td><td>${esc(end || 'Sin cierre')}</td><td>${end ? esc(formatTime(model().minutes({segments:[{start,end}]}))) : '—'}</td></tr>`).join('');
+    const body = `<dl class="ji-record-facts">${fields.map(([name,value]) => '<div><dt>'+name+'</dt><dd>'+esc(value)+'</dd></div>').join('')}</dl>
+      <dl class="ji-record-text"><div><dt>Contexto</dt><dd>${annotation(record,'context')}</dd></div>
+      <div><dt>Comentario</dt><dd>${annotation(record,'comment')}</dd></div></dl>
+      <table class="ji-record-times"><caption>Tramos registrados</caption><thead><tr><th scope="col">Inicio</th><th scope="col">Cierre</th><th scope="col">Duración</th></tr></thead>
+      <tbody>${segments}</tbody><tfoot><tr><th scope="row" colspan="2">Total de tramos con cierre</th><td>${esc(formatTime(model().minutes(record)))}</td></tr></tfoot></table>
+      <p class="ji-record-id">ID del registro · ${esc(record.id)}</p>`;
+    showReadOnlyDetail(record.title,'Detalle del registro',record.date,body,ctx,trigger,record.id);
+  }
+
+  function openCitedDetail(source,ctx) {
+    if (source.type==='goal') {
+      const entry=goalDirectory(ctx.state).entries.get(source.id);
+      if (!entry) return ctx.toast('El objetivo ya no está disponible.');
+      const {goal,group,minutes}=entry;
+      const fields=[['Estado',goal.status],['Categoría',group.title],['Tiempo registrado',formatTime(minutes)]];
+      const text=[['Descripción',goal.description],['Resultado',goal.result],['Fecha del resultado',goal.achievedOn && shortDate(goal.achievedOn,true)]];
+      const rows=pairs=>pairs.filter(([,value])=>value).map(([key,value])=>'<div><dt>'+key+'</dt><dd>'+esc(value)+'</dd></div>').join('');
+      const body='<dl class="ji-record-facts">'+rows(fields)+'</dl><dl class="ji-record-text">'+rows(text)+'</dl>';
+      return showReadOnlyDetail(goal.title,'Objetivo general','',body,ctx);
+    }
+    if (source.type!=='task' && source.type!=='space') return;
+    const record=ctx.state.tasks.find(row=>row.id===source.id);
+    if (!record) return ctx.toast('El registro ya no está disponible.');
+    openRecord(record,ctx.state.goals.find(goal=>goal.id===record.goalId),ctx);
   }
 
   function activityBrowser(entry, ctx, inDirectory) {
@@ -1213,6 +1237,7 @@
   }
 
   window.JInsights = {
+    openCitedDetail,
     chatPeriod: getRange,
     prefetchAnalysis(ctx) {
       const anchor=filters.lastDate && filters.lastDate!==ctx.date ? ctx.date : filters.anchor || ctx.date;
