@@ -276,7 +276,8 @@ test('El estado registrado más reciente admite cierres y reaperturas; el check 
     {date:model.shiftDate(today,1), status:'Pendiente',segments:[]},
     {date:today, status:'Culminado',done:false,segments:[]},
     {date:model.shiftDate(today,-1), status:'En proceso',done:true},
-    {date:model.shiftDate(today,-2), status:'Pendiente'}
+    {date:model.shiftDate(today,-2), status:'Pendiente'},
+    {date:today, status:'Pendiente',segments:[]}
   ];
   assert.match(checkHistory(rows).view.html,/data-status="Culminado"/);
   rows[1].status = 'En proceso';
@@ -296,6 +297,37 @@ test('El cierre sin horario actualiza el resumen sin añadir una fecha ni una fi
   assert.match(timeline,/data-history-record="avance"/);
   assert.match(timeline,/Revisamos la primera versión/);
   assert.doesNotMatch(timeline,/data-history-record="cierre"|2023-01-03|Confirmación final enviada/);
+});
+
+test('El pendiente sin horario cuenta como plan aunque coexista con trabajo o sea el último registro de otra jornada', () => {
+  const morning = {segments:[{start:'09:00',end:'09:30'}],status:'En proceso'};
+  const later = {segments:[{start:'10:00',end:'10:55'}],status:'En proceso'};
+  const plan = {segments:[],status:'Pendiente'};
+  for (const rows of [[morning,later,plan],[plan,later,morning]]) {
+    const {view,timeline} = checkHistory(rows);
+    assert.match(view.html,/data-status="En proceso"/);
+    assert.match(view.html,/1 actividad · 3 registros/);
+    assert.match(view.html,/>1 h 25 min</);
+    assert.equal((timeline.match(/data-history-record=/g) || []).length,2);
+  }
+  const {view} = checkHistory([
+    {...later,status:'Culminado'}, {...plan,date:'2023-01-03'}, {...plan,date:'2023-01-04'}
+  ]);
+  assert.match(view.html,/data-status="Culminado"/);
+  assert.match(view.html,/<time datetime="2023-01-04">/);
+});
+
+test('Una planificación posterior conserva la fecha del desacuerdo real entre los estados de ejecución', () => {
+  const {view} = checkHistory([
+    {status:'Culminado',date:'2023-01-17'},
+    {status:'En proceso',segments:[],date:'2023-01-17'},
+    {status:'Pendiente',segments:[],date:'2023-01-21'}
+  ]);
+  assert.match(view.html,/data-status="Por confirmar"/);
+  assert.match(view.html,/<time datetime="2023-01-21">/);
+  const note = view.html.match(/<p class="ji-status-note">([\s\S]*?)<\/p>/)?.[1] || '';
+  assert.match(note,/\b17\b/);
+  assert.doesNotMatch(note,/\b21\b/);
 });
 
 test('Un estado explícito de hoy es vigente antes de su hora, pero un pendiente futuro no anticipa una reapertura ni suma dedicación', t => {
@@ -324,7 +356,7 @@ test('Al retomar un registro, su último tramo determina la secuencia de estados
   const middle = {status:'En proceso',segments:[{start:'10:00',end:'12:00'}]};
   assert.match(checkHistory([first,middle]).view.html,/data-status="Culminado"/);
   assert.match(checkHistory([middle,first]).view.html,/data-status="Culminado"/);
-  for (const later of [{segments:[]},{segments:[{start:'12:00',end:'12:15'}]},{segments:[{start:'11:00',end:'12:15'}]}]) {
+  for (const later of [{segments:[{start:'12:00',end:'12:15'}]},{segments:[{start:'11:00',end:'12:15'}]}]) {
     const history = checkHistory([first,{...later,status:'Pendiente'}]);
     assert.match(history.view.html,/data-status="Por confirmar"/);
     assert.match(history.view.html,/estados distintos/);
@@ -471,9 +503,9 @@ test('Equipo usa el historial de Personal y abre el registro de su autor en modo
   const view=screen(fixture()), target=goal('meta');
   const data={goalId:target.id,title:'Conciliación',date:'2023-02-06'};
   const rows=[
-    {...data,id:'tarde',segments:[{start:'12:00',end:'12:20'}],workspaceAuthor:'DÍAZ, ANA',context:'',comment:'Validado'},
-    {...data,id:'temprano',segments:[{start:'09:00',end:'09:20'}],workspaceAuthor:'CRUZ, JOSÉ',context:'Cotejar saldos'},
-    {...data,id:'sin-horas',segments:[],comment:'Pendiente de programar'}
+    {...data,id:'tarde',status:'Culminado',segments:[{start:'12:00',end:'12:20'}],workspaceAuthor:'DÍAZ, ANA',context:'',comment:'Validado'},
+    {...data,id:'temprano',status:'En proceso',segments:[{start:'09:00',end:'09:20'}],workspaceAuthor:'CRUZ, JOSÉ',context:'Cotejar saldos'},
+    {...data,id:'sin-horas',status:'Pendiente',segments:[],comment:'Pendiente de programar'}
   ];
   const calls=[];
   const before=globalThis.JWorkgroups;
@@ -482,6 +514,7 @@ test('Equipo usa el historial de Personal y abre el registro de su autor en modo
   view.showShared(target,rows);
   assert.match(view.html,/class="ji-activity-group"/);
   assert.match(view.html,/3 registros/);
+  assert.match(view.html,/data-status="Culminado"/);
   assert.doesNotMatch(view.html,/data-share-goal-history|data-goal-detail/);
   const timeline=view.timeline('meta','conciliación');
   assert.match(timeline,/class="ji-log-evidence"/);

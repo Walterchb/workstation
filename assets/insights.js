@@ -802,14 +802,15 @@
   const openActivities = new Map();
 
   function activityStatusAtCutoff(group) {
-    if (!group.latest) return 'Programada';
-    const day = group.latest.slice(0,10);
-    const rows = group.records.filter(row => row.record.date === day && (row.statusSegment || !row.segments.length));
-    const lastStart = group.latest.slice(11);
+    const latest = group.records.reduce((last,row) => row.statusStamp > last ? row.statusStamp : last, '');
+    if (!latest) return {label:group.latest ? 'Pendiente' : 'Programada'};
+    const day = latest.slice(0,10);
+    const rows = group.records.filter(row => row.statusStamp.startsWith(day));
+    const lastStart = latest.slice(11);
     // Tramos superpuestos o filas sin hora pueden corresponder a la última actualización.
     const candidates = rows.filter(({statusSegment:segment}) => !segment || !segment.end || segment.end > lastStart || segment.start === lastStart);
     const states = new Set(candidates.map(({record}) => model().statuses.includes(record.status) ? record.status : 'Sin estado'));
-    return states.size === 1 ? states.values().next().value : 'Por confirmar';
+    return {label:states.size === 1 ? states.values().next().value : 'Por confirmar', day};
   }
 
   function goalDirectory(state) {
@@ -841,16 +842,19 @@
       // Un avance o cierre anotado hoy ya es vigente aunque todavía no llegue su primer tramo.
       const reportedToday = task.date === today && (task.status === 'En proceso' || task.status === 'Culminado');
       const statusSegment = started || (reportedToday ? segments[0] : undefined);
-      activity.records.push({record:task, segments, statusSegment});
+      let stamp = '';
+      if (statusSegment) stamp = task.date + ' ' + statusSegment.start;
+      else if (!segments.length && task.date <= today) stamp = task.date;
+      // Un pendiente sin horario cuenta como registro del plan, pero no actualiza el estado.
+      const statusStamp = !segments.length && task.status === 'Pendiente' ? '' : stamp;
+      activity.records.push({record:task, segments, statusSegment, statusStamp});
+      if (stamp > activity.latest) activity.latest = stamp;
       activity.minutes += minutes;
       if (!segments.length) {
         activity.unscheduled++;
-        if (task.date <= today && task.date > activity.latest) activity.latest = task.date;
         if (task.date > today && (!activity.next || task.date < activity.next)) activity.next = task.date;
         continue;
       }
-      const stamp = statusSegment && task.date + ' ' + statusSegment.start;
-      if (stamp && stamp > activity.latest) activity.latest = stamp;
       const scheduled = segments.find(s => task.date + ' ' + s.start > cutoff);
       if (scheduled) {
         const stamp = task.date + ' ' + scheduled.start;
@@ -980,7 +984,7 @@
     const list = groups.map(group => {
       const opened = active?.has(group.key);
       const date = (group.latest || group.next).slice(0,10);
-      const status = activityStatusAtCutoff(group);
+      const {label:status, day:statusDay} = activityStatusAtCutoff(group);
       const time = group.unscheduled === group.records.length ? 'Sin horario' : esc(formatTime(group.minutes));
       const statusLabel = status === 'Programada' ? 'Solo hay registros futuros' : 'Estado según Actividades del día';
       const dateLabel = group.latest ? 'Último registro' : 'Próxima fecha';
@@ -990,7 +994,7 @@
         <span class="ji-activity-stat ji-stat-count"><span class="ji-stat-label jd-sr">Registros</span><span>${group.records.length}</span></span>
         <span class="ji-activity-stat ji-stat-time"><span class="ji-stat-label jd-sr">Dedicación</span><span>${time}</span></span>
         <span class="ji-activity-stat ji-stat-date"><span class="ji-stat-label${dateHeading==='Fecha'?'':' jd-sr'}">${dateLabel}</span><time datetime="${esc(date)}">${esc(shortDate(date,true))}</time></span></summary>
-        ${status==='Por confirmar'?'<p class="ji-status-note">Los registros del '+esc(shortDate(date,true))+' tienen estados distintos y sus horarios no permiten determinar cuál fue el último. Revisa esa jornada en Actividades para consultar sus estados.</p>':''}
+        ${status==='Por confirmar'?'<p class="ji-status-note">Los registros del '+esc(shortDate(statusDay,true))+' tienen estados distintos y sus horarios no permiten determinar cuál fue el último. Revisa esa jornada en Actividades para consultar sus estados.</p>':''}
         ${!ctx.space?.id && ctx.canEdit?.() !== false ? '<div class="ji-history-actions"><button type="button" class="wsa-history-share" data-rename-goal-activity="'+esc(group.key)+'">'+ctx.icon('pencil',14)+' Cambiar nombre</button><button type="button" class="wsa-history-share" data-share-goal-history="'+esc(group.key)+'">'+ctx.icon('team',14)+' Compartir esta actividad e historial</button></div>' : ''}
         <div class="ji-record-timeline">${opened ? recordTimeline(group,ctx) : ''}</div>
       </details>`;
