@@ -340,6 +340,9 @@
 .ji-activity-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-variant-numeric: tabular-nums; }
 .ji-activity-summary > span { white-space: nowrap; }
 .ji-activity-group[open] > summary { border-bottom: 1px solid var(--line); background: #f5f9f8; }
+.ji-history-actions { display: flex; flex-wrap: wrap; align-items: center; }
+.ji-history-actions button { display: inline-flex; gap: 5px; align-items: center; }
+.ji-activity-rename #ji-rename-scope { margin: 0; color: var(--muted); font-size: .85rem; line-height: 1.5; overflow-wrap: anywhere; }
 .ji-record-timeline { padding: 12px 16px 9px; }
 .ji-kpis.ji-goal-kpis { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .ji-kpis.ji-goal-kpis > .ji-metric:last-child { grid-column: auto; }
@@ -390,13 +393,13 @@
 .ji-record-detail { width: min(620px,calc(100% - 24px)); }
 .ji-record-detail > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
 .ji-record-detail > header > div { min-width: 0; }
-.ji-record-detail header span, .ji-record-detail time, .ji-record-detail dt, .ji-record-id { color: var(--muted); font-size: .8rem; }
+.ji-record-detail header span, .ji-record-detail header time, .ji-record-body dt, .ji-record-id { color: var(--muted); font-size: .8rem; }
 .ji-record-detail header h2 { margin: 4px 0; font-size: 1.2rem; overflow-wrap: anywhere; }
 .ji-record-detail header .icon-btn { flex: none; }
 .ji-record-body { padding: 16px 20px; }
 .ji-record-body dl { margin: 0 0 16px; }
 .ji-record-facts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px 16px; }
-.ji-record-detail dd { margin: 3px 0 0; font-size: .88rem; line-height: 1.5; overflow-wrap: anywhere; }
+.ji-record-body dd { margin: 3px 0 0; font-size: .88rem; line-height: 1.5; overflow-wrap: anywhere; }
 .ji-record-text { display: grid; gap: 12px; padding-block: 13px; border-block: 1px solid var(--line); }
 .ji-record-text dd { white-space: pre-wrap; }
 .ji-record-times { border-collapse: collapse; width: 100%; font-size: .83rem; font-variant-numeric: tabular-nums; }

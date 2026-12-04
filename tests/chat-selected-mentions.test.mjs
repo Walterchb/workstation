@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync} from 'node:fs';
 import {createHandler as modular} from '../supabase/functions/workhub-chat/index.ts';
 import {createHandler as editor} from '../instalacion/workhub-chat/index.ts';
 import {personalMention} from '../supabase/functions/workhub-chat/selected-mentions.mjs';
@@ -17,7 +19,7 @@ function run(handler,payload,openai,options={}) {
   const fn=handler({env:key=>env[key],now:()=>new Date(today+'T18:00:00Z'),fetch:async(url,init)=>{
     const body=init.body && JSON.parse(init.body);
     if (url.endsWith('/auth/v1/user')) return Response.json({id:member,role:'authenticated'});
-    if (url.endsWith('/jornada_leer')) {assert.equal(payload.team,undefined);return Response.json({document:doc,revision:1});}
+    if (url.endsWith('/jornada_leer')) {assert.equal(payload.team,undefined);return Response.json({document:options.document || doc,revision:1});}
     if (url.endsWith('/workance_space')) {
       assert.equal(init.headers.Authorization,'Bearer fixture');
       if (body.p_action==='meta') return Response.json(membership);
@@ -77,3 +79,49 @@ test('la herramienta de menciones pagina por índice sin abrir otro objetivo o t
   });
   assert.equal(res.status,200);assert.equal(round,2);
 });
+
+function groupFixture() {
+  const tasks=Array.from({length:13},(_,i)=>({id:'a'+String(i+1).padStart(2,'0'),
+    date:'2026-02-'+String(i+1).padStart(2,'0'),goalId:'first',title:i===0?'Revisión mensual':' REVISIO\u0301N  mensual ',
+    context:'Contexto privado de la fila',comment:'Avance '+(i+1),segments:[]}));
+  tasks.push({...tasks[0],id:'homonym',goalId:'second'}, {...tasks[0],id:'accent',title:'Revision mensual'},
+    {...tasks[0],id:'space',kind:'space'}, {...tasks[0],id:'unique',title:'Entrega'});
+  return {tasks,goals:[{id:'first',title:'Tesorería'},{id:'second',title:'Gerencia'}]};
+}
+test('el selector personal aplica la misma identidad que Objetivos antes de limitar coincidencias',async()=>{
+  const browser=vm.createContext({});
+  vm.runInContext('window=globalThis',browser);
+  for (const script of ['model.js','chat-reference-data.js']) {
+    vm.runInContext(readFileSync(new URL('../assets/'+script,import.meta.url),'utf8'),browser);
+  }
+  const ctx={user:{id:'demo'},state:groupFixture()};
+  const rows=await browser.JChatReferenceData.search({ctx,kind:'activity',query:'revision'});
+  assert.equal(rows.length,3);
+  assert.deepEqual([...rows].map(item=>item.detail).sort(),['','Gerencia','Tesorería']);
+  assert.equal(rows.find(row=>row.id==='group:a01').label,'Revisión mensual');
+  const single=await browser.JChatReferenceData.search({ctx,kind:'activity',query:'entrega'});
+  assert.equal(single[0].detail,'');
+  assert.doesNotMatch(JSON.stringify(rows),/Contexto privado|2026-02|Avance/);
+});
+test('la mención agrupada conserva su alcance por objetivo, título, período y paginación',()=>{
+  const document=groupFixture(),ref={kind:'activity',id:'group:a01'};
+  const opts={scope:'tasks',today,period:{from:'2026-02-02',to:'2026-02-12'},offset:0};
+  const first=personalMention(document,ref,opts), next=personalMention(document,ref,{...opts,offset:first.records.length});
+  assert.equal(first.total,11);
+  assert.deepEqual([...first.records,...next.records].map(r=>r.id),Array.from({length:11},(_,i)=>'a'+String(12-i).padStart(2,'0')));
+  for (const task of document.tasks) if (/^a\d+$/.test(task.id)) task.title='Título corregido';
+  assert.equal(personalMention(document,ref,opts).label,'Título corregido');
+  assert.equal(personalMention(document,ref,opts).total,11);
+  assert.equal(personalMention(document,{kind:'activity',id:'group:missing'},opts),undefined);
+  assert.equal(personalMention(document,ref,{...opts,scope:'notes'}),undefined);
+});
+for (const [format,handler] of [['modular',modular],['panel',editor]]) {
+  test(format+' recupera más de una jornada al consultar una actividad sin confundir objetivos',async()=>{
+    const response=await run(handler,{message:'¿Cómo evolucionó //Revisión mensual?',mentions:[{kind:'activity',id:'group:a01'}]},body=>{
+      const prompt=JSON.stringify(body.input); assert.match(prompt,/Avance 13/);assert.match(prompt,/Avance 12/);
+      assert.match(prompt,/totalRegistros.{1,6}13/); return done('El último avance corresponde a la jornada 13 [1].');
+    },{document:groupFixture()});
+    assert.equal(response.status,200);
+    assert.deepEqual((await response.json()).sources.map(s=>s.id),['a13']);
+  });
+}

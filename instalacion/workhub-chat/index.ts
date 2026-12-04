@@ -1159,15 +1159,24 @@ const { personalMention } = (() => {
 // Resuelve la selección por ID en el documento autorizado de este turno.
 
 
+const mentionActivityKey = title => String(title || '').normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('es-PE');
+
 function personalMention(document,ref,{scope,today,period,offset}) {
   const {kind,id}=ref, tasks=scope==='tasks' || scope==='all', goals=scope==='goals' || scope==='all';
   const query={...period,offset,order:'desc'}, directory=document.team || {};
   let label, detail='', result, objective;
   if (kind==='activity' && tasks) {
-    const task=document.tasks.find(r=>r.id===id && r.kind!=='space');
+    const grouped=id.startsWith('group:'), anchor=grouped?id.slice(6):id;
+    const task=document.tasks.find(r=>r.id===anchor && r.kind!=='space');
     if (!task) return;
     label=task.title;
-    result=queryWorkspace(document,{...query,type:'task',id,detail:false},scope,today);
+    if (grouped) {
+      const titleKey=mentionActivityKey(task.title), goalId=task.goalId || '';
+      const rows=document.tasks.filter(r=>r.kind!=='space' && (r.goalId || '')===goalId && mentionActivityKey(r.title)===titleKey);
+      result=queryWorkspace({...document,tasks:rows},{...query,type:'task'},scope,today);
+    } else {
+      result=queryWorkspace(document,{...query,type:'task',id},scope,today);
+    }
   } else if (kind==='person' && tasks) {
     const person=directory.people?.find(r=>r.id===id && !r.archived);
     const area=person && directory.areas?.find(r=>r.id===person.areaId && !r.archived);
@@ -1936,7 +1945,7 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
                 return citeRecord({...planningAppointment(r),type:r.type,id:r.id,title:r.title,date:r.date});
               }
               return citeRecord(r);
-            }),siguiente:offset+limit<item.total?offset+limit:null};
+            }),siguiente:rows.length && offset+rows.length<item.total?offset+rows.length:null};
         });
       }
       const mentionTool={type:'function',name:'leer_mencion',strict:true,
@@ -1979,7 +1988,7 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
             headers:{Authorization:'Bearer '+aiKey,'Content-Type':'application/json'},signal,redirect:'error',
             body:JSON.stringify({model,...(streamRound?{stream:true}:{}),store:false,include:['reasoning.encrypted_content'],input,
               instructions:(team?teamInstructions(today):instructions(scope,today,!!activePlan))+
-                (mentions.length?' Para las menciones elegidas usa los registros recuperados por identidad. Si hay nombres iguales conserva su distinción. Si una selección dejó de estar disponible, indícalo sin sustituirla por un homónimo. Usa leer_mencion para el período pedido o para continuar la página de la selección. Nunca confundas una persona mencionada con autor o responsable sin evidencia.':''),tools:[team?teamTool:searchTool,...(mentions.length?[mentionTool]:[])],parallel_tool_calls:false,
+                (mentions.length?' Para las menciones elegidas usa los registros recuperados por identidad. Si hay nombres iguales conserva su distinción. Si una selección dejó de estar disponible, indícalo sin sustituirla por un homónimo. Una mención de actividad agrupa registros por título y objetivo. Explica la evolución según sus fechas y comentarios sin inferir que todos representan una sola entrega. Usa leer_mencion para el período pedido o para continuar la página de la selección. Nunca confundas una persona mencionada con autor o responsable sin evidencia.':''),tools:[team?teamTool:searchTool,...(mentions.length?[mentionTool]:[])],parallel_tool_calls:false,
               tool_choice:round===0?plan.firstChoice:round===plan.rounds-1?'none':'auto',max_output_tokens:plan.outputTokens})
           }).catch(()=>{throw providerError();});
           if(!res.ok) {

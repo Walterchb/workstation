@@ -168,22 +168,27 @@
     return Math.floor(minutes/60) + ":" + String(minutes%60).padStart(2,"0");
   }
 
-  function taskFields(task,entry,place) {
+  function taskControls(task,entry,place) {
     const attrs = identity(task,entry,place);
     const description = task.title + (entry ? ", tramo " + entry.index : "");
     const taskName = esc(description);
+    const shared = Boolean(current?.ctx.space?.id);
+    const disabled = fieldsDisabled();
+    const readonly = shared && window.JTeamAgenda.readonlyFields(task,description);
+    const status = shared ? readonly.status : '<select class="jd-status-input" data-jd-field="status" ' + attrs + ' aria-label="Estado de ' + taskName + '"' + (disabled ? ' disabled' : '') + '>' +
+      model.statuses.map(value => '<option value="' + esc(value) + '"' + (value === task.status ? ' selected' : '') + '>' + esc(value) + '</option>').join("") + '</select>';
+    const done = shared ? readonly.done : `<label class="jd-done"><input type="checkbox" data-jd-field="done" ${attrs} aria-label="Hecho: ${taskName}" ${task.done ? "checked" : ""} ${disabled ? "disabled" : ""}>${place === "detail" ? '<span class="wr-done-yes" aria-hidden="true">Sí</span><span class="wr-done-no" aria-hidden="true">No</span>' : ""}</label>`;
+    return {status,done};
+  }
+
+  function taskFields(task,entry,place) {
+    const {status,done} = taskControls(task,entry,place);
     const values = {
       comments:task.comment || "—",
       start:entry?.segment.start || "—",
       end:entry ? entry.segment.end || (entry.live ? "En curso" : "Sin cierre") : "—",
       duration:entry && (entry.segment.end || entry.live) ? durationLabel(entry.end-entry.start) : "—"
     };
-    const shared = Boolean(current?.ctx.space?.id);
-    const disabled = fieldsDisabled();
-    const readonly = shared && window.JTeamAgenda.readonlyFields(task,description);
-    const status = shared ? readonly.status : '<select class="jd-status-input" data-jd-field="status" ' + attrs + ' aria-label="Estado de ' + taskName + '"' + (disabled ? ' disabled' : '') + '>' +
-      model.statuses.map(value => '<option value="' + esc(value) + '"' + (value === task.status ? ' selected' : '') + '>' + esc(value) + '</option>').join("") + '</select>';
-    const done = shared ? readonly.done : `<label class="jd-done"><input type="checkbox" data-jd-field="done" ${attrs} aria-label="Hecho: ${taskName}" ${task.done ? "checked" : ""} ${disabled ? "disabled" : ""}></label>`;
     return '<div class="jd-event-fields">' + headers.map(([key,label]) => {
       const content = key === "status" ? status : key === "done" ? done :
         `<span class="jd-field-value" title="${esc(values[key])}">${key === "comments" && task.comment ? window.JMentions.render(task,"comment") : esc(values[key])}</span>`;
@@ -407,15 +412,15 @@
     const index = Number(detail.key.segment);
     const entry = index ? entries.find(item => item.task.id === detail.key.id && item.index === index) : null;
     if (ctx.date !== detail.anchorDate || !task || (index && !entry)) { closeDetail(); return; }
-    const goal = goals.get(task.goalId);
-    const meta = [mode === "week" || task.date !== ctx.date ? model.formatDate(task.date,{weekday:"short",day:"numeric",month:"short"}) : "",entry ? entryRange(entry) : "Sin horario",entry?.count > 1 ? "Tramo " + entry.index + " de " + entry.count : "",task.kind === "space" ? spaceGroup.title : goal?.title,task.kind === "space" ? "" : task.origin].filter(Boolean);
+    const body = window.JActivityDetail.personal(task,ctx,{
+      controls:taskControls(task,entry,"detail"),selectedStart:entry?.segment.start,
+      live:entry?.live ? {start:entry.segment.start,minutes:entry.end-entry.start} : null
+    });
     const dialog = detail.dialog;
     const focused = dialog.contains(document.activeElement) ? document.activeElement : null;
     const key = focused?.dataset.jdField ? {...focused.dataset,field:focused.dataset.jdField} : null;
-    dialog.setAttribute("style",taskPaint(task,goals));
-    dialog.innerHTML = `<header class="jd-detail-heading"><h2 id="jd-detail-title">${esc(task.title)}</h2><button type="button" class="jd-detail-close icon-btn" aria-label="Cerrar detalle">${ctx.icon("x",17)}</button></header>
-      <div class="jd-detail-sub">${meta.map(value=>"<span>"+esc(value)+"</span>").join(" · ")}</div>
-      <p class="jd-detail-context">${task.context ? window.JMentions.render(task,"context") : "Sin contexto registrado."}</p>${taskFields(task,entry,"detail")}
+    dialog.innerHTML = `<header class="jd-detail-heading"><div><span>${task.kind === "space" ? "Detalle del espacio" : "Detalle de la actividad"}</span><h2 id="jd-detail-title">${esc(task.title)}</h2></div><button type="button" class="jd-detail-close icon-btn" aria-label="Cerrar detalle">${ctx.icon("x",17)}</button></header>
+      <div class="wr-record-body">${body}</div>
       <div class="jd-detail-actions">${mode === "week" ? '<button type="button" class="btn" data-from-week>Abrir jornada</button>' : ""}
       <button type="button" class="btn" data-edit-this ${fieldsDisabled() ? "disabled" : ""}>${ctx.icon("pencil",15)} Editar ${task.kind === "space" ? "espacio" : "actividad"}</button></div>`;
     dialog.querySelector(".jd-detail-close").onclick = closeDetail;

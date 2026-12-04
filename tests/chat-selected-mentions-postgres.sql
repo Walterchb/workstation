@@ -27,7 +27,11 @@ begin
  rows:=public.workance_chat_mentions('resolve',args||jsonb_build_object('mentions',jsonb_build_array(one)));
  if rows#>>'{0,total}'<>'1' or rows#>>'{0,references,0,id}'<>'44000000-0000-4000-8000-000000000001' then raise exception 'Contacto homónimo mezclado: %',rows; end if;
  rows:=public.workance_chat_mentions('search',args||'{"kind":"activity","query":"revision"}');
- if jsonb_array_length(rows)<>2 or rows#>>'{0,id}'<>'44000000-0000-4000-8000-000000000002' then raise exception 'No distingue dos actividades: %',rows; end if;
+ if jsonb_array_length(rows)<>1 or rows#>>'{0,id}'<>'group:44000000-0000-4000-8000-000000000001' or rows#>>'{0,detail}'<>'' then raise exception 'Actividad única incorrecta: %',rows; end if;
+ rows:=public.workance_chat_mentions('resolve',args||'{"mentions":[{"kind":"activity","id":"group:44000000-0000-4000-8000-000000000001"}]}');
+ if rows#>>'{0,total}'<>'2' or rows#>>'{0,references,0,id}'<>'44000000-0000-4000-8000-000000000002' then raise exception 'No incluye la continuidad: %',rows; end if;
+ rows:=public.workance_chat_mentions('resolve',args||'{"mentions":[{"kind":"activity","id":"44000000-0000-4000-8000-000000000001"}]}');
+ if rows#>>'{0,total}'<>'1' then raise exception 'Referencia antigua cambió: %',rows; end if;
  rows:=public.workance_chat_mentions('resolve',args||'{"memberId":"11000000-0000-4000-8000-000000000002","mentions":[{"kind":"activity","id":"44000000-0000-4000-8000-000000000001"}]}');
  if rows<>'[]' then raise exception 'Perspectiva ajena'; end if;
  rows:=public.workance_chat_mentions('resolve',args||'{"from":"2026-11-02","mentions":[{"kind":"goal","id":"33000000-0000-4000-8000-000000000001"}]}');
@@ -44,5 +48,28 @@ do $$ begin
  if public.workance_chat_mentions('resolve','{"teamId":"22000000-0000-4000-8000-000000000001","mentions":[{"kind":"person","id":"contact:11000000-0000-4000-8000-000000000001:p"}]}')<>'[]' then
  raise exception 'Contacto retirado sigue disponible'; end if;
  if has_function_privilege('anon','public.workance_chat_mentions(text,jsonb)','execute') then raise exception 'Acceso anónimo'; end if;
+end $$;
+reset role;
+insert into workance_private.goals(team_id,id,title) values('22000000-0000-4000-8000-000000000001','33000000-0000-4000-8000-000000000002','Auditoría');
+insert into workance_private.records(team_id,goal_id,author_id,author_name,kind,source_id,data)
+select '22000000-0000-4000-8000-000000000001',('33000000-0000-4000-8000-00000000000'||case when i=12 then 2 else 1 end)::uuid,
+ '11000000-0000-4000-8000-000000000001','Autor','activity','prueba'||i,
+ jsonb_build_object('title',case when i=13 then 'Revision' else U&'\00A0REVISIO\0301N  ' end,
+ 'date','2026-11-'||lpad(i::text,2,'0'),'kind',case when i=14 then 'space' else 'activity' end)
+from generate_series(3,14) i;
+set local role authenticated;
+do $$
+declare args jsonb:='{"teamId":"22000000-0000-4000-8000-000000000001"}'; rows jsonb;
+ ref jsonb:='{"mentions":[{"kind":"activity","id":"group:44000000-0000-4000-8000-000000000001"}]}';
+begin
+ rows:=public.workance_chat_mentions('search',args||'{"kind":"activity","query":"revision"}');
+ if jsonb_array_length(rows)<>3 or not (rows @> '[{"detail":"Gerencia"},{"detail":"Auditoría"},{"detail":""}]') then
+   raise exception 'Homónimos o tildes mezclados: %',rows; end if;
+ rows:=public.workance_chat_mentions('resolve',args||ref||'{"from":"2026-11-03","to":"2026-11-10","offset":6}');
+ if rows#>>'{0,total}'<>'8' or jsonb_array_length(rows#>'{0,references}')<>2 then raise exception 'Paginación y fechas: %',rows; end if;
+ rows:=public.workance_chat_mentions('resolve',args||ref||'{"memberId":"11000000-0000-4000-8000-000000000001"}');
+ if rows#>>'{0,total}'<>'10' then raise exception 'Ámbito de integrante: %',rows; end if;
+ rows:=public.workance_chat_mentions('resolve',args||ref||'{"memberId":"11000000-0000-4000-8000-000000000002"}');
+ if rows<>'[]' then raise exception 'Ancla ajena al integrante'; end if;
 end $$;
 rollback;

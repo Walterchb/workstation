@@ -6,6 +6,8 @@ global.window = globalThis;
 require('../assets/ui');
 require('../assets/model');
 require('../assets/mentions');
+require('../assets/team-agenda');
+require('../assets/activity-detail');
 require('../assets/insights');
 
 const model = globalThis.JModel;
@@ -323,7 +325,7 @@ test('Abrir registro muestra todos los campos en lectura, vincula la mención y 
     const trigger=view.openRecord('pruebas','sesión');
     assert.ok(dialog.open && close.focused);
     for (const name of ['Conciliación','pruebas','Control de gestión','En proceso','Alta','Imprevista','2 de enero',
-      '08:20','09:00','Sin cierre','20 min','ID del registro · sesión','Hecho</dt><dd>No','Reunión</dt><dd>Sí',
+      '08:20','09:00','Sin cierre','20 min','ID del registro · sesión','aria-checked="false"','Tipo</dt><dd>Reunión',
       'data-mention-kind="person"','Segunda línea &lt;registro&gt;']) assert.ok(dialog.innerHTML.includes(name),name);
     assert.doesNotMatch(dialog.innerHTML,/<(?:form|textarea|input|select)\b|Editar|Guardar|contenteditable/i);
     events.get('button:click')();

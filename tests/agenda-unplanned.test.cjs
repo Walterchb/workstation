@@ -4,11 +4,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function openAgenda(space) {
+function openAgenda(space,editable=true) {
   const date = '2026-05-11';
   const env = {document:{addEventListener() {}}, Intl, Date};
   env.window = env;
-  for (const name of ['model','ui','team-agenda','agenda']) {
+  for (const name of ['model','ui','team-agenda','mentions','activity-detail','agenda']) {
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets',name+'.js'),'utf8'),env);
   }
   env.JTimeline = {track:()=>'', bind() {}};
@@ -26,11 +26,21 @@ function openAgenda(space) {
     entry('sin-hora',{goalId:'b',status:'En proceso',done:true}),entry('tarea-planificada',{origin:'Planificada',status:'Culminado'}),
     entry('almuerzo',{kind:'space',goalId:''}),entry('dia-siguiente',{date:'2026-05-12'})
   ]};
-  const ctx = {date,state,space,user:{id:'uno'},icon:()=>'',render:()=>env.JAgenda.render(el,{...ctx})};
+  const ctx = {date,state,space,canEdit:()=>editable,user:{id:'uno'},icon:()=>'',render:()=>env.JAgenda.render(el,{...ctx})};
   ctx.render();
   const modeHost = {querySelector:()=>({}),querySelectorAll:()=>[]};
   env.JAgenda.renderModes(modeHost,ctx);
   return {
+    detail(id,segment=0) {
+      const close={focus(){}};
+      const dialog={setAttribute(){},addEventListener(){},contains:()=>false,showModal(){},
+        querySelector:key=>key==='[data-from-week]'?null:close};
+      env.document.createElement=()=>dialog;
+      env.document.body={append(){}};
+      const button={matches:s=>s==='[data-jd-detail]',dataset:{id,segment:String(segment),place:'list'}};
+      handlers.click({target:{closest:()=>button}});
+      return dialog.innerHTML;
+    },
     html:()=>el.innerHTML,
     ids:()=>Array.from(el.innerHTML.matchAll(/data-jd-detail data-id="([^"]+)"/g),m=>m[1]),
     toggle:()=>handlers.click({target:{closest:()=>({matches:s=>s==='[data-jd-unplanned]'})}}),
@@ -113,4 +123,25 @@ test('Lista de equipo conserva los tres distintivos de estado y el check Hecho a
   personal.mode('list');
   assert.match(personal.html(),/<select class="jd-status-input" data-jd-field="status"/);
   assert.match(personal.html(),/<input type="checkbox" data-jd-field="done"[^>]*aria-label="Hecho: sin-hora" checked/);
+});
+
+
+test('la ficha personal muestra el tramo elegido, los demás tramos, el total y los controles según el permiso',()=>{
+  const personal=openAgenda();
+  personal.mode('list');
+  const html=personal.detail('con-hora',2);
+  assert.match(html,/<tr aria-current="true"><td>11:00<small[^>]*>Tramo 2 de 2/);
+  assert.match(html,/Total de tramos con cierre<\/th><td>45 min/);
+  assert.match(html,/class="wg-record-evidence"/);
+  assert.match(html,/data-jd-field="status" data-id="con-hora" data-segment="2" data-place="detail"/);
+  assert.match(html,/data-jd-field="done"/);
+  assert.match(html,/data-edit-this/);
+  assert.doesNotMatch(html,/<(?:select|input|button)[^>]* disabled/);
+  const read=openAgenda(undefined,false);
+  const locked=read.detail('sin-hora');
+  assert.match(locked,/Sin horario/);
+  assert.match(locked,/<select[^>]*data-jd-field="status"[^>]*disabled/);
+  assert.match(locked,/<input[^>]*data-jd-field="done"[^>]*disabled/);
+  assert.match(locked,/<button[^>]*data-edit-this disabled/);
+  assert.doesNotMatch(locked,/Tramos registrados/);
 });

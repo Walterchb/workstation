@@ -749,7 +749,7 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
                 return citeRecord({...planningAppointment(r),type:r.type,id:r.id,title:r.title,date:r.date});
               }
               return citeRecord(r);
-            }),siguiente:offset+limit<item.total?offset+limit:null};
+            }),siguiente:rows.length && offset+rows.length<item.total?offset+rows.length:null};
         });
       }
       const mentionTool={type:'function',name:'leer_mencion',strict:true,
@@ -792,7 +792,7 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
             headers:{Authorization:'Bearer '+aiKey,'Content-Type':'application/json'},signal,redirect:'error',
             body:JSON.stringify({model,...(streamRound?{stream:true}:{}),store:false,include:['reasoning.encrypted_content'],input,
               instructions:(team?teamInstructions(today):instructions(scope,today,!!activePlan))+
-                (mentions.length?' Para las menciones elegidas usa los registros recuperados por identidad. Si hay nombres iguales conserva su distinción. Si una selección dejó de estar disponible, indícalo sin sustituirla por un homónimo. Usa leer_mencion para el período pedido o para continuar la página de la selección. Nunca confundas una persona mencionada con autor o responsable sin evidencia.':''),tools:[team?teamTool:searchTool,...(mentions.length?[mentionTool]:[])],parallel_tool_calls:false,
+                (mentions.length?' Para las menciones elegidas usa los registros recuperados por identidad. Si hay nombres iguales conserva su distinción. Si una selección dejó de estar disponible, indícalo sin sustituirla por un homónimo. Una mención de actividad agrupa registros por título y objetivo. Explica la evolución según sus fechas y comentarios sin inferir que todos representan una sola entrega. Usa leer_mencion para el período pedido o para continuar la página de la selección. Nunca confundas una persona mencionada con autor o responsable sin evidencia.':''),tools:[team?teamTool:searchTool,...(mentions.length?[mentionTool]:[])],parallel_tool_calls:false,
               tool_choice:round===0?plan.firstChoice:round===plan.rounds-1?'none':'auto',max_output_tokens:plan.outputTokens})
           }).catch(()=>{throw providerError();});
           if(!res.ok) {

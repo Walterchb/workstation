@@ -173,6 +173,26 @@
     else delete activity.meeting;
   }
 
+  function activityTitleKey(title) {
+    return title.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es-PE');
+  }
+
+  function goalActivityRecords(state, goalId, key) {
+    return state.tasks.filter(row => row.kind !== 'space' && row.goalId === goalId && activityTitleKey(row.title) === key);
+  }
+
+  function renameGoalActivity(state, goalId, sourceKey, newTitle, expectedIds) {
+    const title = newTitle.trim();
+    requireValue(hasText(title), 'Escribe un nombre para la actividad.');
+    const records = goalActivityRecords(state,goalId,sourceKey);
+    requireValue(records.length > 0 && records.length === expectedIds.size && records.every(row => expectedIds.has(row.id)),
+      'El historial cambió. Cierra esta ventana y vuelve a abrir la actividad para revisar sus registros.');
+    const key = activityTitleKey(title);
+    requireValue(key === sourceKey || !goalActivityRecords(state,goalId,key).length,
+      'Ya existe otra actividad con ese nombre en este objetivo. Elige un nombre distinto para conservar ambos historiales.');
+    for (const row of records) row.title = title;
+  }
+
   function planKey(activity) {
     const normalize = value => value.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es-PE');
     // Dos homónimos pueden quedar escritos igual y referirse a personas de áreas distintas.
@@ -398,7 +418,8 @@
   }
 
   globalThis.JModel = {
-    id, today, timeNow, shiftDate, formatDate, minutes, duration, empty, task, setMeeting, validate, reusableActivities, reuseActivities,
+    id, today, timeNow, isDate, shiftDate, formatDate, minutes, duration, empty, task, setMeeting, validate, reusableActivities, reuseActivities,
+    activityTitleKey, goalActivityRecords, renameGoalActivity,
     profileLimits, validProfilePhoto, profileIdentity, hasProfileIdentity, saveProfile, noteLanes, noteLimits,
     categoryList, categoryOptions, defaultCategory, categoryForNewTask, saveCategory, setCategoryArchived,
     categories: Object.freeze(categories), priorities: Object.freeze(priorities),

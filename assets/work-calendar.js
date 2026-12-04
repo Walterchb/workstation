@@ -526,23 +526,29 @@
   }
 
   function eventDetail(ctx,event,origin) {
-    const activity=event.calendarId===C.activityCalendar.id;
-    const calendar=activity ? C.activityCalendar : C.calendars(ctx.state).find(item=>item.id===event.calendarId);
+    if(event.calendarId===C.activityCalendar.id) {
+      const record=ctx.state.tasks.find(task=>task.id===event.sourceTaskId);
+      if(!record) return ctx.toast('El registro ya no está disponible.');
+      const body=window.JActivityDetail.personal(record,ctx,{calendar:C.activityCalendar.name,selectedStart:event.startTime});
+      const detail=mountDialog(record.title,'<div class="wr-record-body">'+body+'</div>',origin,'detail');
+      detail.dialog.classList.add('wr-calendar-detail');
+      ctx.tagDialog?.(detail.dialog);
+      return;
+    }
+    const calendar=C.calendars(ctx.state).find(item=>item.id===event.calendarId);
     const category=C.eventCategory(ctx.state,event);
     let schedule;
-    if(activity) schedule=fullDateRange(event)+' · '+timeLabel(event,event.startDate)+(event.startTime?' (Lima)':'');
-    else if(event.allDay) schedule=fullDateRange(event)+' · Todo el día';
+    if(event.allDay) schedule=fullDateRange(event)+' · Todo el día';
     else if(event.startDate===event.endDate) schedule=fullDateRange(event)+' · '+event.startTime+' – '+event.endTime+' (Lima)';
     else schedule=shortDate.format(civilDate(event.startDate))+' '+event.startTime+' – '+
       shortDate.format(civilDate(event.endDate))+' '+event.endTime+' (Lima)';
-    const fields=activity ? [['Cuándo',schedule],['Calendario',calendar.name],['Tipo',event.kind==='space'?'Espacio':'Actividad'],
-      ['Categoría',category?.name],['Contexto',event.description]] : [['Cuándo',schedule],['Calendario',calendar?.name],
+    const fields=[['Cuándo',schedule],['Calendario',calendar?.name],
       ['Tipo',event.kind==='meeting'?'Reunión':'Evento'],['Categoría',category?.name||'Sin categoría'],
       ['Aviso',reminderLabel(event.reminderMinutes)],['Lugar o enlace',event.location]];
     if(event.authorName) fields.push(['Registrado por',event.authorName]);
     const body='<div class="wc-form-body"><dl class="record-fields">'+fields.filter(([,value])=>value).map(([label,value])=>
       '<div><dt>'+label+'</dt><dd>'+esc(value)+'</dd></div>').join('')+'</dl>'+
-      (!activity && event.description?'<p class="record-description">'+esc(event.description)+'</p>':'')+'</div>';
+      (event.description?'<p class="record-description">'+esc(event.description)+'</p>':'')+'</div>';
     const detail=mountDialog(event.title,body,origin,'detail');
     ctx.tagDialog?.(detail.dialog);
   }

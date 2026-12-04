@@ -56,10 +56,28 @@ test('el límite cuenta IDs distintos; el texto, los títulos y los detalles se 
     ({value,refs}=picked);
   }
   assert.equal(api.insert(value+'@',refs,atEnd(value+'@'),{...person,id:'p9'},3000),null);
-  assert.ok(api.insert(value+'@',refs,atEnd(value+'@'),person,3000));
+  assert.equal(api.insert(value+'@',refs,atEnd(value+'@'),person,3000),null);
   assert.equal(api.insert('@',[],atEnd('@'),person,3),null);
   const title='<Ejemplo>';
   const selected=api.insert('/ ',[],{start:0,end:1,kind:'goal'},{...goal,label:title,detail:'"texto"'},3000);
   assert.match(api.markup(selected.value,selected.refs),/&lt;Ejemplo&gt;/);
   assert.doesNotMatch(api.markup(selected.value,selected.refs),/<Ejemplo>|title=""texto""/);
+});
+
+test('cada referencia elegida aparece una sola vez al escribir y enviar, incluso tras dictar texto',()=>{
+  for (const [sign,option] of [['@',person],['/',goal],['//',{kind:'activity',id:'a1',label:'Revisar cartera'}]]) {
+    const first=api.insert(sign,[],atEnd(sign),option,3000);
+    const dictated=first.value+'para mañana';
+    const refs=api.rebase(first.value,dictated,first.refs);
+    const retry=dictated+' '+sign;
+    assert.equal(api.insert(retry,refs,atEnd(retry),option,3000),null);
+    const distinct=api.insert(retry,refs,atEnd(retry),{...option,id:'different'},3000);
+    assert.deepEqual(plain(api.keys(distinct.refs)),[{kind:option.kind,id:option.id},{kind:option.kind,id:'different'}]);
+    assert.equal(dictated,sign+option.label+' para mañana');
+    const html=api.markup(dictated,refs);
+    assert.equal(html.replace(/<[^>]+>/g,''),dictated);
+    assert.equal((html.match(/class="jchat-reference"/g)||[]).length,1);
+    assert.deepEqual(plain(api.keys(api.rebase(dictated,sign,refs))),[]);
+    assert.ok(api.insert(sign,[],atEnd(sign),option,3000));
+  }
 });

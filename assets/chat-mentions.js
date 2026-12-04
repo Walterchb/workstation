@@ -69,6 +69,7 @@
     if (next.length>maxLength) return null;
     const retained=refs.filter(r=>r.end<=part.start || r.start>=part.end)
       .map(r=>r.start>=part.end?{...r,start:r.start+next.length-value.length,end:r.end+next.length-value.length}:r);
+    if (retained.some(r=>r.kind===kind && r.id===id)) return null;
     retained.push({kind,id,label,detail:option.detail || '',start:part.start,end:part.start+token.length});
     retained.sort((a,b)=>a.start-b.start);
     if (keys(retained).length>limit) return null;
@@ -90,24 +91,7 @@
   function mount(form,{draft,context,onChoose}) {
     const input=form.querySelector('textarea'), panel=form.querySelector('[data-mention-panel]');
     const title=panel.querySelector('[data-mention-title]'), list=panel.querySelector('[role="listbox"]');
-    const status=panel.querySelector('[role="status"]'), badges=form.querySelector('[data-mentioned]');
-    let paintedRefs;
-    function bindings(refs) {
-      if (refs===paintedRefs) return;
-      paintedRefs=refs;
-      badges.replaceChildren(...(refs || []).map(r=>{
-        const label=document.createElement('button');
-        label.type='button';label.className='jchat-reference-token';
-        label.textContent=marker[r.kind]+r.label;label.title=r.detail || r.label;
-        label.setAttribute('aria-label','Seleccionar mención '+label.textContent+(r.detail?' · '+r.detail:''));
-        label.onclick=()=>{
-          if (input.readOnly || !draft().mentions.includes(r)) return;
-          input.focus({preventScroll:true});input.setSelectionRange(r.start,r.end);close();
-        };
-        return label;
-      }));
-      badges.hidden=!refs?.length;
-    }
+    const status=panel.querySelector('[role="status"]');
     const events=new AbortController(), options={signal:events.signal};
     let part=null, results=[], index=-1, version=0, timer, scope, loading=false;
     function close() {
@@ -148,7 +132,13 @@
         try {
           const found=await window.JChatReferenceData.search({...optionsContext,kind:next.kind,query:next.query});
           if (version!==ticket || scope!==draft() || !form.isConnected) return;
-          loading=false;results=found.filter(r=>r.kind===next.kind && typeof r.id==='string' && typeof r.label==='string' && r.label.trim()).slice(0,12);
+          loading=false;
+          const selected=new Set(scope.mentions.filter(r=>r.kind===next.kind).map(r=>r.id));
+          const choices=new Map();
+          for (const r of found) {
+            if (r.kind===next.kind && typeof r.id==='string' && r.id && typeof r.label==='string' && r.label.trim()) choices.set(r.id,r);
+          }
+          results=[...choices.values()].filter(r=>!selected.has(r.id)).slice(0,12);
           list.replaceChildren(...results.map((r,i)=>{
             const el=document.createElement('li'), label=document.createElement('strong');
             el.id=list.id+'-'+i;el.dataset.choice=i;el.setAttribute('role','option');
@@ -156,7 +146,7 @@
             if (r.detail) {const detail=document.createElement('small');detail.textContent=r.detail;el.append(detail);}
             return el;
           }));
-          status.textContent=results.length?'':'Sin coincidencias en este espacio.';
+          status.textContent=results.length?'':choices.size?'Las coincidencias ya están en tu mensaje.':'Sin coincidencias en este espacio.';
           if (results.length) highlight(0);
         } catch {
           if (ticket===version) {loading=false;status.textContent='No se pudieron cargar las coincidencias.';}
@@ -201,7 +191,7 @@
     },options);
     document.addEventListener('pointerdown',event=>{if (!panel.hidden && !panel.contains(event.target) && event.target!==input) close();},{...options,capture:true});
     input.addEventListener('blur',event=>{if (event.relatedTarget && !panel.contains(event.relatedTarget)) close();},options);
-    return {close,bindings,destroy(){close();events.abort();}};
+    return {close,destroy(){close();events.abort();}};
   }
 
   window.JChatMentions=Object.freeze({trigger,rebase,insert,keys,markup,mount});

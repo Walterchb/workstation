@@ -206,7 +206,6 @@ html:has(dialog.jsheet[open]) { overflow: hidden; }
 .jsheet[data-mode=plan] .jsheet-col-context { width: auto; }
 .jsheet[data-mode=plan] .jsheet-table textarea { min-height: 49px; }
 .jsheet-table select:not([multiple]) { cursor: pointer; width: calc(100% - 8px); min-height: 29px; margin: 4px; padding: 4px 18px 4px 5px; border-radius: 2px; background-size: 12px; background-position: right 3px center; font-size: .78rem; font-weight: 650; }
-.jsheet-table select[data-status="En proceso"] { color: #126157; background-color: #e6f2ed; }
 .jsheet-table select[data-status="Culminado"] { color: #366641; background-color: #eaf3e9; }
 .jsheet-table select[data-status="Pendiente"] { color: #526774; background-color: #f0f3f5; }
 .jsheet-table .jsheet-c-done, .jsheet-table .jsheet-c-duration { text-align: center; }

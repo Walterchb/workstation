@@ -377,6 +377,3 @@ html:has(.jchat-widget-dialog[open]) { overflow: hidden; }
 .jchat-mention-panel p { margin: 0; padding: 4px 8px; }
 .jchat-mention-panel p:empty { display: none; }
 .jchat-reference { color: #235975; background: #e0eef4; font-weight: 650; }
-.jchat-linked { display:flex; gap:4px; max-width:100%; padding:0 1px 3px; overflow-x:auto; }
-.jchat-linked[hidden] { display:none; }
-.jchat-reference-token { flex:none; max-width:min(80%,18rem); padding:2px 6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:0; border-radius:3px; color:#235975; background:#e8f1f5; font:inherit; font-size:.69rem; cursor:pointer; }

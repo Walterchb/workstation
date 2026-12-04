@@ -824,7 +824,7 @@
       entry.tasks.push(task);
       entry.minutes += minutes;
       if (minutes) entry.days.add(task.date);
-      const key = task.title.normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('es-PE');
+      const key = model().activityTitleKey(task.title);
       if (!entry.activities.has(key)) entry.activities.set(key, {key, title:task.title.trim(), records:[], minutes:0, next:null, latest:''});
       const activity = entry.activities.get(key);
       const first = segments[0].start;
@@ -908,7 +908,7 @@
     dialog.innerHTML = `<header><div><span>${esc(kind)}</span><h2 id="${heading}">${esc(title)}</h2>
       ${date ? '<time datetime="'+esc(date)+'">'+esc(model().formatDate(date))+'</time>' : ''}</div>
       <button class="icon-btn" type="button" data-close-record aria-label="Cerrar detalle">${ctx.icon('x',18)}</button></header>
-      <div class="ji-record-body">${body}</div>`;
+      <div class="${recordId?'wr-record-body':'ji-record-body'}">${body}</div>`;
     document.body.appendChild(dialog);
     const close = dialog.querySelector('[data-close-record]');
     close.addEventListener('click',() => dialog.close());
@@ -921,20 +921,8 @@
   }
 
   function openRecord(record,goal,ctx,trigger) {
-    const fields = record.kind==='space' ? [['Tipo','Espacio sin objetivo'],['Estado',record.status]] : [
-      ['Objetivo general',goal?.title || 'Sin objetivo'],['Categoría',record.category],['Estado',record.status],
-      ['Hecho',record.done ? 'Sí' : 'No'],['Prioridad',record.priority],['Origen',record.origin],
-      ['Reunión',record.meeting === true ? 'Sí' : 'No']
-    ];
-    const segments = [...record.segments].sort((a,b) => a.start.localeCompare(b.start)).map(({start,end}) =>
-      `<tr><td>${esc(start)}</td><td>${esc(end || 'Sin cierre')}</td><td>${end ? esc(formatTime(model().minutes({segments:[{start,end}]}))) : '—'}</td></tr>`).join('');
-    const body = `<dl class="ji-record-facts">${fields.map(([name,value]) => '<div><dt>'+name+'</dt><dd>'+esc(value)+'</dd></div>').join('')}</dl>
-      <dl class="ji-record-text"><div><dt>Contexto</dt><dd>${annotation(record,'context')}</dd></div>
-      <div><dt>Comentario</dt><dd>${annotation(record,'comment')}</dd></div></dl>
-      <table class="ji-record-times"><caption>Tramos registrados</caption><thead><tr><th scope="col">Inicio</th><th scope="col">Cierre</th><th scope="col">Duración</th></tr></thead>
-      <tbody>${segments}</tbody><tfoot><tr><th scope="row" colspan="2">Total de tramos con cierre</th><td>${esc(formatTime(model().minutes(record)))}</td></tr></tfoot></table>
-      <p class="ji-record-id">ID del registro · ${esc(record.id)}</p>`;
-    showReadOnlyDetail(record.title,'Detalle del registro',record.date,body,ctx,trigger,record.id);
+    const body=window.JActivityDetail.personal(record,ctx,{goal});
+    showReadOnlyDetail(record.title,record.kind==='space'?'Detalle del espacio':'Detalle de la actividad','',body,ctx,trigger,record.id);
   }
 
   function openCitedDetail(source,ctx) {
@@ -965,7 +953,7 @@
       return `<details class="ji-activity-group" data-activity-history="${esc(group.key)}"${opened ? ' open' : ''}>
         <summary>${ctx.icon('chevron-right',15)}<strong>${esc(group.title)}</strong>
         <span class="ji-activity-summary"><span>${label(group.records.length,'registro','registros')}</span><span>${esc(formatTime(group.minutes))}</span><span>${group.latest?'Última jornada':'Programada'} · <time datetime="${esc(date)}">${esc(shortDate(date,true))}</time></span></span></summary>
-        ${ctx.canEdit?.() !== false ? '<button type="button" class="wsa-history-share" data-share-goal-history="'+esc(group.key)+'">'+ctx.icon('team',14)+' Compartir esta actividad e historial</button>' : ''}
+        ${!ctx.space?.id && ctx.canEdit?.() !== false ? '<div class="ji-history-actions"><button type="button" class="wsa-history-share" data-rename-goal-activity="'+esc(group.key)+'">'+ctx.icon('pencil',14)+' Cambiar nombre</button><button type="button" class="wsa-history-share" data-share-goal-history="'+esc(group.key)+'">'+ctx.icon('team',14)+' Compartir esta actividad e historial</button></div>' : ''}
         <div class="ji-record-timeline">${opened ? recordTimeline(group,ctx) : ''}</div>
       </details>`;
     }).join('');
@@ -996,6 +984,11 @@
       });
       browser.addEventListener('click', event => {
         const button = event.target.closest('button');
+        if (button?.hasAttribute('data-rename-goal-activity')) {
+          const group = entry.activities.get(button.dataset.renameGoalActivity);
+          if (group) renameActivityForm(el, ctx, entry.goal, group, expanded, button);
+          return;
+        }
         if (button?.hasAttribute('data-share-goal-history')) {
           return window.JSpaceActivities.shareGoal(ctx,id,button.dataset.shareGoalHistory || '');
         }
@@ -1011,6 +1004,71 @@
         }
       });
     });
+  }
+
+  function renameActivityForm(el, ctx, goal, group, expanded, trigger) {
+    if (ctx.space?.id || ctx.canEdit?.() === false || document.querySelector('.ji-activity-rename[open]')) return;
+    const records = model().goalActivityRecords(ctx.state,goal.id,group.key);
+    const expectedIds = new Set(records.map(row => row.id));
+    const unscheduled = records.filter(row => !row.segments.length).length;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'ji-dialog ji-activity-rename';
+    dialog.setAttribute('data-edit-dialog','');
+    dialog.setAttribute('aria-labelledby','ji-rename-heading');
+    dialog.innerHTML = `<form class="ji-form"><header><h2 id="ji-rename-heading">Cambiar nombre de actividad</h2>
+      <button type="button" class="icon-btn" data-cancel aria-label="Cerrar">${ctx.icon('x',18)}</button></header>
+      <div class="ji-form-body"><label>Nombre de la actividad<input name="title" required autocomplete="off" value="${esc(group.title)}" aria-describedby="ji-rename-scope"></label>
+      <p id="ji-rename-scope">El cambio se aplicará a ${label(records.length,'registro','registros')} de <strong>${esc(goal.title)}</strong>${unscheduled ? ', incluidos los registros sin horario ('+unscheduled+')' : ''}.</p>
+      <p class="ji-form-error" role="alert" hidden></p></div>
+      <footer><span></span><button type="button" class="btn ghost" data-cancel>Cancelar</button><button type="submit" class="btn primary">Guardar nombre</button></footer></form>`;
+    document.body.appendChild(dialog);
+    const form = dialog.querySelector('form');
+    const input = form.elements.title;
+    const error = form.querySelector('.ji-form-error');
+    let busy = false, focusAfterClose = trigger;
+    form.querySelectorAll('[data-cancel]').forEach(button => button.addEventListener('click',() => dialog.close()));
+    dialog.addEventListener('cancel',event => { if (busy) event.preventDefault(); });
+    dialog.addEventListener('close',() => {
+      dialog.remove();
+      if (focusAfterClose?.isConnected) focusAfterClose.focus({preventScroll:true});
+    },{once:true});
+    input.addEventListener('input',() => { error.hidden = true; });
+    form.addEventListener('submit',async event => {
+      event.preventDefault();
+      if (busy || ctx.canEdit?.() === false) return;
+      const title = input.value.trim();
+      if (records.every(row => row.title === title)) return dialog.close();
+      busy = true;
+      for (const field of form.elements) field.disabled = true;
+      let reason = '';
+      const saved = await ctx.mutate(state => {
+        try { model().renameGoalActivity(state,goal.id,group.key,title,expectedIds); }
+        catch (err) { reason = err.message; throw err; }
+      });
+      if (!saved) {
+        busy = false;
+        for (const field of form.elements) field.disabled = false;
+        error.textContent = reason || 'No se pudo guardar el nombre. Revisa el aviso de guardado y vuelve a intentarlo.';
+        error.hidden = false;
+        input.focus();
+        return;
+      }
+      const key = model().activityTitleKey(title);
+      if (!expanded.has(goal.id)) expanded.set(goal.id,new Set());
+      expanded.get(goal.id).delete(group.key);
+      expanded.get(goal.id).add(key);
+      const browser = [...el.querySelectorAll('[data-history-for]')].find(node => node.dataset.historyFor === goal.id);
+      const branch = browser && [...browser.querySelectorAll('details[data-activity-history]')].find(node => node.dataset.activityHistory === key);
+      if (branch) {
+        branch.open = true;
+        focusAfterClose = branch.querySelector('[data-rename-goal-activity]');
+      }
+      dialog.close();
+      ctx.toast('Nombre actualizado en '+label(expectedIds.size,'registro','registros')+'.');
+    });
+    dialog.showModal();
+    input.focus();
+    input.select();
   }
 
   function goalRow(entry, ctx, index) {

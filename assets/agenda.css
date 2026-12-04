@@ -267,7 +267,8 @@
   font: inherit; font-size: .6875rem; font-weight: 660; line-height: 1.05; cursor: pointer;
 }
 .jd-status-input:has(option:checked[value="Pendiente"]), .jd-status-readonly[data-status="Pendiente"] { color: #455967; border-color: #bfcdd3; background-color: #f4f6f8; }
-.jd-status-input:has(option:checked[value="En proceso"]), .jd-status-readonly[data-status="En proceso"] { color: #724911; border-color: #dabd8b; background-color: #fff3d9; }
+:is(.jd-status-input, .jsheet-table select[data-status], .je-field select[name="status"]):has(option:checked[value="En proceso"]),
+.jd-status-readonly[data-status="En proceso"] { color: #724911; border-color: #dabd8b; background-color: #fff3d9; }
 .jd-status-input:has(option:checked[value="Culminado"]), .jd-status-readonly[data-status="Culminado"] { color: #235c3e; border-color: #a4c6af; background-color: #eef8ee; }
 .jd-status-readonly { display: flex; align-items: center; padding-right: 4px; cursor: default; }
 .jd-field-done { display: flex; justify-content: center; padding: 0 1px; }
@@ -312,19 +313,15 @@
 .jd-plan-row .jd-row-data { background: #f8fafb; box-shadow: inset 3px 0 var(--event-accent,#67818b); }
 .jd-plan-row .jd-event-title { color: #244553; }
 
-.jd-detail { width: min(565px,calc(100% - 20px)); max-width: 100%; max-height: 88dvh; margin: auto; padding: 20px; overflow: auto; border: 1px solid #c4d2d7; border-radius: 5px; background: #fff; color: #254553; box-shadow: 0 16px 55px #12374730; }
+.jd-detail { width: min(660px,calc(100% - 24px)); max-width: 100%; max-height: 88dvh; margin: auto; padding: 0; overflow: auto; border: 1px solid #c4d2d7; border-radius: 5px; background: #fff; color: #254553; box-shadow: 0 16px 55px #12374730; }
 .jd-detail::backdrop { background: #12304865; }
-.jd-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.jd-detail-heading h2 { margin: 0; padding-left: 9px; border-left: 4px solid var(--event-accent,#147769); color: #193b4c; font-size: 1.25rem; line-height: 1.33; overflow-wrap: anywhere; }
+.jd-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+.jd-detail-heading > div { min-width: 0; }
+.jd-detail-heading > div > span { color: var(--muted); font-size: .8rem; }
+.jd-detail-heading h2 { margin: 4px 0 0; color: var(--navy); font-size: 1.2rem; line-height: 1.33; overflow-wrap: anywhere; }
 .jd-detail-close.icon-btn { flex: none; width: 32px; height: 32px; border-radius: 4px; }
-.jd-detail-sub, .jd-detail-context { margin: 9px 0 0; color: #475f6a; font-size: .87rem; line-height: 1.5; overflow-wrap: anywhere; }
-.jd-detail .jd-event-fields { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; padding-block: 15px 1px; margin-top: 12px; border-top: 1px solid #dae4e7; }
-.jd-detail .jd-field { display: flex; flex-direction: column; align-items: start; gap: 4px; padding: 0; font-size: .88rem; }
-.jd-detail .jd-field-comments { grid-column: 1/-1; }
-.jd-detail .jd-field-status { grid-column: span 2; }
-.jd-detail .jd-field-label { position: static; width: auto; height: auto; margin: 0; clip-path: none; white-space: normal; overflow: visible; color: #556b74; font-weight: 650; font-size: .78rem; }
-.jd-detail .jd-field-value { white-space: normal; }
-.jd-detail .jd-done { height: 26px; justify-content: start; }
+.jd-detail .jd-done {gap:5px}
+.jd-detail .jd-done input:checked ~ .wr-done-no,.jd-detail .jd-done input:not(:checked) ~ .wr-done-yes {display:none}
 .jd-detail :focus-visible { outline: 2px solid #13777b; outline-offset: 1px; }
 
 @container jornada (max-width: 900px) {
@@ -425,7 +422,7 @@
 .jd-cal-head, .jd-list-head { min-height: 24px; }
 .jd-cal-head > span, .jd-list-head > span { padding-block: 4px; }
 .jd-grid-rule time { line-height: 13px; }
-.jd-detail-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; padding-top:10px; }
+.jd-detail-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; padding:12px 20px; border-top:1px solid var(--line); }
 .jd-detail-actions .btn { min-height:30px; padding-block:5px; }
 /* Cortar en líneas enteras impide que el borde de un tramo muestre media letra. */
 .jd-slot-track .jd-event-title, .jd-slot-track .jd-event-context > span,

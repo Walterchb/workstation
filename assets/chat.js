@@ -369,7 +369,7 @@
     if (!view?.page.isConnected) return;
     const t = thread(), v = view, icon = v.ctx.icon;
     if (teamId && (v.checking || v.blocked)) {
-      v.mentions.close();v.mentions.bindings(null);
+      v.mentions.close();
       v.log.replaceChildren(); v.empty.replaceChildren(); v.input.value='';
       v.thread=null; v.seen=0; v.interim=null; v.send.disabled=true;
       v.input.readOnly=true; v.page.dataset.teamChecking='true';
@@ -453,7 +453,6 @@
     const dictating = v.voice.active;
     if (!dictating && v.input.value !== t.draft) v.input.value = t.draft;
     v.input.readOnly = !!v.checking || !!t.pending || dictating;
-    v.mentions.bindings(v.input.readOnly?null:t.mentions);
     if (v.input.readOnly) v.mentions.close();
     v.voice.sync(!!t.pending);
     v.send.hidden = !!t.pending || dictating;
@@ -682,7 +681,6 @@
       '<form class="jchat-compose" data-chat-form><label class="jchat-sr" for="'+id+'-question">Tu consulta</label>'+
       '<div class="jchat-mention-panel" data-mention-panel hidden><strong class="jchat-mention-title" data-mention-title></strong>'+
       '<ul role="listbox" id="'+id+'-matches"></ul><p role="status"></p></div>'+
-      '<div class="jchat-linked" data-mentioned aria-label="Referencias seleccionadas" role="group" hidden></div>'+
       '<textarea id="'+id+'-question" name="message" rows="2" title="Enter para enviar · Mayús + Enter para otra línea" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="'+id+'-matches" aria-describedby="'+id+'-mention-help" maxlength="'+maxQuestion+
       '" placeholder="Pregunta sobre tus registros…" enterkeyhint="send" required></textarea>'+
       '<div class="jchat-actions"><span class="jchat-reference-hint" id="'+id+'-mention-help">@ persona · / objetivo · // actividad</span>'+
@@ -709,7 +707,6 @@
       const t=thread();
       t.mentions=window.JChatMentions.rebase(t.draft,value,t.mentions,edit);
       t.draft=value;
-      v.mentions?.bindings(t.mentions);
     }
     v.voice = window.JChatDictation.mount(composer,paint,setDraft);
     v.mentions=window.JChatMentions.mount(composer,{
