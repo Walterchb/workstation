@@ -880,8 +880,7 @@
   }
 
   function recordOrder(a,b) {
-    return a.record.date.localeCompare(b.record.date) || Number(!a.segments.length)-Number(!b.segments.length) ||
-      (a.segments[0]?.start || '').localeCompare(b.segments[0]?.start || '');
+    return a.record.date.localeCompare(b.record.date) || a.segments[0].start.localeCompare(b.segments[0].start);
   }
 
   function annotation(record,field) {
@@ -890,19 +889,20 @@
   }
 
   function recordTimeline(group, ctx) {
+    const timed = group.records.filter(item => item.segments.length);
+    if (!timed.length) return '<p class="ji-log-empty">Esta actividad aún no tiene registros con horario.</p>';
     const dates = new Map();
-    for (const item of [...group.records].sort(recordOrder)) {
+    for (const item of timed.sort(recordOrder)) {
       if (!dates.has(item.record.date)) dates.set(item.record.date,[]);
       dates.get(item.record.date).push(item);
     }
-    // Dentro de cada fecha, las filas sin hora se enumeran después de los tramos conocidos.
     let sequence = 0;
     return [...dates].map(([date,entries]) => {
       const dateLabel = esc(shortDate(date,true));
       const start = sequence + 1;
       const items = entries.map(({record, segments}) => {
         const times = segments.map(segment =>
-          '<span>'+esc(segment.start)+'–'+esc(segment.end || 'sin cierre')+'</span>').join('') || '<span>Sin horario</span>';
+          '<span>'+esc(segment.start)+'–'+esc(segment.end || 'sin cierre')+'</span>').join('');
         sequence++;
         return `<li class="ji-log-item" data-history-record="${esc(record.id)}">
           <div class="ji-log-stamp"><span class="ji-log-number" data-history-number aria-hidden="true">${sequence}</span>
@@ -916,7 +916,7 @@
   }
 
   let detailNumber=0;
-  function showReadOnlyDetail(title,kind,date,body,ctx,trigger,recordId) {
+  function showReadOnlyDetail(title,kind,date,body,ctx,trigger,recordId,editInSheet) {
     const dialog = document.createElement('dialog');
     const heading='ji-record-title-'+(++detailNumber);
     dialog.className = 'ji-dialog ji-record-detail';
@@ -925,13 +925,22 @@
     dialog.innerHTML = `<header><div><span>${esc(kind)}</span><h2 id="${heading}">${esc(title)}</h2>
       ${date ? '<time datetime="'+esc(date)+'">'+esc(model().formatDate(date))+'</time>' : ''}</div>
       <button class="icon-btn" type="button" data-close-record aria-label="Cerrar detalle">${ctx.icon('x',18)}</button></header>
-      <div class="${recordId?'wr-record-body':'ji-record-body'}">${body}</div>`;
+      <div class="${recordId?'wr-record-body':'ji-record-body'}">${body}</div>
+      ${editInSheet ? '<footer class="jd-detail-actions"><button class="btn primary" type="button" data-edit-goal-record>'+ctx.icon('pencil',15)+' Editar actividades</button></footer>' : ''}`;
     document.body.appendChild(dialog);
     const close = dialog.querySelector('[data-close-record]');
     close.addEventListener('click',() => dialog.close());
+    if (editInSheet) dialog.querySelector('[data-edit-goal-record]').addEventListener('click',() => {
+      const proceed = () => {
+        if (dialog.open && ctx.isCurrentPage?.() !== false && ctx.canEdit?.() !== false) dialog.close('edit');
+      };
+      if (ctx.canEdit?.() === false) ctx.requestLinkEdit?.(proceed);
+      else proceed();
+    });
     dialog.addEventListener('close',() => {
       dialog.remove();
       if (trigger?.isConnected) trigger.focus({preventScroll:true});
+      if (dialog.returnValue === 'edit') editInSheet?.();
     },{once:true});
     dialog.showModal();
     close.focus({preventScroll:true});
@@ -939,7 +948,9 @@
 
   function openRecord(record,goal,ctx,trigger) {
     const body=window.JActivityDetail.personal(record,ctx,{goal});
-    showReadOnlyDetail(record.title,record.kind==='space'?'Detalle del espacio':'Detalle de la actividad','',body,ctx,trigger,record.id);
+    const canLaunchSheet = trigger && !ctx.space?.id && ctx.openActivitySheet && (ctx.canEdit?.() !== false || ctx.requestLinkEdit);
+    showReadOnlyDetail(record.title,record.kind==='space'?'Detalle del espacio':'Detalle de la actividad','',body,ctx,trigger,record.id,
+      canLaunchSheet ? () => ctx.openActivitySheet(record.id) : undefined);
   }
 
   function openCitedDetail(source,ctx) {
@@ -964,17 +975,22 @@
     const active = expanded.get(goal.id);
     const groups = [...activities.values()].sort((a,b) => b.latest.localeCompare(a.latest) ||
       a.next.localeCompare(b.next) || goalTitleOrder.compare(a.title,b.title));
+    const dateHeading = groups.every(g=>g.latest) ? 'Último registro' :
+      groups.every(g=>!g.latest) ? 'Próxima fecha' : 'Fecha';
     const list = groups.map(group => {
       const opened = active?.has(group.key);
       const date = (group.latest || group.next).slice(0,10);
       const status = activityStatusAtCutoff(group);
       const time = group.unscheduled === group.records.length ? 'Sin horario' : esc(formatTime(group.minutes));
       const statusLabel = status === 'Programada' ? 'Solo hay registros futuros' : 'Estado según Actividades del día';
+      const dateLabel = group.latest ? 'Último registro' : 'Próxima fecha';
       return `<details class="ji-activity-group" data-activity-history="${esc(group.key)}"${opened ? ' open' : ''}>
-        <summary>${ctx.icon('chevron-right',15)}<strong>${esc(group.title)}</strong>
+        <summary><span class="ji-activity-name">${ctx.icon('chevron-right',15)}<strong>${esc(group.title)}</strong></span>
         <span class="ji-activity-status" data-status="${esc(status)}" title="${statusLabel}"><span class="jd-sr">${statusLabel}. </span>${esc(status)}</span>
-        <span class="ji-activity-summary"><span>${label(group.records.length,'registro','registros')}</span><span>${time}</span><span>${group.latest?'Último registro':'Próxima fecha'} · <time datetime="${esc(date)}">${esc(shortDate(date,true))}</time></span></span></summary>
-        ${status==='Por confirmar'?'<p class="ji-status-note">Los registros del '+esc(shortDate(date,true))+' tienen estados distintos y sus horarios no permiten determinar cuál fue el último. Abre esos registros para ver el estado de cada uno.</p>':''}
+        <span class="ji-activity-stat ji-stat-count"><span class="ji-stat-label jd-sr">Registros</span><span>${group.records.length}</span></span>
+        <span class="ji-activity-stat ji-stat-time"><span class="ji-stat-label jd-sr">Dedicación</span><span>${time}</span></span>
+        <span class="ji-activity-stat ji-stat-date"><span class="ji-stat-label${dateHeading==='Fecha'?'':' jd-sr'}">${dateLabel}</span><time datetime="${esc(date)}">${esc(shortDate(date,true))}</time></span></summary>
+        ${status==='Por confirmar'?'<p class="ji-status-note">Los registros del '+esc(shortDate(date,true))+' tienen estados distintos y sus horarios no permiten determinar cuál fue el último. Revisa esa jornada en Actividades para consultar sus estados.</p>':''}
         ${!ctx.space?.id && ctx.canEdit?.() !== false ? '<div class="ji-history-actions"><button type="button" class="wsa-history-share" data-rename-goal-activity="'+esc(group.key)+'">'+ctx.icon('pencil',14)+' Cambiar nombre</button><button type="button" class="wsa-history-share" data-share-goal-history="'+esc(group.key)+'">'+ctx.icon('team',14)+' Compartir esta actividad e historial</button></div>' : ''}
         <div class="ji-record-timeline">${opened ? recordTimeline(group,ctx) : ''}</div>
       </details>`;
@@ -982,7 +998,7 @@
     const action = inDirectory ? `<button type="button" class="ji-goal-sheet-link" data-goal-detail="${esc(goal.id)}">Ver ficha del objetivo ${ctx.icon('arrow-up-right',14)}</button>` : '';
     return `<section class="ji-activity-browser" data-history-for="${esc(goal.id)}">
       <header><div><span class="ji-history-totals">${label(activities.size,'actividad','actividades')} · ${label(tasks.length,'registro','registros')}</span></div><div class="wsa-goal-actions">${ctx.canEdit?.() !== false ? '<button type="button" class="btn ghost" data-share-goal-history>'+ctx.icon('team',14)+' Compartir objetivo e historial</button>' : ''}${action}</div></header>
-      ${list || '<p class="ji-log-empty">Este objetivo aún no tiene actividades registradas.</p>'}
+      ${list ? '<div class="ji-activity-columns" aria-hidden="true"><span>Actividad</span><span>Estado</span><span>Registros</span><span>Dedicación</span><span>'+dateHeading+'</span></div>'+list : '<p class="ji-log-empty">Este objetivo aún no tiene actividades registradas.</p>'}
     </section>`;
   }
 

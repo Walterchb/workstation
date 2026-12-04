@@ -37,7 +37,7 @@ function fixture() {
 }
 
 // Disparar los eventos de los controles registrados en la vista, sin llamar a sus filtros internos.
-function screen(state) {
+function screen(state, actions = {}) {
   const controls = new Map();
   function control(key, dataset = {}) {
     if (!controls.has(key)) {
@@ -81,7 +81,7 @@ function screen(state) {
   };
   let taskDefaults;
   const ctx = {state, icon:()=>'', navigate:()=>{}, openTask:(_id,defaults) => {taskDefaults = defaults;},
-    render() { controls.clear(); insights.render(el,ctx,'goals'); }};
+    render() { controls.clear(); insights.render(el,ctx,'goals'); }, ...actions};
   insights.reset();
   ctx.render();
 
@@ -237,11 +237,11 @@ test('Los registros de un título cuentan una vez y conservan sus fechas, coment
   assert.match(view.html,/1 actividad · 4 registros/);
   const timeline = view.timeline('compartido','mismo título');
   assert.deepEqual([...timeline.matchAll(/data-history-date="([^"]+)"/g)].map(x=>x[1]),['2026-11-26','2026-11-27']);
-  assert.deepEqual([...timeline.matchAll(/data-history-record="([^"]+)"/g)].map(x=>x[1]),['dos','antes','uno','sin-hora']);
+  assert.deepEqual([...timeline.matchAll(/data-history-record="([^"]+)"/g)].map(x=>x[1]),['dos','antes','uno']);
   assert.match(timeline,/<span>09:00–09:15<\/span><span>10:00–10:30<\/span>/);
   assert.match(timeline,/Comentario completo\.\nSegunda línea &lt;literal&gt; &amp; final\./);
   assert.match(timeline,/Ajuste pendiente/);
-  assert.match(timeline,/Sin horario/);
+  assert.doesNotMatch(timeline,/Sin horario/);
   assert.doesNotMatch(timeline,/Un comentario de otro objetivo/);
   view.render();
   assert.match(view.html,/data-activity-history="mismo título" open/);
@@ -258,12 +258,12 @@ test('El despliegue de un objetivo sin registros conserva el acceso a su ficha',
   assert.match(view.html,/data-goal-detail="sin-historial"/);
 });
 
-function checkHistory(overrides) {
+function checkHistory(overrides, actions) {
   const state = {...model.empty(),goals:[goal('pruebas')],tasks:overrides.map((change,i)=>
     model.task({id:'r'+i,title:'Conciliación',date:'2023-01-02',goalId:'pruebas',
       segments:[{start:'09:00',end:'10:00'}],...change}))};
   const original = JSON.stringify(state);
-  const view = screen(state);
+  const view = screen(state, actions);
   view.expand('pruebas');
   const timeline = view.timeline('pruebas','conciliación');
   assert.equal(JSON.stringify(state),original);
@@ -283,6 +283,19 @@ test('El estado registrado más reciente admite cierres y reaperturas; el check 
   rows[2].status = 'Culminado';
   assert.match(checkHistory(rows).view.html,/data-status="En proceso"/);
   assert.match(checkHistory([rows[0]]).view.html,/data-status="Programada"/);
+});
+
+test('El cierre sin horario actualiza el resumen sin añadir una fecha ni una fila al historial de tramos', () => {
+  const {view,timeline} = checkHistory([
+    {id:'avance',date:'2023-01-02',status:'En proceso',comment:'Revisamos la primera versión'},
+    {id:'cierre',date:'2023-01-03',status:'Culminado',segments:[],comment:'Confirmación final enviada'}
+  ]);
+  assert.match(view.html,/data-status="Culminado"/);
+  assert.match(view.html,/1 actividad · 2 registros/);
+  assert.match(view.html,/<time datetime="2023-01-03">/);
+  assert.match(timeline,/data-history-record="avance"/);
+  assert.match(timeline,/Revisamos la primera versión/);
+  assert.doesNotMatch(timeline,/data-history-record="cierre"|2023-01-03|Confirmación final enviada/);
 });
 
 test('Un estado explícito de hoy es vigente antes de su hora, pero un pendiente futuro no anticipa una reapertura ni suma dedicación', t => {
@@ -314,19 +327,19 @@ test('Al retomar un registro, su último tramo determina la secuencia de estados
   for (const later of [{segments:[]},{segments:[{start:'12:00',end:'12:15'}]},{segments:[{start:'11:00',end:'12:15'}]}]) {
     const history = checkHistory([first,{...later,status:'Pendiente'}]);
     assert.match(history.view.html,/data-status="Por confirmar"/);
-    assert.match(history.view.html,/Abre esos registros/);
+    assert.match(history.view.html,/estados distintos/);
     assert.match(checkHistory([first,{...later,status:'Culminado'}]).view.html,/data-status="Culminado"/);
   }
 });
 
-test('Los pendientes sin horario aparecen en el índice personal, el historial y la ficha con cero dedicación', () => {
+test('Un pendiente sin horario conserva su estado y su conteo en el resumen, sin filas ni fechas en el detalle', () => {
   const {view,timeline} = checkHistory([{segments:[],status:'Pendiente',context:'Esperamos las firmas'}]);
   assert.match(view.rows()[0][2],/>0 min</);
   assert.match(view.rows()[0][2],/>1<\/span><span class="ji-mobile-unit"> actividad/);
   assert.match(view.html,/data-status="Pendiente"/);
-  assert.match(view.html,/<span>Sin horario<\/span>/);
-  assert.match(timeline,/Sin horario/);
-  assert.match(timeline,/Esperamos las firmas/);
+  assert.match(view.html,/Sin horario/);
+  assert.match(timeline,/aún no tiene registros con horario/);
+  assert.doesNotMatch(timeline,/Esperamos las firmas|data-history-(record|date|number)|data-open-goal-record/);
   view.open('pruebas');
   assert.match(view.html,/Días con dedicación[\s\S]*?>0</);
 });
@@ -348,11 +361,13 @@ test('La secuencia de filas es continua por actividad y sigue la fecha y primera
     {id:'último',date:'2023-01-04'},
     {id:'intermedio',segments:[{start:'11:00',end:'12:00'}]},
     {id:'primero',segments:[{start:'14:00',end:'15:00'},{start:'07:00',end:'10:00'}]},
-    {id:'sin-horario',segments:[]}
+    {id:'sin-horario',segments:[]},
+    {id:'día-sin-tramos',date:'2023-01-03',segments:[]}
   ]);
   assert.deepEqual([...timeline.matchAll(/data-history-record="([^"]+)">\s*<div class="ji-log-stamp"><span[^>]*data-history-number[^>]*>(\d+)</g)].map(m=>m.slice(1)),
-    [['primero','1'],['intermedio','2'],['sin-horario','3'],['último','4']]);
-  assert.deepEqual([...timeline.matchAll(/<ol start="(\d+)"/g)].map(m=>m[1]),['1','4']);
+    [['primero','1'],['intermedio','2'],['último','3']]);
+  assert.deepEqual([...timeline.matchAll(/<ol start="(\d+)"/g)].map(m=>m[1]),['1','3']);
+  assert.deepEqual([...timeline.matchAll(/data-history-date="([^"]+)"/g)].map(m=>m[1]),['2023-01-02','2023-01-04']);
   assert.match(timeline,/<span>07:00–10:00<\/span><span>14:00–15:00<\/span>/);
 });
 
@@ -370,15 +385,20 @@ test('El historial resume cada registro con la secuencia y sus horas; los tramos
   assert.match(view.rows()[0][2],/>0 min</);
 });
 
-test('Abrir registro muestra todos los campos en lectura, vincula la mención y devuelve el foco al salir', () => {
+test('Abrir registro permite ir a la fila personal y en móvil espera la confirmación sin cerrar la ficha', () => {
+  let allowed=true, resume;
+  const edited=[];
   const {view} = checkHistory([{id:'sesión',context:'Ver @Ana',comment:'Envío completo.\nSegunda línea <registro>',
     priority:'Alta',origin:'Imprevista',status:'En proceso',done:false,meeting:true,
     mentions:[{field:'context',kind:'person',id:'ana',label:'Ana',start:4,end:8}],
-    segments:[{start:'08:00',end:'08:20'},{start:'09:00',end:''}]}]);
+    segments:[{start:'08:00',end:'08:20'},{start:'09:00',end:''}]}],{
+      canEdit:()=>allowed, requestLinkEdit:fn=>{resume=fn;}, openActivitySheet:id=>edited.push(id)
+    });
   const events = new Map();
   const close = {addEventListener(type,fn){events.set('button:'+type,fn);},focus(){this.focused=true;}};
-  const dialog = {setAttribute(){},showModal(){this.open=true;},close(){this.open=false;events.get('close')();},
-    remove(){this.removed=true;},querySelector(selector){assert.equal(selector,'[data-close-record]');return close;},
+  const edit = {addEventListener(type,fn){events.set('edit:'+type,fn);}};
+  const dialog = {setAttribute(){},showModal(){this.open=true;this.returnValue='';},close(value){this.open=false;this.returnValue=value;events.get('close')();},
+    remove(){this.removed=true;},querySelector(selector){return {'[data-close-record]':close,'[data-edit-goal-record]':edit}[selector];},
     addEventListener(type,fn){events.set(type,fn);}};
   const previous = global.document;
   try {
@@ -388,9 +408,25 @@ test('Abrir registro muestra todos los campos en lectura, vincula la mención y 
     for (const name of ['Conciliación','pruebas','Control de gestión','En proceso','Alta','Imprevista','2 de enero',
       '08:20','09:00','Sin cierre','20 min','ID del registro · sesión','aria-checked="false"','Tipo</dt><dd>Reunión',
       'data-mention-kind="person"','Segunda línea &lt;registro&gt;']) assert.ok(dialog.innerHTML.includes(name),name);
-    assert.doesNotMatch(dialog.innerHTML,/<(?:form|textarea|input|select)\b|Editar|Guardar|contenteditable/i);
+    assert.doesNotMatch(dialog.innerHTML,/<(?:form|textarea|input|select)\b|Guardar|contenteditable/i);
+    assert.match(dialog.innerHTML,/data-edit-goal-record[^>]*>.*Editar actividades/);
     events.get('button:click')();
     assert.ok(dialog.removed && trigger.focused && !dialog.open);
+    assert.deepEqual(edited,[]);
+    view.openRecord('pruebas','sesión');
+    events.get('edit:click')();
+    assert.deepEqual(edited,['sesión']);
+    allowed=false;
+    view.openRecord('pruebas','sesión');
+    events.get('edit:click')();
+    assert.ok(dialog.open && typeof resume === 'function');
+    resume();
+    assert.ok(dialog.open);
+    assert.deepEqual(edited,['sesión']);
+    allowed=true;
+    resume();
+    assert.deepEqual(edited,['sesión','sesión']);
+    assert.equal(dialog.open,false);
   } finally {
     if (previous) global.document=previous;
     else delete global.document;
@@ -412,13 +448,14 @@ test('Una cita sobre un formulario muestra la referencia guardada sin navegar ni
     },
     body:{appendChild(box){boxes.push(box);}}
   };
-  const ctx={state,icon:()=>'',toast:message=>messages.push(message)};
+  const ctx={state,icon:()=>'',toast:message=>messages.push(message),openActivitySheet:()=>assert.fail('Una cita no edita la jornada')};
   try {
     insights.openCitedDetail({type:'goal',id:objective.id},ctx);
     insights.openCitedDetail({type:'space',id:'pausa'},ctx);
     insights.openCitedDetail({type:'task',id:'eliminada'},ctx);
     assert.equal(boxes.length,2);
     assert.ok(boxes.every(box=>box.open && !/<(?:form|input|select|textarea)\b/i.test(box.innerHTML)));
+    assert.ok(boxes.every(box=>!box.innerHTML.includes('data-edit-goal-record')));
     assert.match(boxes[0].innerHTML,/Plan aprobado &lt;2026&gt;/);
     assert.match(boxes[1].innerHTML,/Espacio sin objetivo/);
     assert.match(boxes[1].innerHTML,/Comentario registrado/);
@@ -452,8 +489,7 @@ test('Equipo usa el historial de Personal y abre el registro de su autor en modo
   assert.match(timeline,/Cotejar saldos/);
   assert.match(timeline,/Sin comentario/);
   assert.match(timeline,/data-wsa-record="tarde"/);
-  assert.match(timeline,/data-history-record="sin-horas"/);
-  assert.match(timeline,/Pendiente de programar/);
+  assert.doesNotMatch(timeline,/data-history-record="sin-horas"|Pendiente de programar/);
   view.openRecord('meta','tarde');
   assert.deepEqual(calls,[['equipo','tarde']]);
 });

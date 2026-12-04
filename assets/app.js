@@ -286,6 +286,14 @@
         });
       },
       openSearchNote:space.id?id=>window.JWorkgroups.openRecord(getContext(),space.id,id):openSearchNote,
+      openActivitySheet:id=>{
+        if (!isCurrentSpace() || space.id || page !== 'goals' || view !== page || date !== day || !mobileEdit.canEdit()) return;
+        const record=state.tasks.find(row=>row.id===id);
+        if (!record) return notify('El registro ya no está disponible.');
+        const returnFocus=()=>root.querySelector('[data-open-goal-record="'+CSS.escape(id)+'"]') ||
+          root.querySelector('[data-goal="'+CSS.escape(record.goalId)+'"]') || root.querySelector('[data-goals-back],[data-goal-category]');
+        window.JSheet.open({...getContext(),date:record.date},{taskId:id,mode:'full',returnFocus});
+      },
       openCalendarEvent:space.id?id=>window.JSpaceOrganizer.openEvent(id,getContext()):openCalendarEvent,openChatSource,askChat,
       updateTaskField:(id,field,value)=>updateTaskField(day,id,field,value),
       updateTaskFieldForDate:updateTaskField,

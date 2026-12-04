@@ -1297,7 +1297,7 @@
       document.removeEventListener('copy',copySelection);
       window.removeEventListener('beforeunload',warnBeforeReload);
       currentDialog=null; dialog.remove();
-      const returnTo = trigger?.isConnected ? trigger : document.querySelector('.jd-view [data-edit-day]');
+      const returnTo = options.returnFocus?.() || (trigger?.isConnected ? trigger : document.querySelector('.jd-view [data-edit-day]'));
       returnTo?.focus({preventScroll:true});
     },{once:true});
     drawTable();
