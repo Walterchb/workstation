@@ -801,6 +801,17 @@
   const expandedGoals = new Set();
   const openActivities = new Map();
 
+  function activityStatusAtCutoff(group) {
+    if (!group.latest) return 'Programada';
+    const day = group.latest.slice(0,10);
+    const rows = group.records.filter(row => row.record.date === day && (row.statusSegment || !row.segments.length));
+    const lastStart = group.latest.slice(11);
+    // Tramos superpuestos o filas sin hora pueden corresponder a la última actualización.
+    const candidates = rows.filter(({statusSegment:segment}) => !segment || !segment.end || segment.end > lastStart || segment.start === lastStart);
+    const states = new Set(candidates.map(({record}) => model().statuses.includes(record.status) ? record.status : 'Sin estado'));
+    return states.size === 1 ? states.values().next().value : 'Por confirmar';
+  }
+
   function goalDirectory(state) {
     const catalog = model().categoryList(state);
     const byId = new Map(catalog.map(c => [c.id, c]));
@@ -809,15 +820,14 @@
     const unassigned = {key:'unassigned', title:'Sin categoría', color:neutral};
     const entries = new Map(state.goals.map(goal => [goal.id, {goal, tasks:[], activities:new Map(), taskCategories:new Set(), minutes:0, days:new Set()}]));
     const now = new Date();
-    const cutoff = model().today(now) + ' ' + model().timeNow(now);
+    const today = model().today(now);
+    const cutoff = today + ' ' + model().timeNow(now);
     for (const task of state.tasks) {
       const entry = entries.get(task.goalId);
       if (task.kind === 'space' || !entry) continue;
       // La clasificación histórica del objetivo también puede venir de una actividad planificada.
       const category = byName.get(task.category);
       if (category) entry.taskCategories.add(category);
-      if (!task.segments.length) continue;
-
       const segments = [...task.segments].sort((a,b) => a.start.localeCompare(b.start));
       const elapsed = segments.filter(s => s.end && task.date + ' ' + s.end <= cutoff);
       const minutes = model().minutes({segments:elapsed});
@@ -825,20 +835,26 @@
       entry.minutes += minutes;
       if (minutes) entry.days.add(task.date);
       const key = model().activityTitleKey(task.title);
-      if (!entry.activities.has(key)) entry.activities.set(key, {key, title:task.title.trim(), records:[], minutes:0, next:null, latest:''});
+      if (!entry.activities.has(key)) entry.activities.set(key, {key, title:task.title.trim(), records:[], minutes:0, unscheduled:0, next:'', latest:''});
       const activity = entry.activities.get(key);
-      const first = segments[0].start;
-      activity.records.push({record:task, segments, first});
-      activity.minutes += minutes;
       const started = segments.filter(s => task.date + ' ' + s.start <= cutoff).at(-1);
-      if (started) {
-        const stamp = task.date + ' ' + started.start;
-        if (activity.latest < stamp) activity.latest = stamp;
+      // Un avance o cierre anotado hoy ya es vigente aunque todavía no llegue su primer tramo.
+      const reportedToday = task.date === today && (task.status === 'En proceso' || task.status === 'Culminado');
+      const statusSegment = started || (reportedToday ? segments[0] : undefined);
+      activity.records.push({record:task, segments, statusSegment});
+      activity.minutes += minutes;
+      if (!segments.length) {
+        activity.unscheduled++;
+        if (task.date <= today && task.date > activity.latest) activity.latest = task.date;
+        if (task.date > today && (!activity.next || task.date < activity.next)) activity.next = task.date;
+        continue;
       }
+      const stamp = statusSegment && task.date + ' ' + statusSegment.start;
+      if (stamp && stamp > activity.latest) activity.latest = stamp;
       const scheduled = segments.find(s => task.date + ' ' + s.start > cutoff);
       if (scheduled) {
         const stamp = task.date + ' ' + scheduled.start;
-        if (!activity.next || stamp < activity.next.stamp) activity.next = {stamp};
+        if (!activity.next || stamp < activity.next) activity.next = stamp;
       }
     }
 
@@ -864,7 +880,8 @@
   }
 
   function recordOrder(a,b) {
-    return a.record.date.localeCompare(b.record.date) || a.first.localeCompare(b.first);
+    return a.record.date.localeCompare(b.record.date) || Number(!a.segments.length)-Number(!b.segments.length) ||
+      (a.segments[0]?.start || '').localeCompare(b.segments[0]?.start || '');
   }
 
   function annotation(record,field) {
@@ -878,14 +895,14 @@
       if (!dates.has(item.record.date)) dates.set(item.record.date,[]);
       dates.get(item.record.date).push(item);
     }
-    // Se numera la fila por el inicio de su primer tramo, incluso si luego se retomó el mismo registro.
+    // Dentro de cada fecha, las filas sin hora se enumeran después de los tramos conocidos.
     let sequence = 0;
     return [...dates].map(([date,entries]) => {
       const dateLabel = esc(shortDate(date,true));
       const start = sequence + 1;
       const items = entries.map(({record, segments}) => {
         const times = segments.map(segment =>
-          '<span>'+esc(segment.start)+'–'+esc(segment.end || 'sin cierre')+'</span>').join('');
+          '<span>'+esc(segment.start)+'–'+esc(segment.end || 'sin cierre')+'</span>').join('') || '<span>Sin horario</span>';
         sequence++;
         return `<li class="ji-log-item" data-history-record="${esc(record.id)}">
           <div class="ji-log-stamp"><span class="ji-log-number" data-history-number aria-hidden="true">${sequence}</span>
@@ -894,7 +911,7 @@
           <button type="button" class="ji-open-log" data-open-goal-record="${esc(record.id)}"${ctx.openSharedRecord ? ' data-wsa-record="'+esc(record.id)+'"' : ''} aria-label="Abrir registro ${sequence} de ${esc(record.title)} del ${dateLabel}">Abrir registro ${ctx.icon('arrow-up-right',13)}</button></div>
         </li>`;
       }).join('');
-      return `<section class="ji-log-day" data-history-date="${esc(date)}"><h4>${window.JUI.faIcon('calendar-days',13)}<time datetime="${esc(date)}">${dateLabel}</time></h4><ol start="${start}" aria-label="Registros del ${dateLabel} en orden de inicio">${items}</ol></section>`;
+      return `<section class="ji-log-day" data-history-date="${esc(date)}"><h4>${window.JUI.faIcon('calendar-days',13)}<time datetime="${esc(date)}">${dateLabel}</time></h4><ol start="${start}" aria-label="Registros del ${dateLabel}">${items}</ol></section>`;
     }).join('');
   }
 
@@ -946,13 +963,18 @@
     const {goal, activities, tasks} = entry;
     const active = expanded.get(goal.id);
     const groups = [...activities.values()].sort((a,b) => b.latest.localeCompare(a.latest) ||
-      (a.next?.stamp || '').localeCompare(b.next?.stamp || '') || goalTitleOrder.compare(a.title,b.title));
+      a.next.localeCompare(b.next) || goalTitleOrder.compare(a.title,b.title));
     const list = groups.map(group => {
       const opened = active?.has(group.key);
-      const date = (group.latest || group.next.stamp).slice(0,10);
+      const date = (group.latest || group.next).slice(0,10);
+      const status = activityStatusAtCutoff(group);
+      const time = group.unscheduled === group.records.length ? 'Sin horario' : esc(formatTime(group.minutes));
+      const statusLabel = status === 'Programada' ? 'Solo hay registros futuros' : 'Estado según Actividades del día';
       return `<details class="ji-activity-group" data-activity-history="${esc(group.key)}"${opened ? ' open' : ''}>
         <summary>${ctx.icon('chevron-right',15)}<strong>${esc(group.title)}</strong>
-        <span class="ji-activity-summary"><span>${label(group.records.length,'registro','registros')}</span><span>${esc(formatTime(group.minutes))}</span><span>${group.latest?'Última jornada':'Programada'} · <time datetime="${esc(date)}">${esc(shortDate(date,true))}</time></span></span></summary>
+        <span class="ji-activity-status" data-status="${esc(status)}" title="${statusLabel}"><span class="jd-sr">${statusLabel}. </span>${esc(status)}</span>
+        <span class="ji-activity-summary"><span>${label(group.records.length,'registro','registros')}</span><span>${time}</span><span>${group.latest?'Último registro':'Próxima fecha'} · <time datetime="${esc(date)}">${esc(shortDate(date,true))}</time></span></span></summary>
+        ${status==='Por confirmar'?'<p class="ji-status-note">Los registros del '+esc(shortDate(date,true))+' tienen estados distintos y sus horarios no permiten determinar cuál fue el último. Abre esos registros para ver el estado de cada uno.</p>':''}
         ${!ctx.space?.id && ctx.canEdit?.() !== false ? '<div class="ji-history-actions"><button type="button" class="wsa-history-share" data-rename-goal-activity="'+esc(group.key)+'">'+ctx.icon('pencil',14)+' Cambiar nombre</button><button type="button" class="wsa-history-share" data-share-goal-history="'+esc(group.key)+'">'+ctx.icon('team',14)+' Compartir esta actividad e historial</button></div>' : ''}
         <div class="ji-record-timeline">${opened ? recordTimeline(group,ctx) : ''}</div>
       </details>`;
@@ -960,7 +982,7 @@
     const action = inDirectory ? `<button type="button" class="ji-goal-sheet-link" data-goal-detail="${esc(goal.id)}">Ver ficha del objetivo ${ctx.icon('arrow-up-right',14)}</button>` : '';
     return `<section class="ji-activity-browser" data-history-for="${esc(goal.id)}">
       <header><div><span class="ji-history-totals">${label(activities.size,'actividad','actividades')} · ${label(tasks.length,'registro','registros')}</span></div><div class="wsa-goal-actions">${ctx.canEdit?.() !== false ? '<button type="button" class="btn ghost" data-share-goal-history>'+ctx.icon('team',14)+' Compartir objetivo e historial</button>' : ''}${action}</div></header>
-      ${list || '<p class="ji-log-empty">Este objetivo aún no tiene actividades con horario.</p>'}
+      ${list || '<p class="ji-log-empty">Este objetivo aún no tiene actividades registradas.</p>'}
     </section>`;
   }
 

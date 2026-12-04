@@ -234,14 +234,14 @@ test('Los registros de un título cuentan una vez y conservan sus fechas, coment
   view.expand('compartido');
   assert.match(view.html,/aria-expanded="true"/);
   assert.equal((view.html.match(/<details [^>]*data-activity-history=/g)||[]).length,1);
-  assert.match(view.html,/1 actividad · 3 registros/);
+  assert.match(view.html,/1 actividad · 4 registros/);
   const timeline = view.timeline('compartido','mismo título');
   assert.deepEqual([...timeline.matchAll(/data-history-date="([^"]+)"/g)].map(x=>x[1]),['2026-11-26','2026-11-27']);
-  assert.deepEqual([...timeline.matchAll(/data-history-record="([^"]+)"/g)].map(x=>x[1]),['dos','antes','uno']);
+  assert.deepEqual([...timeline.matchAll(/data-history-record="([^"]+)"/g)].map(x=>x[1]),['dos','antes','uno','sin-hora']);
   assert.match(timeline,/<span>09:00–09:15<\/span><span>10:00–10:30<\/span>/);
   assert.match(timeline,/Comentario completo\.\nSegunda línea &lt;literal&gt; &amp; final\./);
   assert.match(timeline,/Ajuste pendiente/);
-  assert.doesNotMatch(timeline,/Sin horario|data-history-record="sin-hora"/);
+  assert.match(timeline,/Sin horario/);
   assert.doesNotMatch(timeline,/Un comentario de otro objetivo/);
   view.render();
   assert.match(view.html,/data-activity-history="mismo título" open/);
@@ -254,7 +254,7 @@ test('Los registros de un título cuentan una vez y conservan sus fechas, coment
 test('El despliegue de un objetivo sin registros conserva el acceso a su ficha', () => {
   const view = screen(fixture());
   view.expand('sin-historial');
-  assert.match(view.html,/no tiene actividades con horario/);
+  assert.match(view.html,/no tiene actividades registradas/);
   assert.match(view.html,/data-goal-detail="sin-historial"/);
 });
 
@@ -269,6 +269,67 @@ function checkHistory(overrides) {
   assert.equal(JSON.stringify(state),original);
   return {view,timeline};
 }
+
+test('El estado registrado más reciente admite cierres y reaperturas; el check y las fechas futuras son independientes', () => {
+  const today = model.today();
+  const rows = [
+    {date:model.shiftDate(today,1), status:'Pendiente',segments:[]},
+    {date:today, status:'Culminado',done:false,segments:[]},
+    {date:model.shiftDate(today,-1), status:'En proceso',done:true},
+    {date:model.shiftDate(today,-2), status:'Pendiente'}
+  ];
+  assert.match(checkHistory(rows).view.html,/data-status="Culminado"/);
+  rows[1].status = 'En proceso';
+  rows[2].status = 'Culminado';
+  assert.match(checkHistory(rows).view.html,/data-status="En proceso"/);
+  assert.match(checkHistory([rows[0]]).view.html,/data-status="Programada"/);
+});
+
+test('Un estado explícito de hoy es vigente antes de su hora, pero un pendiente futuro no anticipa una reapertura ni suma dedicación', t => {
+  // En Lima todavía son las 21:30 del día 3; en UTC ya es el día 4.
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-04T02:30:00Z')});
+  const today = '2026-12-03', tomorrow = '2026-12-04';
+  for (const status of ['Culminado','En proceso']) {
+    const rows = [
+      {date:today,status,segments:[{start:'22:00',end:'22:30'}]},
+      {date:'2026-12-02',status:'Pendiente',segments:[{start:'09:00',end:'09:30'}]},
+      {date:today,status:'Pendiente',segments:[{start:'23:00',end:'23:30'}]},
+      {date:tomorrow,status:'Culminado',segments:[]}
+    ];
+    const {view} = checkHistory(rows);
+    assert.ok(view.html.includes('data-status="'+status+'"'));
+    assert.match(view.rows()[0][2],/>30 min</);
+  }
+  assert.match(checkHistory([
+    {date:today,status:'Pendiente',segments:[{start:'22:00',end:'22:30'}]},
+    {date:'2026-12-02',status:'Culminado'}
+  ]).view.html,/data-status="Culminado"/);
+});
+
+test('Al retomar un registro, su último tramo determina la secuencia de estados; los empates permanecen visibles', () => {
+  const first = {status:'Culminado',segments:[{start:'12:00',end:'12:30'},{start:'09:00',end:'09:30'}]};
+  const middle = {status:'En proceso',segments:[{start:'10:00',end:'12:00'}]};
+  assert.match(checkHistory([first,middle]).view.html,/data-status="Culminado"/);
+  assert.match(checkHistory([middle,first]).view.html,/data-status="Culminado"/);
+  for (const later of [{segments:[]},{segments:[{start:'12:00',end:'12:15'}]},{segments:[{start:'11:00',end:'12:15'}]}]) {
+    const history = checkHistory([first,{...later,status:'Pendiente'}]);
+    assert.match(history.view.html,/data-status="Por confirmar"/);
+    assert.match(history.view.html,/Abre esos registros/);
+    assert.match(checkHistory([first,{...later,status:'Culminado'}]).view.html,/data-status="Culminado"/);
+  }
+});
+
+test('Los pendientes sin horario aparecen en el índice personal, el historial y la ficha con cero dedicación', () => {
+  const {view,timeline} = checkHistory([{segments:[],status:'Pendiente',context:'Esperamos las firmas'}]);
+  assert.match(view.rows()[0][2],/>0 min</);
+  assert.match(view.rows()[0][2],/>1<\/span><span class="ji-mobile-unit"> actividad/);
+  assert.match(view.html,/data-status="Pendiente"/);
+  assert.match(view.html,/<span>Sin horario<\/span>/);
+  assert.match(timeline,/Sin horario/);
+  assert.match(timeline,/Esperamos las firmas/);
+  view.open('pruebas');
+  assert.match(view.html,/Días con dedicación[\s\S]*?>0</);
+});
 
 test('La actividad cerrada conserva las métricas y reserva las anotaciones para el despliegue', () => {
   const {view,timeline} = checkHistory([
@@ -287,11 +348,11 @@ test('La secuencia de filas es continua por actividad y sigue la fecha y primera
     {id:'último',date:'2023-01-04'},
     {id:'intermedio',segments:[{start:'11:00',end:'12:00'}]},
     {id:'primero',segments:[{start:'14:00',end:'15:00'},{start:'07:00',end:'10:00'}]},
-    {id:'excluido',segments:[]}
+    {id:'sin-horario',segments:[]}
   ]);
   assert.deepEqual([...timeline.matchAll(/data-history-record="([^"]+)">\s*<div class="ji-log-stamp"><span[^>]*data-history-number[^>]*>(\d+)</g)].map(m=>m.slice(1)),
-    [['primero','1'],['intermedio','2'],['último','3']]);
-  assert.deepEqual([...timeline.matchAll(/<ol start="(\d+)"/g)].map(m=>m[1]),['1','3']);
+    [['primero','1'],['intermedio','2'],['sin-horario','3'],['último','4']]);
+  assert.deepEqual([...timeline.matchAll(/<ol start="(\d+)"/g)].map(m=>m[1]),['1','4']);
   assert.match(timeline,/<span>07:00–10:00<\/span><span>14:00–15:00<\/span>/);
 });
 
@@ -383,7 +444,7 @@ test('Equipo usa el historial de Personal y abre el registro de su autor en modo
   t.after(()=>{if(before) globalThis.JWorkgroups=before; else delete globalThis.JWorkgroups;});
   view.showShared(target,rows);
   assert.match(view.html,/class="ji-activity-group"/);
-  assert.match(view.html,/2 registros/);
+  assert.match(view.html,/3 registros/);
   assert.doesNotMatch(view.html,/data-share-goal-history|data-goal-detail/);
   const timeline=view.timeline('meta','conciliación');
   assert.match(timeline,/class="ji-log-evidence"/);
@@ -391,7 +452,8 @@ test('Equipo usa el historial de Personal y abre el registro de su autor en modo
   assert.match(timeline,/Cotejar saldos/);
   assert.match(timeline,/Sin comentario/);
   assert.match(timeline,/data-wsa-record="tarde"/);
-  assert.doesNotMatch(timeline,/sin-horas|Pendiente de programar/);
+  assert.match(timeline,/data-history-record="sin-horas"/);
+  assert.match(timeline,/Pendiente de programar/);
   view.openRecord('meta','tarde');
   assert.deepEqual(calls,[['equipo','tarde']]);
 });

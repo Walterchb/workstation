@@ -30,7 +30,7 @@
     return {value:before+lead+chunk+tail+after, start:end, end, clipped:chunk.length < text.length};
   }
 
-  function mount(form,refresh,commit) {
+  function mount(form,refresh,commit,onPreview) {
     const get = s => form.querySelector(s);
     const input = get('textarea'), mic = get('[data-chat-mic]'), strip = get('[data-voice-strip]');
     const finish = get('[data-voice-finish]'), discard = get('[data-voice-cancel]');
@@ -41,6 +41,7 @@
       const result = insert(t,spoken,input.maxLength);
       input.value = result.value;
       input.setSelectionRange(result.start,result.end);
+      onPreview?.(result.value,{start:t.start,end:t.end});
       return result;
     }
 

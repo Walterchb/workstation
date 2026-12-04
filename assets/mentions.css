@@ -2,14 +2,18 @@
 [data-mention-kind=person] {
   --jm-ink:#285487; --jm-bg:#eaf2fc; --jm-wash:rgb(75 132 202 / 16%);
 }
-[data-mention-kind=area], [data-mention-kind=subarea] {
+[data-mention-kind=area], [data-mention-kind=subarea], [data-mention-kind=goal] {
   --jm-ink:#844118; --jm-bg:#fbeddc; --jm-wash:rgb(194 111 39 / 18%);
+}
+[data-mention-kind=activity] {
+  --jm-ink:#1f6358; --jm-bg:#e5f3ed; --jm-wash:rgb(48 137 110 / 16%);
 }
 mark.jmention-tag {
   display:inline; padding:0; background:var(--jm-bg); color:var(--jm-ink);
 }
 ::highlight(wm-mention-person) { color:#285487; background-color:#eaf2fc; }
-::highlight(wm-mention-area), ::highlight(wm-mention-subarea) { color:#844118; background-color:#fbeddc; }
+::highlight(wm-mention-area), ::highlight(wm-mention-subarea), ::highlight(wm-mention-goal) { color:#844118; background-color:#fbeddc; }
+::highlight(wm-mention-activity) { color:#1f6358; background-color:#e5f3ed; }
 .jmention-host { position:relative; }
 .jmention-host > .jmention-mirror,.jmention-content,.jmention-measure {
   display:block; box-sizing:border-box; margin:0; border:0;
@@ -51,7 +55,8 @@ mark.jmention-tag {
   .jmention-list [aria-selected=true] { outline:2px solid Highlight; outline-offset:-2px; }
   .jmention-mirror { display:none !important; }
   .jmention-tag { color:MarkText; background:Mark; }
-  ::highlight(wm-mention-person), ::highlight(wm-mention-area), ::highlight(wm-mention-subarea) {
+  ::highlight(wm-mention-person), ::highlight(wm-mention-area), ::highlight(wm-mention-subarea),
+  ::highlight(wm-mention-goal), ::highlight(wm-mention-activity) {
     color:MarkText; background-color:Mark;
   }
 }

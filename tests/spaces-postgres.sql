@@ -30,7 +30,7 @@ begin
  perform set_config('request.jwt.claim.sub',me::text,true);
  doc:=jsonb_build_object('version',1,'goals','[]'::jsonb,'tasks',jsonb_build_array(
   jsonb_build_object('id','uno','kind','activity','title','Aprobación de saldos','context','Tesorería confirma el balance','segments','[]'::jsonb,
-    'date','2026-08-01','share',jsonb_build_object('teamId',t,'goalId',g)),
+    'date','2026-08-01','status','En proceso','share',jsonb_build_object('teamId',t,'goalId',g)),
   jsonb_build_object('id','dos','kind','activity','title','Segunda fila','segments','[]'::jsonb,'date','2026-08-03','share',jsonb_build_object('teamId',t)),
   jsonb_build_object('id','privada','kind','activity','title','Privado','segments','[]'::jsonb,'date','2026-08-01')),
   'notes',jsonb_build_array(jsonb_build_object('id','nota','title','Nota del balance','reviewDate','2026-08-02','body','Tesorería','lane','followup','share',jsonb_build_object('teamId',t))));
@@ -62,6 +62,21 @@ begin
  result:=public.workance_space('goals',jsonb_build_object('teamId',t,'goalId',g));
  perform pg_temp.check_space(jsonb_array_length(result->'records')=1,'registros de un objetivo');
  perform pg_temp.check_space(public.workance_space('meta',jsonb_build_object('teamId',t,'ifRevision',meta->'revision'))->>'unchanged'='true','caché en misma transacción');
+ -- Otro integrante añade la continuación y una actividad pendiente sin horario al mismo objetivo.
+ perform public.jornada_guardar(0,gen_random_uuid(),jsonb_build_object('version',1,'goals','[]'::jsonb,'tasks',jsonb_build_array(
+   jsonb_build_object('id','cierre','kind','activity','title','Aprobación de saldos','date','2026-12-03','status','Culminado',
+     'segments','[{"start":"09:00","end":"09:25"}]'::jsonb,'share',jsonb_build_object('teamId',t,'goalId',g)),
+   jsonb_build_object('id','pendiente','kind','activity','title','Validar pagos','date','2026-12-04','status','Pendiente',
+     'segments','[]'::jsonb,'share',jsonb_build_object('teamId',t,'goalId',g)))));
+ perform set_config('request.jwt.claim.sub',me::text,true);
+ result:=public.workance_space('goals',jsonb_build_object('teamId',t,'goalId',g));
+ perform pg_temp.check_space(jsonb_array_length(result->'records')=3 and (result->'records') @> '[
+   {"sourceId":"uno","data":{"date":"2026-08-01","status":"En proceso","segments":[]}},
+   {"sourceId":"cierre","data":{"date":"2026-12-03","status":"Culminado","segments":[{"start":"09:00","end":"09:25"}]}},
+   {"sourceId":"pendiente","data":{"title":"Validar pagos","status":"Pendiente","segments":[]}}
+ ]'::jsonb and not exists(select 1 from jsonb_array_elements(result->'records') r
+   where r->>'sourceId' in ('uno','pendiente') and r#>'{data,segments}' is distinct from '[]'::jsonb),
+   'historial compartido completo con estado y actividades sin horario');
  perform set_config('request.jwt.claim.sub',out_id::text,true);
  begin perform public.workance_space('meta',jsonb_build_object('teamId',t,'ifRevision',meta->'revision'));
  raise exception 'Se permitió leer espacio ajeno'; exception when insufficient_privilege then null;end;

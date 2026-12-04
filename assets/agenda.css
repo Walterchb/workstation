@@ -266,10 +266,10 @@
   background-color: #f4f8f4; background-position: right 2px center; background-size: 11px; color: #35584b;
   font: inherit; font-size: .6875rem; font-weight: 660; line-height: 1.05; cursor: pointer;
 }
-.jd-status-input:has(option:checked[value="Pendiente"]), .jd-status-readonly[data-status="Pendiente"] { color: #455967; border-color: #bfcdd3; background-color: #f4f6f8; }
+.jd-status-input:has(option:checked[value="Pendiente"]), :is(.jd-status-readonly,.ji-activity-status)[data-status="Pendiente"] { color: #455967; border-color: #bfcdd3; background-color: #f4f6f8; }
 :is(.jd-status-input, .jsheet-table select[data-status], .je-field select[name="status"]):has(option:checked[value="En proceso"]),
-.jd-status-readonly[data-status="En proceso"] { color: #724911; border-color: #dabd8b; background-color: #fff3d9; }
-.jd-status-input:has(option:checked[value="Culminado"]), .jd-status-readonly[data-status="Culminado"] { color: #235c3e; border-color: #a4c6af; background-color: #eef8ee; }
+:is(.jd-status-readonly,.ji-activity-status)[data-status="En proceso"] { color: #724911; border-color: #dabd8b; background-color: #fff3d9; }
+.jd-status-input:has(option:checked[value="Culminado"]), :is(.jd-status-readonly,.ji-activity-status)[data-status="Culminado"] { color: #235c3e; border-color: #a4c6af; background-color: #eef8ee; }
 .jd-status-readonly { display: flex; align-items: center; padding-right: 4px; cursor: default; }
 .jd-field-done { display: flex; justify-content: center; padding: 0 1px; }
 .jd-done { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 18px; cursor:pointer; }

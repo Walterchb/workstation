@@ -184,3 +184,29 @@ test('un motor que rechaza el segundo rango continúa con el espejo sin dejar un
   menu.destroy();
   assert.ok(node.sibling.removed);
 });
+
+test('Cerrar el chat sobre el editor libera solo sus rangos y conserva las menciones de la celda', () => {
+  const registry=new Map();
+  Object.assign(window,{CSS:{highlights:registry},Highlight:Set});
+  const refs=[{kind:'person',start:0,end:4}];
+  const textarea=()=>({tagName:'TEXTAREA',value:'@Ana',isConnected:true,
+    createValueRange(start,end) { return {start,end,disconnect(){this.closed=true;}}; }});
+  const cell=textarea(), message=textarea();
+  const sheet=globalThis.JMentions.textHighlighter(new EventTarget());
+  const chat=globalThis.JMentions.textHighlighter(new EventTarget());
+  const paint=()=>{throw Error('El navegador admite rangos nativos.');};
+  try {
+    sheet.paint(cell,refs,paint);
+    chat.paint(message,refs,paint);
+    const [cellRange,chatRange]=registry.get('wm-mention-person');
+    assert.equal(registry.get('wm-mention-person').size,2);
+    chat.destroy();
+    chat.paint(message,refs,paint);
+    assert.deepEqual([...registry.get('wm-mention-person')],[cellRange]);
+    assert.equal(chatRange.closed,true);
+  } finally {
+    chat.destroy();
+    sheet.destroy();
+  }
+  assert.equal(registry.size,0);
+});

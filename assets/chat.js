@@ -370,7 +370,7 @@
     const t = thread(), v = view, icon = v.ctx.icon;
     if (teamId && (v.checking || v.blocked)) {
       v.mentions.close();
-      v.log.replaceChildren(); v.empty.replaceChildren(); v.input.value='';
+      v.log.replaceChildren(); v.empty.replaceChildren(); v.input.value=''; v.mentions.paint([]);
       v.thread=null; v.seen=0; v.interim=null; v.send.disabled=true;
       v.input.readOnly=true; v.page.dataset.teamChecking='true';
       return;
@@ -451,7 +451,10 @@
     v.memberField.hidden=!teamId;
     v.input.placeholder=teamId?'Pregunta sobre el trabajo compartido…':'Pregunta sobre tus registros…';
     const dictating = v.voice.active;
-    if (!dictating && v.input.value !== t.draft) v.input.value = t.draft;
+    if (!dictating) {
+      if (v.input.value !== t.draft) v.input.value = t.draft;
+      v.mentions.paint(t.mentions);
+    }
     v.input.readOnly = !!v.checking || !!t.pending || dictating;
     if (v.input.readOnly) v.mentions.close();
     v.voice.sync(!!t.pending);
@@ -708,7 +711,10 @@
       t.mentions=window.JChatMentions.rebase(t.draft,value,t.mentions,edit);
       t.draft=value;
     }
-    v.voice = window.JChatDictation.mount(composer,paint,setDraft);
+    v.voice = window.JChatDictation.mount(composer,paint,setDraft,(value,selection)=>{
+      const t=thread();
+      v.mentions.paint(window.JChatMentions.rebase(t.draft,value,t.mentions,selection));
+    });
     v.mentions=window.JChatMentions.mount(composer,{
       draft:thread,context:()=>({ctx:v.ctx,teamId,memberId,scope}),
       onChoose:({value,refs})=>{
@@ -736,6 +742,7 @@
       if (v.voice.active) return;
       v.voice.clearMessage();
       const t = thread(); setDraft(v.input.value,nativeEdit);nativeEdit=null;
+      v.mentions.paint(t.mentions);
       if (t.error) { t.error = null; v.error.hidden = true; }
       v.send.disabled = !t.draft.trim() || !!t.pending;
       v.clear.disabled = !(t.turns.length || t.pending || t.incomplete || t.draft);

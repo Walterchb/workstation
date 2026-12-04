@@ -370,10 +370,12 @@ html:has(.jchat-widget-dialog[open]) { overflow: hidden; }
 .jchat-mention-panel[hidden] { display: none; }
 .jchat-mention-title { display: block; padding: 3px 8px; color: var(--muted); font-size: .68rem; }
 .jchat-mention-panel ul { padding: 0; margin: 0; list-style: none; }
-.jchat-mention-panel li { display: grid; gap: 1px; padding: 5px 8px; border-radius: 3px; cursor: pointer; }
-.jchat-mention-panel li:is([aria-selected="true"],:hover) { background: #eaf2f4; }
+.jchat-mention-panel li { display: grid; grid-template-columns: 16px minmax(0,1fr); align-items: center; gap: 8px; padding: 6px 8px; border-radius: 3px; cursor: pointer; }
+.jchat-mention-panel li[aria-selected="true"] { background: #e8eff4; }
+.jchat-mention-panel li:not([aria-selected="true"]):hover { background: #f4f7f9; }
+.jchat-mention-panel .jmention-glyph { display: grid; color: var(--jm-ink); }
 .jchat-mention-panel li strong { font-size: .8rem; font-weight: 650; overflow-wrap: anywhere; }
 .jchat-mention-panel li small,.jchat-mention-panel p { font-size: .71rem; color: var(--muted); overflow-wrap: anywhere; }
 .jchat-mention-panel p { margin: 0; padding: 4px 8px; }
 .jchat-mention-panel p:empty { display: none; }
-.jchat-reference { color: #235975; background: #e0eef4; font-weight: 650; }
+@media (pointer: coarse) { .jchat-mention-panel li { min-height: 44px; } }

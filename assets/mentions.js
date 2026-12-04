@@ -161,18 +161,9 @@
       Number(a.scope === 'external') - Number(b.scope === 'external'));
   }
 
-  function bind(dialog, opts) {
-    const list = document.createElement('div');
-    list.id = 'equipo-menciones-' + (++listNumber);
-    list.className = 'jmention-list';
-    list.dataset.mentionList = '';
-    list.setAttribute('role','listbox');
-    list.setAttribute('aria-label','Personas, áreas y subáreas');
-    list.hidden = true;
-    dialog.append(list);
-    let fieldNode = null, choices = [], selected = 0, applying = false;
-    const before = new WeakMap(), previous = new WeakMap();
-
+  // Actividades y Chat resaltan los mismos rangos del textarea sin sustituir su control nativo.
+  function textHighlighter(container,onResize) {
+    let disposed = false;
     const painted = new Map(), useMirror = new WeakSet();
     const registry = window.CSS?.highlights;
     const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
@@ -180,7 +171,7 @@
         if (target.isConnected) fitMirror(target);
         else clearPaint(target);
       }
-      if (fieldNode) position();
+      onResize?.();
     }) : null;
 
     function clearPaint(node) {
@@ -219,11 +210,8 @@
       syncScroll(node,paint);
     }
 
-    function refresh(node) {
-      if (node.tagName !== 'TEXTAREA') return;
-      const field = opts.field(node);
-      const task = field && {[field]:node.value, mentions:opts.read(node)};
-      const refs = task ? forField(task,field) : [];
+    function paintRanges(node,refs,markup) {
+      if (disposed || node.tagName !== 'TEXTAREA') return;
       if (!refs.length) { clearPaint(node); return; }
       let paint = painted.get(node);
       if (!useMirror.has(node) && registry && window.Highlight && typeof node.createValueRange === 'function') {
@@ -263,16 +251,59 @@
         painted.set(node,paint);
         resize?.observe(node);
       }
-      const markup = render(task,field);
-      if (paint.markup !== markup) {
-        paint.content.innerHTML = markup;
-        paint.markup = markup;
+      const html = markup();
+      if (paint.markup !== html) {
+        paint.content.innerHTML = html;
+        paint.markup = html;
       }
       fitMirror(node);
     }
 
     function prune() {
       for (const node of painted.keys()) if (!node.isConnected) clearPaint(node);
+    }
+
+    function scroll(event) {
+      const paint = painted.get(event.target);
+      if (paint?.mirror) syncScroll(event.target,paint);
+    }
+    function reflow() {
+      for (const [node,paint] of painted) if (paint.mirror) fitMirror(node);
+      onResize?.();
+    }
+    container.addEventListener('scroll',scroll,true);
+    document.fonts?.addEventListener('loadingdone',reflow);
+    window.addEventListener('resize',reflow);
+    function destroy() {
+      disposed = true;
+      resize?.disconnect();
+      for (const node of painted.keys()) clearPaint(node);
+      container.removeEventListener('scroll',scroll,true);
+      document.fonts?.removeEventListener('loadingdone',reflow);
+      window.removeEventListener('resize',reflow);
+    }
+    return {paint:paintRanges,prune,destroy};
+  }
+
+  function bind(dialog, opts) {
+    const list = document.createElement('div');
+    list.id = 'equipo-menciones-' + (++listNumber);
+    list.className = 'jmention-list';
+    list.dataset.mentionList = '';
+    list.setAttribute('role','listbox');
+    list.setAttribute('aria-label','Personas, áreas y subáreas');
+    list.hidden = true;
+    dialog.append(list);
+    let fieldNode = null, choices = [], selected = 0, applying = false;
+    const before = new WeakMap(), previous = new WeakMap();
+
+    const colors = textHighlighter(dialog,() => { if (fieldNode) position(); });
+
+    function refresh(node) {
+      if (node.tagName !== 'TEXTAREA') return;
+      const field = opts.field(node);
+      const task = field && {[field]:node.value, mentions:opts.read(node)};
+      colors.paint(node,task ? forField(task,field) : [],() => render(task,field));
     }
 
     function close() {
@@ -442,30 +473,19 @@
       if (row) choose(Number(row.dataset.mentionIndex));
     });
     dialog.addEventListener('scroll',e => {
-      const paint = painted.get(e.target);
-      if (paint?.mirror) syncScroll(e.target,paint);
       if (fieldNode && (e.target === fieldNode || e.target.contains?.(fieldNode))) position();
     },true);
-    function reflow() {
-      for (const [node,paint] of painted) if (paint.mirror) fitMirror(node);
-      position();
-    }
-    document.fonts?.addEventListener('loadingdone',reflow);
-    window.addEventListener('resize',reflow);
     window.visualViewport?.addEventListener('resize',position);
     window.visualViewport?.addEventListener('scroll',position);
     function destroy() {
       close();
-      resize?.disconnect();
-      for (const node of painted.keys()) clearPaint(node);
-      document.fonts?.removeEventListener('loadingdone',reflow);
-      window.removeEventListener('resize',reflow);
+      colors.destroy();
       window.visualViewport?.removeEventListener('resize',position);
       window.visualViewport?.removeEventListener('scroll',position);
     }
     dialog.addEventListener('close',destroy,{once:true});
-    return {close,refresh,prune,destroy};
+    return {close,refresh,prune:colors.prune,destroy};
   }
 
-  globalThis.JMentions = Object.freeze({bind,render,cleanTask,forField,trimTask,copy,rebase,token,matches});
+  globalThis.JMentions = Object.freeze({bind,textHighlighter,render,cleanTask,forField,trimTask,copy,rebase,token,matches});
 })();

@@ -3,6 +3,7 @@
   'use strict';
   const marker = {person:'@',goal:'/',activity:'//'};
   const names = {person:'Personas',goal:'Objetivos',activity:'Actividades'};
+  const glyph = {person:'user',goal:'target',activity:'clipboard'};
   const limit = 8;
   const boundary = /[\s(\[«¿¡]/u;
   const word = /[\p{L}\p{M}\p{N}_]/u;
@@ -81,8 +82,9 @@
     let result='',offset=0;
     for (const r of refs || []) {
       if (r.start<offset || !valid(text,r)) continue;
-      result+=esc(text.slice(offset,r.start))+'<span class="jchat-reference" data-kind="'+r.kind+'" title="'+
-        esc(r.detail || names[r.kind])+'">'+esc(text.slice(r.start,r.end))+'</span>';
+      const hint=esc(r.detail || names[r.kind]);
+      result+=esc(text.slice(offset,r.start))+'<mark class="jmention-tag" data-mention-kind="'+r.kind+'" aria-description="'+
+        hint+'" title="'+hint+'">'+esc(text.slice(r.start,r.end))+'</mark>';
       offset=r.end;
     }
     return result+esc(text.slice(offset));
@@ -93,6 +95,11 @@
     const title=panel.querySelector('[data-mention-title]'), list=panel.querySelector('[role="listbox"]');
     const status=panel.querySelector('[role="status"]');
     const events=new AbortController(), options={signal:events.signal};
+    const colors=window.JMentions.textHighlighter(form);
+    function paint(refs) {
+      const value=input.value;
+      colors.paint(input,refs.filter(ref=>valid(value,ref)),()=>markup(value,refs));
+    }
     let part=null, results=[], index=-1, version=0, timer, scope, loading=false;
     function close() {
       version++;clearTimeout(timer);part=null;loading=false;results=[];index=-1;scope=null;
@@ -141,9 +148,14 @@
           results=[...choices.values()].filter(r=>!selected.has(r.id)).slice(0,12);
           list.replaceChildren(...results.map((r,i)=>{
             const el=document.createElement('li'), label=document.createElement('strong');
+            const icon=document.createElement('span'), copy=document.createElement('span');
             el.id=list.id+'-'+i;el.dataset.choice=i;el.setAttribute('role','option');
-            label.textContent=r.label;el.append(label);
-            if (r.detail) {const detail=document.createElement('small');detail.textContent=r.detail;el.append(detail);}
+            el.dataset.mentionKind=r.kind;
+            icon.className='jmention-glyph';icon.setAttribute('aria-hidden','true');icon.innerHTML=window.JUI.icon(glyph[r.kind],15);
+            copy.className='jmention-choice';
+            label.textContent=r.label;copy.append(label);
+            el.append(icon,copy);
+            if (r.detail) {const detail=document.createElement('small');detail.textContent=r.detail;copy.append(detail);}
             return el;
           }));
           status.textContent=results.length?'':choices.size?'Las coincidencias ya están en tu mensaje.':'Sin coincidencias en este espacio.';
@@ -191,7 +203,7 @@
     },options);
     document.addEventListener('pointerdown',event=>{if (!panel.hidden && !panel.contains(event.target) && event.target!==input) close();},{...options,capture:true});
     input.addEventListener('blur',event=>{if (event.relatedTarget && !panel.contains(event.relatedTarget)) close();},options);
-    return {close,destroy(){close();events.abort();}};
+    return {close,paint,destroy(){close();colors.destroy();events.abort();}};
   }
 
   window.JChatMentions=Object.freeze({trigger,rebase,insert,keys,markup,mount});

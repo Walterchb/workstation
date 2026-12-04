@@ -76,7 +76,8 @@ test('cada referencia elegida aparece una sola vez al escribir y enviar, incluso
     assert.equal(dictated,sign+option.label+' para mañana');
     const html=api.markup(dictated,refs);
     assert.equal(html.replace(/<[^>]+>/g,''),dictated);
-    assert.equal((html.match(/class="jchat-reference"/g)||[]).length,1);
+    assert.equal((html.match(/<mark /g)||[]).length,1);
+    assert.ok(html.includes('<mark class="jmention-tag" data-mention-kind="'+option.kind+'"'));
     assert.deepEqual(plain(api.keys(api.rebase(dictated,sign,refs))),[]);
     assert.ok(api.insert(sign,[],atEnd(sign),option,3000));
   }
