@@ -81,3 +81,21 @@ button.jt-person:hover {background:#edf4f3;border-color:#a2c5bd}
 }
 
 .jt-block-text .jt-pending-invites {color:var(--teal-deep);font-weight:650}
+
+.jt-area-owner {color:var(--muted);font-size:.76rem}
+.jt-shared-filters {grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+.jt-directory-notice {padding:16px;font-size:.86rem}
+.jt-share-preview {display:grid;gap:4px}
+.jt-share-preview strong {font-size:1rem;color:var(--navy);overflow-wrap:anywhere}
+.jt-share-preview small,.jt-share-status {font-size:.8rem;color:var(--muted)}
+.jt-share-preview p,.jt-share-status {margin:4px 0 0}
+.jt-share-preview p {font-size:.84rem;line-height:1.55}
+.jt-share-teams {padding:0;margin:0;border:0;min-width:0}
+.jt-share-teams legend {font-size:.84rem;font-weight:650;margin-bottom:5px}
+.jt-share-teams label {display:flex;align-items:center;gap:9px;min-height:38px;border-top:1px solid var(--line);font-size:.86rem;cursor:pointer;overflow-wrap:anywhere}
+.jt-share-teams input {flex:none;width:16px;height:16px;accent-color:var(--teal)}
+.jt-share-status:empty {display:none}
+@media(max-width:600px){
+  .jt-shared-filters {grid-template-columns:1fr}
+  .jt-area-head .jt-actions {flex-wrap:wrap;flex:0 1 auto}
+}

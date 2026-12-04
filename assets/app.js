@@ -87,7 +87,7 @@
 
   function navigate(next) {
     if(!titles[next])return;
-    if(hasTeam() && (next==='categories' || next==='teamAreas')) next=next==='categories'?'goals':'team';
+    if(hasTeam() && next==='categories') next='goals';
     if(next==='chat' && view!=='chat') lastChatView=chatView();
     const wasOpen=!!root.querySelector('.rail.is-open');
     if(wasOpen) toggleMenu(false);
@@ -108,7 +108,6 @@
       if(next==='agenda') request=window.JSpaceActivities.prefetchAgenda(ctx);
       if(next==='calendar') request=window.JSpaceOrganizer.prefetchCalendar(ctx);
       if(next==='notes' || next==='goals') request=window.JCollab.readView(id,next,{},display);
-      if(next==='team') request=window.JCollab.readView(id,'meta',{invitations:true},display);
       if(next==='chat') request=window.JCollab.readView(id,'meta',{},display);
       if(next==='analysis') request=window.JInsights.prefetchAnalysis(ctx);
       // La vista vuelve a leer al abrirse y presenta cualquier error al usuario.
@@ -431,10 +430,11 @@
 
   function render() {
     if(!state||!root.querySelector('.stage'))return;
-    mobileEdit.sync(render,!(hasTeam() && (view==='agenda' || view==='goals')));
+    mobileEdit.sync(render,!(hasTeam() && (view==='agenda' || view==='goals' || view==='teamAreas')));
     const route=currentSpace().id+'|'+view;
     let el=root.querySelector('.stage');
     if (renderedRoute!==route) {
+      window.JSharedAreas.leave();
       window.JPersonalCalendar.leave();
       window.JSpaceOrganizer.leave();
       if (renderedRoute) {const fresh=el.cloneNode(false);el.replaceWith(fresh);el=fresh;}
@@ -453,6 +453,7 @@
     else if(hasTeam() && view==='goals') window.JSpaceActivities.renderGoals(el,getContext());
     else if(hasTeam() && view==='notes') window.JSpaceOrganizer.renderNotes(el,getContext());
     else if(hasTeam() && view==='calendar') window.JSpaceOrganizer.renderCalendar(el,getContext());
+    else if(hasTeam() && view==='teamAreas') window.JSharedAreas.render(el,getContext());
     else if(hasTeam() && view==='team') window.JWorkgroups.render(el,getContext(),currentSpace().id);
     else if(view==='agenda') window.JAgenda.render(el,getContext());
     else if(view==='notes') window.JNotes.render(el,getContext());

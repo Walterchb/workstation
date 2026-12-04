@@ -97,7 +97,7 @@
           onEnd({text,error,cancelled}) {
             if (current !== t) return;
             const result = preview(t,cancelled ? '' : text || '');
-            commit(result.value);
+            commit(result.value,{start:t.start,end:t.end});
             const limit = result.clipped ? 'Se alcanzó el límite de '+input.maxLength+' caracteres.' : '';
             settle([error,limit].filter(Boolean).join(' '),true);
           }

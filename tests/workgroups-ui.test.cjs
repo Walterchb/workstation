@@ -25,7 +25,7 @@ function mount(getRole='member',edit=true) {
   const ctx={user:{id:'me'},canEdit:()=>edit,toast:noop,navigate:noop};
   const click=(action,value)=>handlers.click({target:{closest:()=>({dataset:{wgAction:action},value})}});
   const change=(dataset,value)=>handlers.change({target:{dataset,value}});
-  return {stage,host,team,index,calls,click,change,ctx};
+  return {stage,host,team,index,calls,click,change,ctx,handlers};
 }
 
 test('el correo del contacto es opcional, válido y editable sin cambiar su identidad',()=>{
@@ -49,7 +49,7 @@ test('Mis equipos gestiona integrantes y objetivos sin descargar el historial de
   assert.doesNotMatch(a.host.innerHTML,/data-wg-action="(?:role|remove|invite)"|Registrar &lt;avance/);
   await a.click('tab','goals');
   assert.match(a.host.innerHTML,/Bono &amp; 2/);
-  assert.deepEqual(reads,['meta','goals']);
+  assert.deepEqual(reads,['memberDirectory','goals']);
   a.host.isConnected=false;
 });
 
@@ -69,10 +69,32 @@ test('en el espacio activo solo lee el panel; un redibujado conserva la pestaña
   await JWorkgroups.render(a.stage,a.ctx,'team1');
   await a.click('tab','goals');
   await JWorkgroups.render(a.stage,a.ctx,'team1');
-  assert.deepEqual(reads,[['meta',true],['goals',true]]);
+  assert.deepEqual(reads,[['memberDirectory',false],['goals',true]]);
   assert.match(a.host.innerHTML,/Objetivos del equipo/);
   await a.click('refresh');
   assert.deepEqual(reads.slice(2),[['catalog',true],['goals',false]]);
+  a.host.isConnected=false;
+});
+
+test('Integrantes muestra correo, foto personal validada o iniciales de apellido y nombre',async()=>{
+  const a=mount();
+  a.team.members[0].name='PÉREZ ROJAS, ANA MARÍA';
+  a.team.members[0].email='ana@equipo.invalid';
+  a.team.members[0].photo='data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAAEAAQBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAABf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AIf/Z';
+  a.team.members[1].name='RAMOS, JOSÉ';
+  a.team.members[1].email='josé&trabajo@equipo.invalid';
+  a.team.members[1].photo='https://externo.invalid/foto?seguimiento';
+  await JWorkgroups.render(a.stage,a.ctx,'team1');
+  assert.ok(a.host.innerHTML.includes(a.team.members[0].photo));
+  assert.match(a.host.innerHTML,/ana@equipo\.invalid/);
+  assert.match(a.host.innerHTML,/josé&amp;trabajo@equipo\.invalid/);
+  assert.match(a.host.innerHTML,/>RJ<\/span>/);
+  assert.doesNotMatch(a.host.innerHTML,/seguimiento|<img[^>]*https:/);
+  let removed=false;
+  a.handlers.error({target:{matches:selector=>selector==='.wg-member-avatar img',remove:()=>{removed=true;}}});
+  assert.equal(removed,true);
+  await a.click('tab','goals');
+  assert.doesNotMatch(a.host.innerHTML,/ana@equipo|data:image\/jpeg/);
   a.host.isConnected=false;
 });
 

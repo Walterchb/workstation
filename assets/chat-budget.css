@@ -49,7 +49,6 @@
 .jchat-budget-dialog dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-weight: 650; font-variant-numeric: tabular-nums; }
 .jchat-budget-location { color: #566b79; font-size: .76rem; margin: 9px 0; }
 .jchat-budget-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.jchat-budget-actions a { color: #315e79; font-size: .76rem; text-underline-offset: 3px; }
 .jchat-budget-dialog form { display: grid; gap: 9px; margin-block-start: 12px; padding-block-start: 12px; border-top: 1px solid #dce5eb; }
 .jchat-budget-dialog form label { display: grid; gap: 3px; font-size: .78rem; font-weight: 650; }
 .jchat-budget-dialog input { width: 100%; min-height: 36px; padding: 5px 8px; border: 1px solid #b6c7cf; border-radius: 5px; background: white; }

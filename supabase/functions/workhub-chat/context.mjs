@@ -401,7 +401,7 @@ export function queryWorkspace(document,query={},scope='all',today='') {
       if (mentionsOnly) {
         // El estado del bloque no indica si llegó una respuesta. Incluir también registros culminados.
         if (!row.date || (day && row.date>day)) continue;
-        const selected=matchingMentions(row.mentions || [],query.text);
+        const selected=query.mentionPersonId ? (row.mentions || []).filter(ref=>ref.kind==='person' && ref.id===query.mentionPersonId) : matchingMentions(row.mentions || [],query.text);
         if (!selected.length) continue;
         matchedRefs.set(row,new Set(selected));
       } else if (!matchesStatus(row,status)) continue;

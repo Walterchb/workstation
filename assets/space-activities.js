@@ -128,6 +128,14 @@
               button.onclick=()=>unlink.goal(view.ctx,id,goalId,()=>{},result.records);
               pane.querySelector('.wsa-goal-actions').append(button);
             }
+            const retireLabel=unlink?.retireGoalLabel?.(view.ctx,result,goalId);
+            if (retireLabel) {
+              const button=document.createElement('button');
+              button.type='button';button.className='ji-goal-sheet-link';button.textContent=retireLabel;
+              button.setAttribute('data-retire-goal','');
+              button.onclick=()=>unlink.retireGoal(view.ctx,result,goalId);
+              pane.querySelector('.wsa-goal-actions').append(button);
+            }
             pane.dataset.loaded='true';
           } catch(error) { if(objectives===view && pane.isConnected && active(ctx)){delete pane.dataset.loaded;notice(pane,ctx,error,show);} }
         }

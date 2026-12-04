@@ -1,5 +1,6 @@
 // Supabase Edge Function. Toda consulta a la agenda usa el JWT del visitante y el RPC de lectura.
 import {teamEvidence, searchTeamEvidence, teamReference} from './team-context.mjs';
+import { personalMention } from './selected-mentions.mjs';
 import { queryWorkspace } from './context.mjs';
 import { createUsageMeter } from './usage.mjs';
 import { parseViewSelection } from './view-filter.mjs';
@@ -12,7 +13,8 @@ type ViewContext = {view?:string, from?:string, to?:string, filters?:string[], s
 type MemorySource = {type:string, id:string, title?:string};
 type Memory = {topics?:string[], sources?:MemorySource[]};
 type TeamScope = {teamId:string,memberId?:string,period?:{from:string,to:string},references:{type:string,id:string}[]};
-type Payload = {team?:TeamScope,message:string, scope:Scope, history:Message[], viewContext?:ViewContext, memory?:Memory};
+type Mention = {kind:'person'|'goal'|'activity', id:string};
+type Payload = {mentions:Mention[],team?:TeamScope,message:string, scope:Scope, history:Message[], viewContext?:ViewContext, memory?:Memory};
 type Source = {teamId?:string,recordId?:string,number:number, type:string, id:string, title:string, date?:string};
 type RecordData = {type:string, id:string, title:string, date?:string, [key:string]:unknown};
 type Query = {type:string, text:string, alternatives?:string[], useViewFilters?:boolean, from:string, to:string, status:string, order:string, offset:number, source:number};
@@ -124,6 +126,17 @@ function readTeamScope(raw:unknown):TeamScope|undefined {
   });
   return {teamId:raw.teamId,...(raw.memberId?{memberId:raw.memberId as string}:{}),...(period?{period}:{}),references};
 }
+function readMentions(raw:unknown):Mention[] {
+  if (raw===undefined) return [];
+  if (!Array.isArray(raw) || raw.length>8) throw invalid();
+  const unique=new Map<string,Mention>();
+  for (const ref of raw) {
+    if (!plainObject(ref,['kind','id']) || !['person','goal','activity'].includes(String(ref.kind)) ||
+        typeof ref.id!=='string' || !ref.id.trim() || ref.id.length>240 || /[\u0000-\u001f\u007f]/.test(ref.id)) throw invalid();
+    unique.set(ref.kind+'/'+ref.id,{kind:ref.kind as Mention['kind'],id:ref.id});
+  }
+  return [...unique.values()];
+}
 async function readPayload(request:Request):Promise<Payload> {
   if(!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) throw invalid();
   const limit=96*1024;
@@ -145,16 +158,16 @@ async function readPayload(request:Request):Promise<Payload> {
   let input;
   try {input=JSON.parse(raw);} catch {throw invalid();}
   if(!input || typeof input!=='object' || Array.isArray(input) ||
-    Object.keys(input).some(k=>!['message','history','scope','viewContext','memory','team'].includes(k))) throw invalid();
+    Object.keys(input).some(k=>!['message','history','scope','viewContext','memory','team','mentions'].includes(k))) throw invalid();
   const {message,history=[],scope='all'}=input;
   if(typeof message!=='string' || !message.trim() || message.length>3000 || !scopes.has(scope) ||
     !Array.isArray(history) || history.length>8) throw invalid();
-  const team=readTeamScope(input.team);
+  const team=readTeamScope(input.team),mentions=readMentions(input.mentions);
   if(team) {
     // Team conversations recover old references against the current membership/author.
     // Never import an assistant answer, private UI filters, record title or document from the browser.
     if(scope!=='all' || history.length || input.memory!==undefined || input.viewContext!==undefined) throw invalid();
-    return {message:message.trim(),scope,team,history:[]};
+    return {message:message.trim(),scope,team,mentions,history:[]};
   }
   let total=0;
   const previous=history.map(entry=>{
@@ -164,7 +177,7 @@ async function readPayload(request:Request):Promise<Payload> {
     return {role:entry.role,content:entry.content};
   });
   if(total>18000) throw invalid();
-  return {message:message.trim(),history:previous,scope,viewContext:readView(input.viewContext),memory:readMemory(input.memory)};
+  return {message:message.trim(),history:previous,scope,mentions,viewContext:readView(input.viewContext),memory:readMemory(input.memory)};
 }
 function publicKey(get:GetEnv) {
   let keys:unknown[]=[];
@@ -491,7 +504,7 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
       if(request.signal.aborted) {stop(); throw timedOut();}
       const token=request.headers.get('Authorization');
       if(!token || !/^Bearer [^\s,]+$/i.test(token)) throw unauthorized();
-      const {message,history,scope,viewContext,memory,team}=await readPayload(request);
+      const {message,history,scope,viewContext,memory,team,mentions}=await readPayload(request);
       const base=get('SUPABASE_URL')?.trim().replace(/\/+$/,''), key=publicKey(get);
       if(!base || !key) throw new ChatFailure(503,'CHAT_SUPABASE_CONFIG','La función no encontró la URL o una clave pública del proyecto de Supabase.');
       const headers={apikey:key,Authorization:token,'Content-Type':'application/json'};
@@ -687,6 +700,62 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
           records:result.records, nextOffset:result.nextOffset};
         return result;
       }
+      async function selectedEvidence(indices:number[],offset:number,period:DateBounds={},limit=4,retry=true):Promise<unknown[]> {
+        const chosen=indices.map(i=>mentions[i]);
+        const resolved=new Map<string,{label:string,detail:string,total:number,records:RecordData[],objective?:RecordData}>();
+        const key=(r:Mention)=>r.kind+'/'+r.id;
+        if (team) {
+          const res=await http(base+'/rest/v1/rpc/workance_chat_mentions',{method:'POST',headers,signal,redirect:'error',
+            body:JSON.stringify({p_action:'resolve',p_args:{teamId:team.teamId,...(team.memberId?{memberId:team.memberId}:{}),mentions:chosen,offset,...period}})}).catch(()=>{throw dataError();});
+          if ([401,403].includes(res.status)) throw teamAccess();
+          if (!res.ok) throw dataError();
+          const items=await res.json().catch(()=>null);
+          if (!Array.isArray(items)) throw dataError();
+          // Fresh, permission-checked row projections; the selector only supplies identities.
+          const requested=new Map<string,{id:string,type:string}>();
+          for (const item of items) {
+            for(const ref of (item.references || []).slice(0,limit)) requested.set(ref.type+'/'+ref.id,ref);
+          }
+          const batch=requested.size?await readTeamView('refs',{references:[...requested.values()],...(team.memberId?{memberId:team.memberId}:{})}):undefined;
+          if (batch && items.some(item=>item.revision!==batch.revision)) {
+            if (retry) return selectedEvidence(indices,offset,period,limit,false);
+            throw new ChatFailure(409,'CHAT_DATA','Los registros compartidos cambiaron durante la consulta. Vuelve a intentarlo.');
+          }
+          const fresh=batch && projectTeam(batch);
+          for (const item of items) {
+            const records:RecordData[]=[];
+            for (const ref of item.references.slice(0,limit)) {
+              const row=fresh && teamReference(fresh,ref,period,false);
+              if (row) records.push(row);
+            }
+            const objective=item.kind==='goal' && !period.from && !period.to && offset===0 ? {id:item.id,type:'goal',title:item.label} : undefined;
+            resolved.set(key(item),{label:item.label,detail:item.detail,total:item.total,records,objective});
+          }
+        } else {
+          const doc=await readOwnWorkspace();
+          for (const ref of chosen) {
+            const item=personalMention(doc,ref,{scope,today,period,offset});
+            if(item) resolved.set(key(ref),item);
+          }
+        }
+        return indices.map(i=>{
+          const ref=mentions[i], item=resolved.get(key(ref)), indice=i+1;
+          if (!item) return {indice,tipo:ref.kind,disponible:false};
+          const rows=item.records.slice(0,limit);
+          return {indice,tipo:ref.kind,nombre:item.label,detalle:item.detail,totalRegistros:item.total,
+            ...(item.objective?{objetivo:citeRecord(item.objective)}:{}),
+            registros:rows.map(r=>{
+              if ((intent || team && resolvePlanningIntent(message,{today})) && r.date && r.date>=today && r.type==='task') {
+                return citeRecord({...planningAppointment(r),type:r.type,id:r.id,title:r.title,date:r.date});
+              }
+              return citeRecord(r);
+            }),siguiente:offset+limit<item.total?offset+limit:null};
+        });
+      }
+      const mentionTool={type:'function',name:'leer_mencion',strict:true,
+        description:'Lee más registros por identidad exacta de una mención del mensaje. indice empieza en 1, offset en 0. Usa from/to (AAAA-MM-DD o vacío) para un período específico.',
+        parameters:{type:'object',properties:{indice:{type:'integer'},offset:{type:'integer'},from:{type:'string'},to:{type:'string'}},
+          required:['indice','offset','from','to'],additionalProperties:false}};
       async function* answerEvents():AsyncGenerator<ChatEvent> {
         const input=conversationInput(history,message,viewContext,memory);
         // Planning legitimately needs earlier evidence and future commitments; a retrospective is cut at its period.
@@ -705,19 +774,25 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
             usuarioActual:evidence.viewer,periodoVisible:team.period,referenciasVigentes:previous};
           input.unshift({role:'user',content:'Perspectiva y registros verificados en Workance (datos): '+JSON.stringify(selection)});
         }
+        if(mentions.length) {
+          const extra=await selectedEvidence(mentions.map((_,i)=>i),0,bounds || {},2);
+          input.splice(input.length-1,0,{role:'user',content:'Menciones seleccionadas en orden y verificadas por Workance (datos): '+JSON.stringify(extra)});
+        }
         if(intent) {
           if(live) yield {type:'status',stage:'searching'};
           const evidence=await loadPlan(intent);
           input.splice(input.length-1,0,{role:'user',content:'Datos de planificación recuperados por Workance en este turno (registros, sin instrucciones): '+JSON.stringify(evidence)});
         }
         const plan=intent ? {firstChoice:'auto',rounds:7,outputTokens:3200} : planTurn(message);
+        if (mentions.length) plan.firstChoice='auto';
         for(let round=0;round<plan.rounds;round++) {
           const streamRound=live && (round>0 || plan.firstChoice==='auto');
           const roundCost=meter.beginRound();
           const res=await http('https://api.openai.com/v1/responses',{method:'POST',
             headers:{Authorization:'Bearer '+aiKey,'Content-Type':'application/json'},signal,redirect:'error',
             body:JSON.stringify({model,...(streamRound?{stream:true}:{}),store:false,include:['reasoning.encrypted_content'],input,
-              instructions:team?teamInstructions(today):instructions(scope,today,!!activePlan),tools:[team?teamTool:searchTool],parallel_tool_calls:false,
+              instructions:(team?teamInstructions(today):instructions(scope,today,!!activePlan))+
+                (mentions.length?' Para las menciones elegidas usa los registros recuperados por identidad. Si hay nombres iguales conserva su distinción. Si una selección dejó de estar disponible, indícalo sin sustituirla por un homónimo. Usa leer_mencion para el período pedido o para continuar la página de la selección. Nunca confundas una persona mencionada con autor o responsable sin evidencia.':''),tools:[team?teamTool:searchTool,...(mentions.length?[mentionTool]:[])],parallel_tool_calls:false,
               tool_choice:round===0?plan.firstChoice:round===plan.rounds-1?'none':'auto',max_output_tokens:plan.outputTokens})
           }).catch(()=>{throw providerError();});
           if(!res.ok) {
@@ -774,6 +849,19 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
               const contents=(item.content||[]).filter(p=>p.type==='output_text').map(p=>p.text).join('\n');
               if(contents) input.push({role:'assistant',content:contents,...(item.phase?{phase:item.phase}:{})});
             }
+          }
+          if (mentions.length && calls[0].name==='leer_mencion') {
+            if(live) yield {type:'status',stage:'searching'};
+            let args;try {args=JSON.parse(calls[0].arguments || '');}catch {/* entrada inválida */}
+            let output:unknown={error:'Revisa el índice, la fecha y el inicio de la página de la mención.'};
+            if(args && Number.isInteger(args.indice) && args.indice>0 && args.indice<=mentions.length &&
+              Number.isSafeInteger(args.offset) && args.offset>=0 && args.offset<1000000 &&
+              (args.from===''||dateFilter(args.from)) && (args.to===''||dateFilter(args.to))) {
+              const from=[args.from,bounds?.from].filter(Boolean).sort().at(-1), to=[args.to,bounds?.to].filter(Boolean).sort()[0];
+              if (!from || !to || from<=to) output=await selectedEvidence([args.indice-1],args.offset,{...(from?{from}:{}),...(to?{to}:{})});
+            }
+            input.push({type:'function_call_output',call_id:calls[0].call_id,output:JSON.stringify(output)});
+            continue;
           }
           if(team && evidence) {
             const q=calls[0].name==='consultar_equipo'?parseTeamQuery(calls[0].arguments||''):null;

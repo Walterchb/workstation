@@ -59,7 +59,13 @@
     return '<section class="panel wg-panel"><div class="wg-panel-head"><h2>Integrantes</h2>'+
       (admin?'<div class="wg-actions">'+button('rename','Renombrar equipo')+button('invite','Invitar persona','',true)+'</div>':'')+'</div><ul class="wg-people">'+members.map(member=>{
         const self=member.id===userId, last=member.role==='admin' && adminCount===1;
-        return '<li><span class="wg-person-icon">'+icon('user',17)+'</span><div class="wg-person"><strong>'+esc(member.name)+(self?' <small>(tú)</small>':'')+'</strong><small>'+esc(roles[member.role])+'</small></div>'+
+        const name=member.name || 'Integrante';
+        const parts=name.split(name.includes(',')?',':/\s+/).map(part=>part.trim()).filter(Boolean);
+        const initials=parts.slice(0,2).map(part=>Array.from(part)[0]).join('').toLocaleUpperCase('es-PE');
+        const photo=member.photo && window.JModel.validProfilePhoto(member.photo)
+          ? '<img src="'+esc(member.photo)+'" alt="" loading="lazy" decoding="async">' : '';
+        return '<li><span class="wg-member-avatar" aria-hidden="true">'+esc(initials)+photo+'</span><div class="wg-person"><strong>'+esc(name)+(self?' <small>(tú)</small>':'')+'</strong>'+
+          (member.email?'<span class="wg-member-email">'+esc(member.email)+'</span>':'')+'<small>'+esc(roles[member.role])+'</small></div>'+
           (admin&&!last?'<div class="wg-actions">'+button('role',member.role==='admin'?'Hacer miembro':'Hacer administrador',member.id)+(!self?button('remove','Retirar',member.id):'')+'</div>':'')+'</li>';
       }).join('')+'</ul></section>'+
       (admin && team.invitations.length?'<section class="panel wg-panel"><div class="wg-panel-head"><h2>Invitaciones pendientes</h2></div><ul class="wg-people">'+team.invitations.map(inv=>invitationItem(team,inv)).join('')+'</ul></section>':'')+
@@ -77,7 +83,8 @@
   function teamContent(team,ui,ctx,userId) {
     const tab=ui.tab, editable=canEdit(ctx);
     const tabBar='<div class="wg-tabs" role="group" aria-label="Vista del equipo">'+Object.entries(tabs).map(([id,label])=>
-      '<button type="button" data-wg-action="tab" value="'+id+'" aria-pressed="'+(tab===id)+'">'+label+'</button>').join('')+'</div>';
+      '<button type="button" data-wg-action="tab" value="'+id+'" aria-pressed="'+(tab===id)+'">'+label+'</button>').join('')+
+      (ctx.space?.id===team.id?'<button type="button" data-wg-action="areas">Áreas</button>':'')+'</div>';
     const contents=tab==='members'?memberPanel(team,ctx,userId):goalPanel(team,editable);
     return back('Mis equipos','list')+'<header class="jt-head jt-directory-head"><div><h1>'+esc(team.name)+'</h1><small class="wg-sub">'+esc(roles[team.role])+' · '+plural(team.members.length,'integrante','integrantes')+'</small></div>'+button('refresh','Actualizar')+'</header>'+tabBar+contents;
   }
@@ -226,6 +233,10 @@
     function recordButton(event) {
       const target=event.target.closest('[data-wg-action]');
       if(target?.dataset.wgAction==='record') openRecord(ctx,teamId,target.value);
+      if(target?.dataset.wgAction==='retire' && lastTeam && lastEntry) {
+        if(isGoal) window.JTeamUnlink?.retireGoal(ctx,lastTeam,id,closeDetail);
+        else window.JTeamUnlink?.retireRecord(ctx,lastTeam,lastEntry,closeDetail);
+      }
       if(target?.dataset.wgAction==='unlink' && lastTeam && lastEntry) {
         const unlink=window.JTeamUnlink;
         if(isGoal && unlink?.canGoal(ctx,teamId,id,lastTeam.records)) unlink.goal(ctx,teamId,id,closeDetail,lastTeam.records);
@@ -249,6 +260,9 @@
         let markup=isGoal?'<p class="wg-sub">'+esc(team.name)+'</p>'+((team.records.some(r=>r.goalId===id))?
           activities(team.records.filter(r=>r.goalId===id)):empty('El equipo todavía no ha vinculado aportes a este objetivo.')):detail(team,entry);
         const unlink=window.JTeamUnlink;
+        const retireLabel=isGoal?unlink?.retireGoalLabel?.(ctx,team,id):
+          (unlink?.canRetireRecord?.(ctx,team,entry)?'Retirar actividad del equipo':'');
+        if (retireLabel) markup+='<div class="wg-record-actions">'+button('retire',retireLabel)+'</div>';
         if (isGoal ? unlink?.canGoal(ctx,teamId,id,team.records) : entry.kind==='activity' && unlink?.canRecord(ctx,teamId,entry)) {
           markup+='<div class="wg-record-actions">'+button('unlink',isGoal?'Desvincular mis aportes':'Desvincular actividad')+'</div>';
         }
@@ -303,6 +317,9 @@
     const ui={id:entry,tab:'members'};
     stage.innerHTML='<div class="jt-view wg-view" aria-live="off"><p class="wg-empty" role="status">Cargando equipos…</p></div>';
     const host=stage.querySelector('.wg-view'); host.dataset.user=user;host.dataset.entry=entry;
+    host.addEventListener('error',event=>{
+      if (event.target.matches?.('.wg-member-avatar img')) event.target.remove();
+    },true);
     let idx=null,team=null,reading=0,working=false,painted=null,unwatch=()=>{},observing=null;
     function active(){return host.isConnected && ctx.isCurrentSpace?.()!==false;}
     function persistView(){for(const name of ['id','tab'])host.dataset[name]=ui[name]||'';}
@@ -330,7 +347,8 @@
         const needIndex=force || !id || (!idx && ctx.space?.id!==id);
         const [next,data]=await Promise.all([
           needIndex?group().loadIndex({refresh:force}):idx,
-          id?group().readView(id,tab==='goals'?'goals':'meta',tab==='members'?{invitations:true}:{},{preferCache:!force}):null
+          // Leemos la ficha al entrar o actualizar: correo y foto de la cuenta pueden cambiar aparte de la revisión del equipo.
+          id?group().readView(id,tab==='goals'?'goals':'memberDirectory',{},{preferCache:tab==='goals' && !force}):null
         ]);
         if(seq!==reading||!active())return;
         const allowed=id && (next?next.teams.some(t=>t.id===id):ctx.space?.id===id);
@@ -389,6 +407,7 @@
       const action=pressed.dataset.wgAction,id=pressed.value;
       try {
         if(action==='home'){ctx.navigate('team');return;}
+        if(action==='areas' && team && ctx.space?.id===team.id){ctx.navigate('teamAreas');return;}
         if(action==='list'||action==='team'){
           ui.id=action==='team'?id:'';ui.tab='members';
           await refresh();return;

@@ -54,7 +54,7 @@
   function threadKey() { return teamId ? JSON.stringify([teamId,memberId,scope]) : scope; }
   function thread() {
     const key=threadKey();
-    if (!threads.has(key)) threads.set(key, {turns:[], draft:'', pending:null, incomplete:null, error:null});
+    if (!threads.has(key)) threads.set(key, {turns:[], draft:'', mentions:[], pending:null, incomplete:null, error:null});
     return threads.get(key);
   }
 
@@ -75,11 +75,12 @@
     clearTimeout(request.clock);
     request.stage = 'stopped';
     t.incomplete = request.text ? request : null;
-    t.draft = request.question;
+    t.draft = request.question; t.mentions=request.mentions;
     request.controller.abort();
   }
 
   function reset() {
+    view?.mentions.destroy();
     view?.voice.cancel();
     for (const t of threads.values()) cancel(t);
     threads.clear();
@@ -368,6 +369,7 @@
     if (!view?.page.isConnected) return;
     const t = thread(), v = view, icon = v.ctx.icon;
     if (teamId && (v.checking || v.blocked)) {
+      v.mentions.close();v.mentions.bindings(null);
       v.log.replaceChildren(); v.empty.replaceChildren(); v.input.value='';
       v.thread=null; v.seen=0; v.interim=null; v.send.disabled=true;
       v.input.readOnly=true; v.page.dataset.teamChecking='true';
@@ -380,6 +382,7 @@
     const reply = t.pending || t.incomplete;
     const hadLiveText = !!v.shownText && !fresh;
     if (fresh) {
+      v.mentions.close();
       v.thread = t;
       v.seen = 0; v.interim = null; v.shownText = '';
       v.log.replaceChildren();
@@ -412,11 +415,11 @@
     while (v.seen < t.turns.length) {
       const turn = t.turns[v.seen];
       latestAnswer = answerRow(turn,v.seen,icon);
-      v.log.append(row('Tú','<div class="jchat-text">'+esc(turn.question)+'</div>'),latestAnswer);
+      v.log.append(row('Tú','<div class="jchat-text">'+window.JChatMentions.markup(turn.question,turn.mentions)+'</div>'),latestAnswer);
       v.seen++;
     }
     if (reply && !v.interim) {
-      const question = row('Tú','<div class="jchat-text">'+esc(reply.question)+'</div>');
+      const question = row('Tú','<div class="jchat-text">'+window.JChatMentions.markup(reply.question,reply.mentions)+'</div>');
       const waiting = row('Asistente','<div class="jchat-wait" data-chat-progress><i aria-hidden="true"></i>'+
         '<span data-chat-stage></span><span class="jchat-elapsed" data-chat-elapsed role="timer" aria-label="Tiempo de respuesta" aria-live="off"></span></div>'+
         '<div class="jchat-answer jchat-partial" data-chat-partial></div>',icon);
@@ -450,6 +453,8 @@
     const dictating = v.voice.active;
     if (!dictating && v.input.value !== t.draft) v.input.value = t.draft;
     v.input.readOnly = !!v.checking || !!t.pending || dictating;
+    v.mentions.bindings(v.input.readOnly?null:t.mentions);
+    if (v.input.readOnly) v.mentions.close();
     v.voice.sync(!!t.pending);
     v.send.hidden = !!t.pending || dictating;
     v.send.disabled = !!v.checking || !t.draft.trim() || !!t.pending || dictating;
@@ -583,9 +588,12 @@
     const history = teamId ? [] : contextHistory(t);
     const payload = teamId ? {scope:'all',message:question,team:{teamId,...(memberId?{memberId}:{}),...(period?{period}:{}),references:currentTeamRefs(t)}} :
       {scope,message:question,history,viewContext,memory:conversationMemory(t,history)};
-    const request = {question, controller:new AbortController(), text:'', stage:'sending', startedAt:Date.now()};
+    const trimOffset=t.draft.length-t.draft.trimStart().length;
+    const mentions=t.mentions.map(r=>({...r,start:r.start-trimOffset,end:r.end-trimOffset}));
+    if (mentions.length) payload.mentions=window.JChatMentions.keys(mentions);
+    const request = {question, mentions, controller:new AbortController(), text:'', stage:'sending', startedAt:Date.now()};
     t.pending = request;
-    t.incomplete = null; t.draft = ''; t.error = null;
+    t.incomplete = null; t.draft = ''; t.mentions=[]; t.error = null;
     paint();
     function tick() {
       if (t.pending === request) request.clock = setTimeout(tick, showElapsed(request));
@@ -611,7 +619,7 @@
       if (t.pending !== request) return;
       if (typeof result?.answer !== 'string' || !result.answer.trim())
         throw new Error('La consulta no devolvió una respuesta. Puedes volver a enviarla.');
-      t.turns.push({question,viewContext,answer:result.answer,sources:verifiedSources(result.sources)});
+      t.turns.push({question,mentions,viewContext,answer:result.answer,sources:verifiedSources(result.sources)});
     } catch (err) {
       if (t.pending !== request) return;
       if (teamId && (err?.code==='CHAT_ACCESS' || err?.code==='CHAT_AUTH')) {
@@ -619,7 +627,7 @@
         else clearTeamThreads(teamId);
         return;
       }
-      t.draft = question;
+      t.draft = question; t.mentions=mentions;
       if (!request.controller.signal.aborted) {
         request.stage = 'interrupted';
         t.incomplete = request.text ? request : null;
@@ -646,6 +654,7 @@
       view.ctx = ctx; refreshContext(view); if (switched || view.needsSpace) {view.needsSpace=false;void refreshTeams(view);} paint(); return;
     }
     if (view) {
+      view.mentions.destroy();
       view.voice.cancel();
       view.page.remove();
     }
@@ -671,9 +680,12 @@
       '<div class="jchat-followups" data-chat-followups role="group" aria-label="Continuar la conversación" hidden>'+
       followups.map(([label],i)=>'<button type="button" data-chat-followup="'+i+'">'+esc(label)+'</button>').join('')+'</div>'+
       '<form class="jchat-compose" data-chat-form><label class="jchat-sr" for="'+id+'-question">Tu consulta</label>'+
-      '<textarea id="'+id+'-question" name="message" rows="2" maxlength="'+maxQuestion+
+      '<div class="jchat-mention-panel" data-mention-panel hidden><strong class="jchat-mention-title" data-mention-title></strong>'+
+      '<ul role="listbox" id="'+id+'-matches"></ul><p role="status"></p></div>'+
+      '<div class="jchat-linked" data-mentioned aria-label="Referencias seleccionadas" role="group" hidden></div>'+
+      '<textarea id="'+id+'-question" name="message" rows="2" title="Enter para enviar · Mayús + Enter para otra línea" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="'+id+'-matches" aria-describedby="'+id+'-mention-help" maxlength="'+maxQuestion+
       '" placeholder="Pregunta sobre tus registros…" enterkeyhint="send" required></textarea>'+
-      '<div class="jchat-actions"><span class="jchat-keyhint">Enter para enviar · Mayús + Enter para otra línea</span>'+
+      '<div class="jchat-actions"><span class="jchat-reference-hint" id="'+id+'-mention-help">@ persona · / objetivo · // actividad</span>'+
       window.JChatDictation.controls(icon)+
       '<button type="submit" class="btn primary" data-chat-send aria-label="Enviar consulta" disabled><span>Enviar</span> '+icon('arrow-right',16)+'</button>'+
       '<button class="btn" type="button" data-chat-stop hidden>'+icon('x',15)+' Detener</button></div>'+
@@ -688,7 +700,25 @@
       scopeNotice:get('[data-chat-scope-notice]'),teamRead:0,checking:false,
       followups:get('[data-chat-followups]'),thread:null,seen:0,interim:null};
     view = v;
-    v.voice = window.JChatDictation.mount(get('[data-chat-form]'),paint,value=>{ thread().draft = value; });
+    const composer=get('[data-chat-form]');
+    let nativeEdit=null;
+    v.input.addEventListener('beforeinput',event=>{
+      nativeEdit={start:v.input.selectionStart,end:v.input.selectionEnd,type:event.inputType};
+    });
+    function setDraft(value,edit) {
+      const t=thread();
+      t.mentions=window.JChatMentions.rebase(t.draft,value,t.mentions,edit);
+      t.draft=value;
+      v.mentions?.bindings(t.mentions);
+    }
+    v.voice = window.JChatDictation.mount(composer,paint,setDraft);
+    v.mentions=window.JChatMentions.mount(composer,{
+      draft:thread,context:()=>({ctx:v.ctx,teamId,memberId,scope}),
+      onChoose:({value,refs})=>{
+        const t=thread();t.draft=value;t.mentions=refs;t.error=null;
+        v.voice.clearMessage();paint();
+      }
+    });
     refreshContext(v);
     v.memberSelect.addEventListener('change',()=>{
       if (!teamId || v.checking || v.blocked) return;
@@ -708,7 +738,7 @@
     v.input.addEventListener('input',()=>{
       if (v.voice.active) return;
       v.voice.clearMessage();
-      const t = thread(); t.draft = v.input.value;
+      const t = thread(); setDraft(v.input.value,nativeEdit);nativeEdit=null;
       if (t.error) { t.error = null; v.error.hidden = true; }
       v.send.disabled = !t.draft.trim() || !!t.pending;
       v.clear.disabled = !(t.turns.length || t.pending || t.incomplete || t.draft);
@@ -739,11 +769,11 @@
       if (!button) return;
       if (button.hasAttribute('data-chat-example')) {
         const item = v.examples[Number(button.dataset.chatExample)];
-        if (item && !v.voice.active && !thread().pending) { thread().draft = item[2]; submit(); v.input.focus({preventScroll:true}); }
+        if (item && !v.voice.active && !thread().pending) { thread().draft = item[2]; thread().mentions=[]; submit(); v.input.focus({preventScroll:true}); }
       } else if (button.hasAttribute('data-chat-followup')) {
         const item = followups[Number(button.dataset.chatFollowup)];
         if (item && !v.voice.active && !thread().pending) {
-          thread().draft = item[1];
+          thread().draft = item[1];thread().mentions=[];
           paint();
           v.input.focus({preventScroll:true});
         }
@@ -759,6 +789,7 @@
   }
   function detach(host) {
     if (!view || (host ? !host.contains(view.page) : view.page.isConnected)) return;
+    view.mentions.destroy();
     view.voice.cancel();
     view = null;
   }

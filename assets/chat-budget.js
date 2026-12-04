@@ -304,7 +304,7 @@
       '<dl><div><dt>Saldo estimado</dt><dd data-budget-balance></dd></div><div><dt>Porcentaje disponible</dt><dd data-budget-remaining></dd></div><div><dt>Costo medio por consulta</dt><dd data-budget-avg></dd></div>'+
       '<div><dt>Muestra reciente</dt><dd data-budget-sample></dd></div><div><dt>Último modelo</dt><dd data-budget-model></dd></div>'+
       '<div><dt>Saldo de referencia</dt><dd data-budget-stamp></dd></div></dl><p class="jchat-budget-location" data-budget-location></p>'+
-      '<div class="jchat-budget-actions"><button type="button" class="btn" data-budget-edit>Actualizar saldo</button><a href="https://platform.openai.com/settings/organization/billing/overview" target="_blank" rel="noopener noreferrer">Ver Billing de OpenAI ↗</a></div>'+
+      '<div class="jchat-budget-actions"><button type="button" class="btn" data-budget-edit>Actualizar saldo</button></div>'+
       '<p class="jchat-budget-location" data-budget-locked hidden>Activa la edición del móvil para actualizar el saldo.</p>'+
       '<form hidden><label>Saldo de OpenAI en USD<input name="usd" type="number" min="0" step="any" inputmode="decimal" required></label>'+
       '<label>Fecha y hora del saldo<input name="at" type="datetime-local" required></label>'+

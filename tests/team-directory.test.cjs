@@ -110,3 +110,48 @@ test('el bloque Áreas abre un directorio accesible en lectura, con nombres y ca
   click('data-team-back');
   assert.equal(next,'team');
 });
+
+test('el directorio compartido separa autores con ID coincidentes, usa solo datos del equipo y permite filtrar en lectura', async () => {
+  const hooks = {};
+  window.addEventListener = (event,callback)=>{ hooks[event]=callback; };
+  require('../assets/shared-areas');
+  const cards = ['Autor 1','Autor <2>'].map((ownerName,index)=>({
+    ownerId:'owner-'+index,ownerName,area:{id:'a',name:'Legal',scope:'internal',archived:false},
+    subareas:[{id:'s',areaId:'a',name:'Normativa',archived:false}],
+    people:[{id:'p',name:'Persona '+index,email:'persona'+index+'@example.invalid',detail:'Anotación trazable'+index,areaId:'a',subareaId:'s',archived:false}]
+  }));
+  const filters = new Map();
+  const input = key => ({
+    value:key==='[data-team-status]'?'active':'',hidden:false,focus(){},
+    addEventListener(event,cb){ this.trigger=cb; }
+  });
+  let host;
+  global.document={createElement:()=>({
+    isConnected:true,innerHTML:'',
+    querySelector(key){
+      if (!this.innerHTML.includes('data-team-results')) return null;
+      if (key==='[data-team-status]' || key.includes('aria-pressed')) return null;
+      if (!filters.has(key)) filters.set(key,input(key));
+      return filters.get(key);
+    }
+  }),activeElement:null};
+  const stage={replaceChildren(child){host=child;child.parentElement=this;}};
+  const reads=[];
+  window.JStore={teamAreaRequest:async(action,args)=>{
+    reads.push([action,args]);return {id:'equipo',name:'Equipo',revision:1,areas:cards};
+  }};
+  const ctx={space:{id:'equipo',name:'Equipo'},user:{id:'yo'},canEdit:()=>true,
+    state:{team:{areas:[{name:'Área privada'}],people:[]}},isCurrentSpace:()=>true,navigate(){}};
+  await JSharedAreas.render(stage,ctx);
+  assert.deepEqual(reads,[['list',{teamId:'equipo'}]]);
+  assert.match(host.innerHTML,/Compartida por Autor &lt;2&gt;/);
+  assert.match(host.innerHTML,/persona0@example.invalid/);
+  assert.match(host.innerHTML,/persona1@example.invalid/);
+  assert.doesNotMatch(host.innerHTML,/Área privada|data-team-(edit-|add-|share-|status)/);
+  assert.equal(new Set([...host.innerHTML.matchAll(/data-team-area="([^"]+)"/g)].map(m=>m[1])).size,2);
+  const inputBox=host.querySelector('[data-team-query]');
+  inputBox.value='trazable1';inputBox.trigger();
+  const result=host.querySelector('[data-team-results]').innerHTML;
+  assert.match(result,/Persona 1/);assert.doesNotMatch(result,/Persona 0/);
+  JSharedAreas.leave();
+});

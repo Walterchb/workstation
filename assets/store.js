@@ -112,7 +112,7 @@
     }
     if (!response.ok) {
       const status = response.status;
-      const teams = /\/(workance_teams|workance_space|workance_calendar_space|workance_unlink)$/.test(path);
+      const teams = /\/(workance_teams|workance_space|workance_calendar_space|workance_unlink|workance_member_directory|workance_area_shares)$/.test(path);
       if (path.endsWith("/functions/v1/workance-invite") && status !== 401) {
         const error = failure(status === 404 && !data?.code ? "INVITE_SETUP" : String(data?.code || "INVITE_DELIVERY"),
           String(data?.message || (status === 404 ? "Despliega la función workance-invite en Supabase." : "No se pudo confirmar el envío de la invitación.")).slice(0,350), status);
@@ -281,9 +281,13 @@
   }
 
   const teamsRequest=(action,args)=>scopedRequest("workance_teams",action,args,action === "index" || action === "team");
-  const spaceRequest=(action,args)=>scopedRequest(
+  const spaceRequest=(action,args)=>action==='memberDirectory'
+    ? scopedRequest("workance_member_directory",action,args,true)
+    : scopedRequest(
     ["unlinkPreview","unlink"].includes(action) ? "workance_unlink" : "workance_space",action,args,
     ["catalog","meta","revision","agenda","notes","analysis","goals","record","threads","chat","search","reminders","updates","unlinkPreview"].includes(action));
+  const chatMentionRequest=(action,args)=>scopedRequest("workance_chat_mentions",action,args,true);
+  const teamAreaRequest=(action,args)=>scopedRequest("workance_area_shares",action,args,action==="list" || action==="mine");
   const calendarSpaceRequest=(action,args)=>scopedRequest("workance_calendar_space",action,args,
     ["range","search","event","detail","categories"].includes(action));
 
@@ -763,6 +767,6 @@
     boot: exclusive(boot), signIn: exclusive(signIn), signOut: exclusive(signOut), save: exclusive(save), completeProfile: exclusive(completeProfile), askChat, syncChatBudget, suggestActivityTitles,
     activateInvitation: exclusive(activateInvitation), cancelInvitation,
     requestPasswordReset: exclusive(requestPasswordReset), updateRecoveredPassword: exclusive(updateRecoveredPassword), cancelPasswordRecovery,
-    activeOwner, teamsRequest, spaceRequest, calendarSpaceRequest, sendTeamInvitation, refreshAgenda
+    activeOwner, teamsRequest, chatMentionRequest, spaceRequest, calendarSpaceRequest, teamAreaRequest, sendTeamInvitation, refreshAgenda
   });
 })();
