@@ -20,6 +20,14 @@ create function pg_temp.reset_revision(team uuid) returns bigint language plpgsq
 declare value bigint;
 begin update workance_private.teams set revision_tx=null where id=team returning revision into value; return value; end $$;
 
+-- Vincula directamente para simular un nombre compartido antes de instalar la unicidad.
+create function pg_temp.legacy_share(t uuid,u uuid,source text) returns void language sql security definer set search_path='' as $$
+    insert into workance_private.area_shares(team_id,owner_id,area_id) values(t,u,source);
+$$;
+create function pg_temp.share_args(source text, targets jsonb) returns jsonb language sql as $$
+    select jsonb_build_object('areaId',source,'teamIds',targets,'expectedTeamIds',v->'teamIds','stamp',v->'stamp')
+    from public.workance_area_shares('mine',jsonb_build_object('areaId',source)) v;
+$$;
 set local role authenticated;
 do $area$
 declare
@@ -27,7 +35,7 @@ declare
     c text:='aa100000-0000-4000-8000-000000000003'; stranger text:='aa100000-0000-4000-8000-000000000004';
     both_teams text:='aa100000-0000-4000-8000-000000000005';
     team1 text:='aa200000-0000-4000-8000-000000000001'; team2 text:='aa200000-0000-4000-8000-000000000002';
-    req jsonb:='{"areaId":"tes"}'; doc jsonb; preview jsonb; args jsonb; val jsonb; second jsonb; prev_rev bigint;
+    req jsonb:='{"areaId":"tes"}'; doc jsonb; preview jsonb; args jsonb; val jsonb; second jsonb; prev_rev bigint; renamed jsonb;
 begin
     perform set_config('request.jwt.claim.sub',a,true);
     doc:='{"version":1,"tasks":[],"goals":[],"team":{"areas":[
@@ -63,12 +71,32 @@ begin
         and val#>'{areas,0,people}'='[{"id":"p","name":"Contacto uno","areaId":"tes","subareaId":"s","role":"Analista"}]',
         'el editor recibe identificadores y nombres activos, sin correos, notas ni hijos archivados o sin compartir');
     perform pg_temp.expect_area_error('save',args||jsonb_build_object('ownerId',a,'teamIds',jsonb_build_array(team1)),'PT404');
-    second:='{"version":1,"goals":[],"tasks":[],"team":{"areas":[{"id":"tes","name":"Mi propia área","archived":false}],"people":[]}}';
+    second:='{"version":1,"goals":[],"tasks":[],"team":{"areas":[{"id":"tes","name":"Mi propia área","archived":false},
+        {"id":"old","name":"TESORERIA","scope":"external","archived":false},{"id":"local","name":"Tesorería","archived":false}],"people":[]}}';
     perform public.jornada_guardar(0,gen_random_uuid(),second);
     preview:=public.workance_area_shares('mine',req);
     perform public.workance_area_shares('save',req||jsonb_build_object('expectedTeamIds',preview->'teamIds','stamp',preview->'stamp','teamIds',jsonb_build_array(team1)));
     val:=public.workance_area_shares('list',jsonb_build_object('teamId',team1));
     perform pg_temp.check_area(jsonb_array_length(val->'areas')=2 and val#>>'{areas,0,ownerId}'=b,'IDs locales repetidos tienen propietarios independientes');
+    perform pg_temp.check_area(public.workance_area_shares('area-names','{}')->'areas'=
+        jsonb_build_array(jsonb_build_object('teamId',team1,'teamName','Uno','scope','external','name','Tesorería')),
+        'al crear se muestran sólo nombres activos compartidos por otros integrantes del mismo equipo');
+    perform pg_temp.expect_area_error('save',pg_temp.share_args('old',jsonb_build_array(team1)),'22023');
+    perform pg_temp.check_area(public.workance_area_shares('mine','{"areaId":"old"}')->'teamIds'='[]','la colisión no crea un vínculo');
+    perform public.workance_area_shares('save',pg_temp.share_args('local',jsonb_build_array(team1)));
+    perform public.workance_area_shares('save',pg_temp.share_args('local','[]'));
+    renamed:=jsonb_set(jsonb_set(second,'{team,areas,0,name}','"tesorería"'),'{team,areas,0,scope}','"external"');
+    begin
+        perform public.jornada_guardar(1,gen_random_uuid(),renamed);
+        raise exception 'Se permitió un cambio de nombre que entraba en conflicto';
+    exception when sqlstate '22023' then null; end;
+    perform pg_temp.check_area(public.jornada_leer()->'document'=second,'renombrar en conflicto conserva el original');
+    perform pg_temp.legacy_share(team1::uuid,b::uuid,'old');
+    second:=jsonb_set(second,'{team,people}','[{"id":"as","areaId":"old","name":"Analista","archived":false}]');
+    perform public.jornada_guardar(1,gen_random_uuid(),second);
+    perform pg_temp.check_area(jsonb_array_length(public.workance_area_shares('list',jsonb_build_object('teamId',team1))->'areas')=3,
+        'directorios homónimos anteriores conservan sus contactos y enlaces al editar detalles');
+    perform public.workance_area_shares('save',pg_temp.share_args('old','[]'));
     perform set_config('request.jwt.claim.sub',both_teams,true);
     val:=public.workance_area_shares('mention-catalog','{}');
     perform pg_temp.check_area(jsonb_array_length(val->'areas')=2 and val#>>'{areas,0,ownerId}'=b and val#>>'{areas,1,ownerId}'=a
@@ -76,8 +104,16 @@ begin
 
     perform set_config('request.jwt.claim.sub',c,true);
     perform pg_temp.check_area(public.workance_area_shares('list',jsonb_build_object('teamId',team2))#>>'{areas,0,ownerId}'=a,'equipo alternativo autorizado');
+    perform public.jornada_guardar(0,gen_random_uuid(),'{"version":1,"goals":[],"tasks":[],"team":{"areas":[{"id":"new","name":"MI PROPIA ÁREA","archived":false}],"people":[]}}');
+    perform public.workance_area_shares('save',pg_temp.share_args('new',jsonb_build_array(team2)));
+    perform pg_temp.check_area(public.workance_area_shares('mine','{"areaId":"new"}')->'teamIds'=jsonb_build_array(team2),
+        'el mismo nombre y tipo pueden pertenecer a equipos distintos');
+    perform public.workance_area_shares('save',pg_temp.share_args('new','[]'));
+
     perform set_config('request.jwt.claim.sub',stranger,true);
     perform pg_temp.expect_area_error('list',jsonb_build_object('teamId',team1),'42501');
+    perform pg_temp.check_area(public.workance_area_shares('area-names',jsonb_build_object('teamId',team1))->'areas'='[]',
+        'un tercero no ve los nombres de áreas al crear');
     perform pg_temp.check_area(public.workance_area_shares('mention-catalog',jsonb_build_object('teamId',team1,'ownerId',a))->'areas'='[]',
         'no se puede consultar el catálogo de otro usuario ni forzar el equipo');
 

@@ -14,6 +14,38 @@ create index if not exists records_by_day on workance_private.records(team_id,(d
 create index if not exists notes_by_review on workance_private.records(team_id,(data->>'reviewDate')) where kind='note';
 create index if not exists updates_by_date on workance_private.updates(created_at,record_id);
 
+-- El nombre identifica un objetivo dentro de un equipo. Los homónimos anteriores conservan sus ID.
+create or replace function workance_private.goal_name_key(value text)
+returns text language sql immutable strict set search_path='' as $$
+    select translate(lower(btrim(regexp_replace(normalize(value,NFC),
+        U&'[\0009-\000D \00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]+',' ','g'))),
+        'áéíóúü','aeiouu');
+$$;
+create index if not exists goals_by_team_name_key
+    on workance_private.goals(team_id,workance_private.goal_name_key(title));
+
+create or replace function workance_private.check_goal_name()
+returns trigger language plpgsql set search_path='' as $$
+declare key text:=workance_private.goal_name_key(new.title);
+begin
+    if tg_op='UPDATE' then
+        if new.team_id=old.team_id and key=workance_private.goal_name_key(old.title) then return new; end if;
+    end if;
+    if key='' then raise exception using errcode='22023',message='Escribe el nombre del objetivo.'; end if;
+    -- El mismo bloqueo que las RPC de alta y vinculación serializa escrituras de dos integrantes.
+    perform 1 from workance_private.teams where id=new.team_id for update;
+    if exists(select 1 from workance_private.goals g where g.team_id=new.team_id
+        and g.id<>new.id and workance_private.goal_name_key(g.title)=key) then
+        raise exception using errcode='PT409',message='Ya existe un objetivo con ese nombre en el equipo.';
+    end if;
+    return new;
+end;
+$$;
+revoke all on function workance_private.goal_name_key(text),workance_private.check_goal_name() from public,anon,authenticated;
+drop trigger if exists goal_name_checked on workance_private.goals;
+create trigger goal_name_checked before insert or update of title,team_id on workance_private.goals
+    for each row execute function workance_private.check_goal_name();
+
 create or replace function workance_private.bump_space_revision(p_team uuid)
 returns void language sql security definer set search_path='' as $$
     update workance_private.teams set revision=revision+1,revision_tx=txid_current()
@@ -121,6 +153,13 @@ declare
  refs jsonb:=p_args->'references'; allowed jsonb:='[]'; cnt bigint:=0;
 begin
  if actor is null then raise exception using errcode='42501',message='Inicia sesión para consultar el espacio.'; end if;
+ if p_action='goal-names' then
+   return jsonb_build_object('userId',actor,'goals',(
+     select coalesce(jsonb_agg(jsonb_build_object('id',g.id,'title',g.title,'color',g.space_color,
+       'teamId',t.id,'teamName',t.name) order by t.name,t.id,g.title,g.id),'[]'::jsonb)
+     from workance_private.members m join workance_private.teams t on t.id=m.team_id
+     join workance_private.goals g on g.team_id=t.id where m.user_id=actor));
+ end if;
  if p_action='catalog' then
    select lower(btrim(u.email)) into label from auth.users u where u.id=actor and u.email_confirmed_at is not null;
    if label is null then raise exception using errcode='42501',message='Ingresa con una cuenta de correo verificada.'; end if;
@@ -146,10 +185,18 @@ begin
     if not exists(select 1 from workance_private.members m where m.team_id=tid and m.user_id=actor) then
       raise exception using errcode='42501',message='No tienes acceso a ese espacio.';
     end if;
-    insert into workance_private.goals(team_id,title,space_color) values(tid,label,
-      case when p_args->>'color' ~ '^#[a-fA-F0-9]{6}$' then upper(p_args->>'color') end) on conflict do nothing;
-    select jsonb_build_object('id',g.id,'title',g.title) into res from workance_private.goals g where g.team_id=tid and lower(g.title)=lower(label);
-    return res;
+    begin
+      select jsonb_build_object('id',g.id,'title',g.title) into strict res
+      from workance_private.goals g where g.team_id=tid and workance_private.goal_name_key(g.title)=workance_private.goal_name_key(label);
+      return res;
+    exception when no_data_found then
+      insert into workance_private.goals(team_id,title,space_color) values(tid,label,
+        case when p_args->>'color' ~ '^#[a-fA-F0-9]{6}$' then upper(p_args->>'color') end)
+        returning jsonb_build_object('id',id,'title',title) into res;
+      return res;
+    when too_many_rows then
+      raise exception using errcode='PT409',message='Hay objetivos anteriores con ese nombre. Selecciona el objetivo del equipo que deseas vincular.';
+    end;
  end if;
  if p_action not in ('meta','agenda','analysis','notes','goals','record','threads','chat','metrics','refs','search','reminders') or p_action is null then
    raise exception using errcode='22023',message='Vista de equipo desconocida.';

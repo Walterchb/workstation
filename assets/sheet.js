@@ -108,9 +108,9 @@
     let panel = '';
     let pending = '';
     let busy = false;
-    let sourceDate = '';
+    let sourceDate = '', pickedDate = '';
     let reuseIds = new Set();
-    let reuseTeamId = '', reuseEnd = draft.date, teamView = null, teamLoading = false;
+    let reuseTeamId = '', teamView = null, teamLoading = false;
     let reuseTeams = [], reuseError = '', reuseFilter = '', catalogError = false, reuseRequest = 0;
     const ownerId = ctx.user?.id;
     const personalSession = () => Boolean(ownerId && window.JCollab && window.JStore?.activeOwner?.() === ownerId &&
@@ -555,10 +555,21 @@
       btn('copy-rows').disabled = !count;
     }
 
+    const previousDay = model.shiftDate(draft.date,-1);
+    function personalSourceDay() {
+      if (pickedDate) return pickedDate > previousDay ? previousDay : pickedDate;
+      let latest = '';
+      for (const task of ctx.state.tasks) {
+        if (task.date < draft.date && task.date > latest) latest = task.date;
+      }
+      return latest || previousDay;
+    }
+
     async function loadReuseSources() {
       const request = ++reuseRequest;
       reuseFilter = '';
       reuseTeams = []; reuseTeamId = ''; teamView = null; reuseError = ''; catalogError = false; teamLoading = false;
+      sourceDate = personalSourceDay();
       drawPanel();
       if (!personalSession()) return;
       try {
@@ -572,21 +583,20 @@
       drawPanel();
     }
 
-    const sourceRange = end => ({from:model.shiftDate(end,-6),to:end});
-    async function loadTeamHistory(findLatest = false) {
+    const readTeamDay = (teamId,day) => window.JCollab.readView(teamId,'agenda',{from:day,to:day});
+    async function loadTeamDay(findLatest = false) {
       const request = ++reuseRequest, teamId = reuseTeamId;
       teamLoading = true; teamView = null; reuseError = ''; reuseFilter = ''; reuseIds.clear(); drawPanel();
       try {
-        const range = sourceRange(reuseEnd);
-        let view = await window.JCollab.readView(teamId,'agenda',range);
+        let view = await readTeamDay(teamId,sourceDate);
         if (!activeRequest(request)) return;
-        if (findLatest && !sheet.reusableTeamRecords(view,ownerId,[]).length) {
+        if (findLatest && !sheet.reusableTeamRecords(view,ownerId,[],sourceDate).length) {
           const index = await window.JCollab.readView(teamId,'threads');
           if (!activeRequest(request)) return;
-          const previous = sheet.reusableTeamRecords(index,ownerId,[]).find(item => item.activity.date < range.from);
+          const previous = sheet.reusableTeamRecords(index,ownerId,[]).find(item => item.activity.date < sourceDate);
           if (previous) {
-            reuseEnd = previous.activity.date;
-            view = await window.JCollab.readView(teamId,'agenda',sourceRange(reuseEnd));
+            sourceDate = previous.activity.date;
+            view = await readTeamDay(teamId,sourceDate);
             if (!activeRequest(request)) return;
           }
         }
@@ -598,11 +608,30 @@
       teamLoading = false; drawPanel();
     }
 
-    function reuseHead(dateControl) {
-      const origin = reuseTeams.length ? '<label>Origen <select data-reuse-team aria-label="Origen de las actividades">' +
-        option('',reuseTeamId,'Mi historial') + reuseTeams.map(team => option(team.id,reuseTeamId,team.name)).join('') + '</select></label>' : '';
-      return '<div class="jsheet-extra-head"><div class="jsheet-reuse-filters">' + origin + dateControl +
-        '</div>' + action('hide-extra','Cerrar') + '</div>';
+    function reuseBody() {
+      // Mantener el calendario montado conserva el foco al escribir el año o navegar con el teclado.
+      let body = extra.querySelector('[data-reuse-body]');
+      if (!body) {
+        extra.innerHTML = '<div class="jsheet-extra-head"><div class="jsheet-reuse-filters">' +
+          '<label>Origen <select data-reuse-team aria-label="Origen de las actividades"></select></label>' +
+          '<label>Jornada de origen <input type="date" data-reuse-date min="0001-01-01" required></label>' +
+          '<input type="search" class="jsheet-reuse-search" data-reuse-search aria-label="Buscar en esta jornada" placeholder="Buscar en esta jornada"></div>' +
+          action('hide-extra','Cerrar') + '</div><div data-reuse-body></div>';
+        body = extra.querySelector('[data-reuse-body]');
+      }
+      const origin = extra.querySelector('[data-reuse-team]');
+      if (origin.length !== reuseTeams.length+1 || reuseTeams.some((team,i) => origin.options[i+1].value !== team.id || origin.options[i+1].text !== team.name)) {
+        origin.replaceChildren(new Option('Mi historial',''),...reuseTeams.map(team => new Option(team.name,team.id)));
+      }
+      origin.value = reuseTeamId;
+      origin.parentElement.hidden = !reuseTeams.length;
+      const calendar = extra.querySelector('[data-reuse-date]');
+      calendar.max = reuseTeamId ? draft.date : previousDay;
+      if (calendar.value !== sourceDate) calendar.value = sourceDate;
+      const filter = extra.querySelector('[data-reuse-search]');
+      filter.hidden = !reuseTeamId || !teamView || teamLoading;
+      if (filter.value !== reuseFilter) filter.value = reuseFilter;
+      return body;
     }
 
     function drawPanel() {
@@ -633,27 +662,23 @@
         });
         return;
       }
-      const dates = [...new Set(ctx.state.tasks.filter(item=>item.date<draft.date).map(item=>item.date))].sort().reverse();
-      if (!dates.includes(sourceDate)) sourceDate = dates[0] || '';
-      const dateControl = reuseTeamId ? '<label>7 días hasta el <input type="date" data-team-reuse-end value="' + esc(reuseEnd) +
-        '" max="' + esc(draft.date) + '"></label>' : !sourceDate ? '' :
-        '<label>Jornada de origen <select data-source>' +
-        dates.map(day=>option(day,sourceDate,model.formatDate(day,{day:'numeric',month:'short',year:'numeric'}))).join('') + '</select></label>';
-      const filter = reuseTeamId && teamView && !teamLoading
-        ? '<input type="search" class="jsheet-reuse-search" data-reuse-search aria-label="Buscar en estos 7 días" placeholder="Buscar en estos 7 días" value="' + esc(reuseFilter) + '">' : '';
-      const head = reuseHead(dateControl + filter);
+      const body = reuseBody();
       const retry = catalogError ? '<p role="status">No se pudieron consultar tus equipos. ' + action('reuse-refresh','Reintentar') + '</p>' : '';
       if (reuseTeamId && (teamLoading || !teamView)) {
-        extra.innerHTML = head + '<p role="status">' + (teamLoading ? 'Consultando el historial del equipo…' :
+        body.innerHTML = '<p role="status">' + (teamLoading ? 'Consultando la jornada del equipo…' :
           esc(reuseError) + ' ' + action('reuse-refresh','Reintentar')) + '</p>';
         return;
       }
-      if (!reuseTeamId && !sourceDate) {
-        extra.innerHTML = head + '<p>Las actividades de tus jornadas anteriores aparecerán aquí.</p>' + retry;
+      const candidates = reuseTeamId ? sheet.reusableTeamRecords(teamView,ownerId,draft.rows,sourceDate) :
+        model.reusableActivities(workingState(),sourceDate,draft.date);
+      if (!candidates.length) {
+        extra.querySelector('[data-reuse-search]').hidden = true;
+        reuseIds.clear();
+        const label = model.formatDate(sourceDate,{day:'numeric',month:'long',year:'numeric'});
+        const subject = reuseTeamId ? 'No hay actividades de otros integrantes para reutilizar' : 'No tienes actividades registradas';
+        body.innerHTML = retry + '<p role="status">' + subject + ' el ' + esc(label) + '. Elige otra jornada.</p>';
         return;
       }
-      const candidates = reuseTeamId ? sheet.reusableTeamRecords(teamView,ownerId,draft.rows) :
-        model.reusableActivities(workingState(),sourceDate,draft.date);
       const goals = new Map((reuseTeamId ? teamView.goals : ctx.state.goals).map(goal=>[goal.id,goal]));
       const timed = [], untimed = [];
       candidates.forEach((candidate,index)=>{
@@ -665,7 +690,7 @@
       const canJump = timed.length > 0 && untimed.length > 0;
       const available = new Set(candidates.filter(x=>!x.reason).map(x=>x.activity.id));
       reuseIds = new Set([...reuseIds].filter(id=>available.has(id)));
-      extra.innerHTML = head + retry + '<div class="jsheet-reuse-rows">' +
+      body.innerHTML = retry + '<div class="jsheet-reuse-rows">' +
         reuseGroup('timed','Con horario',timed,goals,canJump) + reuseGroup('untimed','Sin horario',untimed,goals,canJump) +
         '</div><div class="jsheet-reuse-foot"><span class="jsheet-reuse-selection" role="status"></span>' +
         (reuseTeamId ? '<span class="jsheet-reuse-note">Tu avance se compartirá con ' + esc(teamView.name) + ' al guardar la jornada.</span>' : '') +
@@ -758,18 +783,20 @@
         recordChange(); refreshSummary(); feedback();
       } else if (el.matches('[data-segment-pick]')) selectedSegment = Number(el.value);
       else if (el.matches('[data-reuse-team]')) {
-        reuseTeamId = el.value; reuseEnd = draft.date; reuseIds.clear(); reuseRequest++;
-        teamView = null; teamLoading = false;
-        if (reuseTeamId) void loadTeamHistory(true);
+        reuseTeamId = el.value; reuseIds.clear(); reuseRequest++;
+        sourceDate = reuseTeamId ? pickedDate || draft.date : personalSourceDay();
+        teamView = null; teamLoading = false; reuseFilter = '';
+        if (reuseTeamId) void loadTeamDay(!pickedDate);
         else drawPanel();
       }
-      else if (el.matches('[data-team-reuse-end]')) {
-        if (!model.isDate(el.value) || el.value > draft.date) { el.value = reuseEnd; return; }
-        reuseEnd = el.value; void loadTeamHistory();
-      }
-      else if (el.matches('[data-source]')) {
-        sourceDate = el.value; reuseIds.clear(); drawPanel();
-        extra.querySelector('[data-source]').focus({preventScroll:true});
+      else if (el.matches('[data-reuse-date]')) {
+        if (!model.isDate(el.value) || !el.validity.valid) { el.value = sourceDate; return; }
+        pickedDate = el.value;
+        if (sourceDate === pickedDate) return;
+        sourceDate = pickedDate;
+        reuseIds.clear();
+        if (reuseTeamId) void loadTeamDay();
+        else drawPanel();
       }
       else if (el.matches('[data-reuse-id]')) {
         if (el.checked) reuseIds.add(el.dataset.reuseId); else reuseIds.delete(el.dataset.reuseId);
@@ -1074,7 +1101,7 @@
         return;
       }
       if (key === 'reuse-refresh') {
-        if (reuseTeamId) void loadTeamHistory();
+        if (reuseTeamId) void loadTeamDay();
         else void loadReuseSources();
         return;
       }
@@ -1126,11 +1153,11 @@
       const chosen = new Set(reuseIds);
       teamLoading = true; drawPanel();
       try {
-        const fresh = await window.JCollab.readView(teamId,'agenda',sourceRange(reuseEnd));
+        const fresh = await readTeamDay(teamId,sourceDate);
         if (!activeRequest(request)) return;
         teamLoading = false; teamView = fresh;
         if (pending || busy || ctx.canEdit?.() === false) { drawPanel(); return; }
-        const candidates = sheet.reusableTeamRecords(fresh,ownerId,draft.rows).filter(item => chosen.has(item.record.id) && !item.reason);
+        const candidates = sheet.reusableTeamRecords(fresh,ownerId,draft.rows,sourceDate).filter(item => chosen.has(item.record.id) && !item.reason);
         const versions = new Map(previous.records.map(record => [record.id,record.version]));
         if (candidates.length !== chosen.size || candidates.some(({record}) => record.version !== versions.get(record.id))) {
           reuseIds.clear(); drawPanel();

@@ -91,6 +91,7 @@
     if(next==='chat' && view!=='chat') lastChatView=chatView();
     const wasOpen=!!root.querySelector('.rail.is-open');
     if(wasOpen) toggleMenu(false);
+    if (view===next && (next==='goals' || next==='teamAreas')) window.JCatalogScope.leave();
     view=next;
     render();
     window.scrollTo(0,0);
@@ -442,6 +443,7 @@
     const route=currentSpace().id+'|'+view;
     let el=root.querySelector('.stage');
     if (renderedRoute!==route) {
+      window.JCatalogScope.leave();
       window.JSharedAreas.leave();
       window.JPersonalCalendar.leave();
       window.JSpaceOrganizer.leave();
@@ -469,7 +471,7 @@
     else if(view==='chat') window.JChat.render(el,getContext());
     else if(view==='categories') window.JCategories.render(el,getContext());
     else if(view==='team') window.JTeam.render(el,getContext());
-    else if(view==='teamAreas') window.JTeam.renderDirectory(el,getContext());
+    else if(view==='teamAreas' || view==='goals') window.JCatalogScope.render(el,getContext(),view);
     else if(view==='teamGroups') window.JWorkgroups.render(el,getContext());
     else window.JInsights.render(el,getContext(),view);
     if(session?.mode==='cloud') window.JChatWidget.update(view,getContext());
@@ -772,6 +774,7 @@
 
   function accept(opened) {
     if(!opened.user || opened.user.id!==session?.user?.id) {
+      window.JCatalogScope.leave();
       window.JSpaces.reset(opened.user?.id || null);
       window.JPersonalCalendar.reset();
       window.JSpaceTools.reset();window.JSpaceActivities.reset();window.JSpaceOrganizer.leave();

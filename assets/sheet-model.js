@@ -19,12 +19,13 @@
   }
 
   // Only a team projection identifies the shared objective and the continuing thread.
-  function reusableTeamRecords(team, ownerId, rows) {
+  function reusableTeamRecords(team, ownerId, rows, day) {
     const occupied = new Set(rows.filter(row => row.share?.teamId === team.id).map(row => row.share.threadId));
     const ownSources = new Set(rows.map(row => row.id));
     const latest = new Map();
     for (const record of team.records) {
       if (record.kind !== 'activity' || record.linked === false || record.data.kind === 'space') continue;
+      if (day && record.data.date !== day) continue;
       const thread = record.threadId || record.id;
       if (record.authorId === ownerId) {
         if (ownSources.has(record.sourceId)) occupied.add(thread);

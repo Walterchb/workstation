@@ -34,13 +34,42 @@ returns jsonb language sql immutable strict set search_path='' as $$
     ) from area;
 $$;
 
+-- Clave de comparación para el directorio. Las áreas internas y externas
+-- constituyen grupos distintos; la eñe sigue siendo una letra propia.
+create or replace function workance_private.area_name_key(label text)
+returns text language sql immutable strict set search_path='' as $$
+    select btrim(regexp_replace(regexp_replace(lower(replace(replace(normalize(label,NFD),
+        U&'n\0303','ñ'),U&'N\0303','ñ')),U&'[\0300-\036f]','','g'),'[[:space:]]+',' ','g'));
+$$;
+
+-- Las dos rutas de escritura toman primero el bloqueo de los equipos implicados.
+-- Así dos integrantes que comparten a la vez tampoco crean dos nombres iguales.
+create or replace function workance_private.check_area_share_name(tid uuid, owner uuid, source text, candidate jsonb)
+returns void language plpgsql set search_path='' as $$
+declare conflict_team text;
+begin
+    select t.name into conflict_team
+    from workance_private.area_shares s join workance_private.teams t on t.id=s.team_id
+    join jornada_private.agendas a on a.user_id=s.owner_id
+    cross join lateral jsonb_array_elements(a.document#>'{team,areas}') entry
+    where s.team_id=tid and (s.owner_id,s.area_id)<>(owner,source) and entry->>'id'=s.area_id
+      and entry->'archived'='false'::jsonb and coalesce(entry->>'scope','internal')=candidate->>'scope'
+      and workance_private.area_name_key(entry->>'name')=workance_private.area_name_key(candidate->>'name')
+    limit 1;
+    if found then
+        raise exception using errcode='22023',message=format('Ya existe un área %s llamada «%s» en %s. Puedes consultarla en Áreas del equipo.',
+            case candidate->>'scope' when 'external' then 'externa' else 'interna' end,candidate->>'name',conflict_team);
+    end if;
+end;
+$$;
+
 drop trigger if exists space_changed on workance_private.area_shares;
 create trigger space_changed after insert or delete on workance_private.area_shares
 for each row execute function workance_private.space_revision_trigger();
 
 create or replace function workance_private.area_source_changed()
 returns trigger language plpgsql security definer set search_path='' as $$
-declare link record; visible jsonb;
+declare link record; visible jsonb; prior jsonb;
 begin
     if not exists(select 1 from workance_private.area_shares where owner_id=new.user_id) then return null; end if;
     if new.document->'team' is not distinct from old.document->'team' then return null; end if;
@@ -51,10 +80,15 @@ begin
     ) order by t.id for update;
     for link in select area_id,team_id from workance_private.area_shares where owner_id=new.user_id order by team_id,area_id loop
         visible:=workance_private.area_projection(new.document->'team',link.area_id);
+        prior:=workance_private.area_projection(old.document->'team',link.area_id);
         if visible is null then
             -- Eliminar/archivar el área revoca el vínculo. Reactivarla no vuelve a publicarla.
             delete from workance_private.area_shares where owner_id=new.user_id and team_id=link.team_id and area_id=link.area_id;
-        elsif visible is distinct from workance_private.area_projection(old.document->'team',link.area_id) then
+        elsif visible is distinct from prior then
+            if (workance_private.area_name_key(visible#>>'{area,name}'),visible#>>'{area,scope}') is distinct from
+               (workance_private.area_name_key(prior#>>'{area,name}'),prior#>>'{area,scope}') then
+                perform workance_private.check_area_share_name(link.team_id,new.user_id,link.area_id,visible->'area');
+            end if;
             perform workance_private.bump_space_revision(link.team_id);
         end if;
     end loop;
@@ -73,6 +107,16 @@ declare
     current_teams uuid[]; expected uuid[]; desired uuid[];
 begin
     if actor is null then raise exception using errcode='42501',message='Inicia sesión para consultar áreas.'; end if;
+    if p_action='area-names' then
+        select jsonb_build_object('userId',actor,'areas',coalesce(jsonb_agg(jsonb_build_object(
+            'teamId',t.id,'teamName',t.name,'name',entry->>'name','scope',coalesce(entry->>'scope','internal'))
+            order by t.name,t.id,entry->>'name'),'[]'::jsonb)) into result
+        from workance_private.members me join workance_private.area_shares s on s.team_id=me.team_id and s.owner_id<>actor
+        join workance_private.teams t on t.id=s.team_id join jornada_private.agendas a on a.user_id=s.owner_id
+        cross join lateral jsonb_array_elements(a.document#>'{team,areas}') entry
+        where me.user_id=actor and entry->>'id'=s.area_id and entry->'archived'='false'::jsonb;
+        return result;
+    end if;
     if p_action='mention-catalog' then
         -- Una misma área puede llegar por varios equipos. Proyectar una sola vez y
         -- devolver sólo los campos necesarios para identificar una mención en Personal.
@@ -150,6 +194,7 @@ begin
     if expected is distinct from current_teams or stamp is distinct from p_args->>'stamp' then
         raise exception using errcode='PT409',message='El área o los equipos cambiaron. Revisa la selección actual antes de confirmar.';
     end if;
+    perform workance_private.check_area_share_name(d,actor,requested,projection->'area') from unnest(desired) d where not(d=any(current_teams));
     delete from workance_private.area_shares s where s.owner_id=actor and s.area_id=requested and not(s.team_id=any(desired));
     insert into workance_private.area_shares(team_id,owner_id,area_id)
         select d,actor,requested from unnest(desired) d where not(d=any(current_teams));
@@ -161,7 +206,8 @@ create or replace function public.workance_area_shares(p_action text,p_args json
 returns jsonb language sql security invoker set search_path='' as $$
     select workance_private.area_share_action(p_action,p_args);
 $$;
-revoke all on function workance_private.area_projection(jsonb,text),workance_private.area_source_changed(),
+revoke all on function workance_private.area_name_key(text),workance_private.check_area_share_name(uuid,uuid,text,jsonb),
+    workance_private.area_projection(jsonb,text),workance_private.area_source_changed(),
     workance_private.area_share_action(text,jsonb),public.workance_area_shares(text,jsonb) from public,anon,authenticated;
 grant execute on function workance_private.area_share_action(text,jsonb),public.workance_area_shares(text,jsonb) to authenticated;
 notify pgrst,'reload schema';

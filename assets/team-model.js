@@ -12,6 +12,10 @@
   function scopeOf(area) {
     return area.scope === undefined ? 'internal' : area.scope;
   }
+  function areaNameKey(name) {
+    return name.normalize('NFD').replace(/[nN]\u0303/g,'ñ').replace(/[\u0300-\u036f]/g,'')
+      .toLocaleLowerCase('es-PE').trim().replace(/\s+/gu,' ');
+  }
   function cleanName(value) {
     if (typeof value !== 'string' || /[\u0000-\u001f\u007f]/.test(value)) fail('Escribe un nombre válido.');
     const name = value.normalize('NFC').trim().replace(/\s+/gu,' ');
@@ -225,5 +229,5 @@
     });
     Object.assign(state,{team:updated,tasks});
   }
-  globalThis.JTeamModel = Object.freeze({MAX_NAME,directory,scopeOf,validate,entries,resolve,save,setArchived,areaMemberIds,areaSubareaIds,subareaMemberIds,remove});
+  globalThis.JTeamModel = Object.freeze({MAX_NAME,directory,scopeOf,areaNameKey,validate,entries,resolve,save,setArchived,areaMemberIds,areaSubareaIds,subareaMemberIds,remove});
 })();

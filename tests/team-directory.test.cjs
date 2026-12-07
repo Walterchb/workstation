@@ -144,6 +144,8 @@ test('el directorio compartido separa autores con ID coincidentes, usa solo dato
     state:{team:{areas:[{name:'Área privada'}],people:[]}},isCurrentSpace:()=>true,navigate(){}};
   await JSharedAreas.render(stage,ctx);
   assert.deepEqual(reads,[['list',{teamId:'equipo'}]]);
+  assert.equal((host.innerHTML.match(/<h3>Legal<\/h3>/g) || []).length,1);
+  assert.match(host.innerHTML,/1 área · 2 personas/);
   assert.match(host.innerHTML,/Compartida por Autor &lt;2&gt;/);
   assert.match(host.innerHTML,/persona0@example.invalid/);
   assert.match(host.innerHTML,/persona1@example.invalid/);
@@ -154,4 +156,10 @@ test('el directorio compartido separa autores con ID coincidentes, usa solo dato
   const result=host.querySelector('[data-team-results]').innerHTML;
   assert.match(result,/Persona 1/);assert.doesNotMatch(result,/Persona 0/);
   JSharedAreas.leave();
+});
+
+test('el nombre del área compartida admite espacios y tildes, conservando la eñe y números distintos', () => {
+  assert.equal(M.areaNameKey('  REVISIÓN  de  Áreas '),M.areaNameKey('Revisio\u0301n de Areas'));
+  assert.notEqual(M.areaNameKey('Peña'),M.areaNameKey('Pena'));
+  assert.notEqual(M.areaNameKey('Mesa 01'),M.areaNameKey('Mesa 1'));
 });

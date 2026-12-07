@@ -177,6 +177,48 @@
     return title.normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('es-PE');
   }
 
+  function goalNameKey(title) {
+    return String(title || '').normalize('NFC').toLocaleLowerCase('es-PE')
+      .replace(/[áéíóúü]/g, letter => ({á:'a',é:'e',í:'i',ó:'o',ú:'u',ü:'u'})[letter])
+      .trim().replace(/\s+/g,' ');
+  }
+
+  function checkGoalName(state, id, title) {
+    const key = goalNameKey(title);
+    requireValue(key, 'Escribe el nombre del objetivo.');
+    const original = state.goals.find(goal => goal.id === id);
+    // An older document can contain homonyms. Its existing records remain editable.
+    if (original && goalNameKey(original.title) === key) return;
+    requireValue(!state.goals.some(goal => goalNameKey(goal.title) === key),
+      'Ya tienes un objetivo con ese nombre en Personal. Puedes usar el que ya existe.');
+  }
+
+  function teamGoalMatch(state, teamId, shared) {
+    const linked = state.goals.find(goal => goal.workspaceLinks?.[teamId] === shared.id);
+    if (linked) return {status:'linked',goal:linked};
+    const key = goalNameKey(shared.title);
+    const matches = state.goals.filter(goal => goalNameKey(goal.title) === key);
+    if (matches.length > 1) return {status:'ambiguous'};
+    if (matches[0]?.workspaceLinks?.[teamId]) return {status:'conflict'};
+    return matches.length ? {status:'match',goal:matches[0]} : {status:'new'};
+  }
+
+  function useTeamGoal(state, teamId, shared) {
+    const match = teamGoalMatch(state,teamId,shared);
+    requireValue(!['ambiguous','conflict'].includes(match.status),
+      'Elige el objetivo correspondiente desde Personal para revisar sus vínculos.');
+    if (match.status === 'linked') return match.goal;
+    if (match.goal) {
+      match.goal.workspaceLinks = {...match.goal.workspaceLinks,[teamId]:shared.id};
+      return match.goal;
+    }
+    checkGoalName(state,null,shared.title);
+    const goal = {id:id(),title:shared.title,description:'',status:'En curso',result:'',achievedOn:'',
+      color:/^#[a-f0-9]{6}$/i.test(shared.color) ? shared.color : '#087F79',workspaceLinks:{[teamId]:shared.id}};
+    state.goals.push(goal);
+    return goal;
+  }
+
   function goalActivityRecords(state, goalId, key) {
     return state.tasks.filter(row => row.kind !== 'space' && row.goalId === goalId && activityTitleKey(row.title) === key);
   }
@@ -419,7 +461,7 @@
 
   globalThis.JModel = {
     id, today, timeNow, isDate, shiftDate, formatDate, minutes, duration, empty, task, setMeeting, validate, reusableActivities, reuseActivities,
-    activityTitleKey, goalActivityRecords, renameGoalActivity,
+    activityTitleKey, goalActivityRecords, renameGoalActivity, goalNameKey, checkGoalName, teamGoalMatch, useTeamGoal,
     profileLimits, validProfilePhoto, profileIdentity, hasProfileIdentity, saveProfile, noteLanes, noteLimits,
     categoryList, categoryOptions, defaultCategory, categoryForNewTask, saveCategory, setCategoryArchived,
     categories: Object.freeze(categories), priorities: Object.freeze(priorities),

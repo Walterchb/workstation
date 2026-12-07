@@ -16,6 +16,15 @@
 .wsa-goal > summary .j-icon { color:#516872; }
 .wsa-goal > summary .ji-dot { width:4px; height:19px; border-radius:2px; }
 .wsa-goal > summary strong { min-width:0; overflow-wrap:anywhere; }
+.wsa-preview-goal { position:relative; }
+.wsa-preview-goal + .wsa-preview-goal { border-top:1px solid var(--line); }
+.wsa-preview-goal .wsa-goal > summary { padding-inline-end:11.5rem; }
+.wsa-preview-goal .wsa-use-goal { position:absolute; inset-block-start:7px; inset-inline-end:12px; max-width:10.5rem; min-height:32px; padding:4px 9px; font-size:.76rem; }
+@container goals (max-width:530px) {
+  .wsa-preview-goal .wsa-goal > summary { grid-template-columns:auto 4px minmax(0,1fr); gap:4px 6px; padding-inline-end:9.2rem; }
+  .wsa-preview-goal .ji-goal-count { grid-column:3; }
+  .wsa-preview-goal .wsa-use-goal { inset-inline-end:6px; max-width:8.7rem; }
+}
 .wsa-goal[open] > summary { background:#f1f7f6; }
 .wsa-goal[open] > summary .j-icon { transform:rotate(90deg); }
 .wsa-goal-history { padding:14px 20px 17px 36px; background:#f7fafb; color:var(--muted); font-size:.85rem; }

@@ -61,6 +61,20 @@ test('la selección de equipo conserva hilos homónimos y reúne los tramos e hi
   assert.equal(!!JSheetModel.reusableTeamRecords(team,'ana',[rootRow])[0].reason,true);
 });
 
+test('elegir una jornada antigua muestra sólo ese día, incluso cuando el mismo hilo continúa al día siguiente', () => {
+  const day = '2025-06-18', next = '2025-06-19';
+  const team = {id:'tesoreria',records:[
+    projection('antes','control','g1','2025-06-17'),
+    projection('elegida','control','g1',day),
+    projection('posterior','control','g1',next),
+    projection('otro-dia','contrato','g2',next)
+  ]};
+  const idsOn = selected => JSheetModel.reusableTeamRecords(team,'ana',[],selected).map(item => item.record.id);
+  assert.deepEqual(idsOn(day),['elegida']);
+  assert.deepEqual(idsOn(next).sort(),['otro-dia','posterior']);
+  assert.deepEqual(idsOn('2024-02-29'),[]);
+});
+
 test('continuar crea una fila nueva validable, asigna solo vínculos de objetivo explícitos y no hereda el avance del compañero', () => {
   const state = JModel.empty(), team = 'tesoreria', date='2026-12-04';
   const record = projection('publicado','hilo','objetivo-equipo','2026-12-03');

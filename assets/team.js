@@ -14,6 +14,38 @@
     person:{single:'persona',edit:'Editar persona',add:'Agregar persona',article:'la persona'}
   };
 
+  function suggestSharedAreas(dialog,ctx) {
+    const hint=dialog.querySelector('[data-area-name-hint]');
+    if (!hint || !ctx.showCatalogTeam || !ctx.user?.id || !window.JStore?.teamAreaRequest) return;
+    const {name,scope}=dialog.querySelector('form').elements;
+    const current=()=>dialog.open && ctx.isCurrentPage?.()!==false && window.JStore.activeOwner()===ctx.user.id;
+    let available=[];
+    function suggest() {
+      if (!current()) {hint.hidden=true;return;}
+      const key=M.areaNameKey(name.value);
+      const teams=new Map(available.filter(area=>area.scope===scope.value && M.areaNameKey(area.name)===key)
+        .map(area=>[area.teamId,area.teamName]));
+      hint.hidden=!teams.size;
+      hint.replaceChildren();
+      if (!teams.size) return;
+      const label=document.createElement('span');
+      label.textContent='Ya hay un área compartida con este nombre. Puedes mencionarla con @.';
+      hint.append(label);
+      for (const [id,team] of teams) {
+        const button=document.createElement('button');
+        button.type='button';button.className='btn';button.textContent='Ver en '+team;
+        button.onclick=()=>{if(current()) {dialog.close();ctx.showCatalogTeam(id);}};
+        hint.append(button);
+      }
+    }
+    name.addEventListener('input',suggest);
+    scope.addEventListener('change',suggest);
+    window.JStore.teamAreaRequest('area-names',{}).then(catalog=>{
+      if (!current() || catalog?.userId!==ctx.user.id || !Array.isArray(catalog.areas)) return;
+      available=catalog.areas; suggest();
+    }).catch(()=>{ /* El directorio personal funciona también sin la consulta al equipo. */ });
+  }
+
   function openForm(stage,ctx,kind,entry,initialAreaId,scope,trigger,initialSubareaId) {
     if (!editable(ctx) || document.querySelector('dialog[data-team-dialog][open]')) return;
     const isArea = kind === 'area', isPerson = kind === 'person', type = types[kind];
@@ -31,7 +63,7 @@
     if (isArea) {
       formArea = '<label class="jcat-field">Tipo de área<select name="scope">'+
         [['internal','Interna'],['external','Externa']].map(([value,label]) =>
-          '<option value="'+value+'"'+(value===scope?' selected':'')+'>'+label+'</option>').join('')+'</select></label>';
+          '<option value="'+value+'"'+(value===scope?' selected':'')+'>'+label+'</option>').join('')+'</select></label>' + (!entry ? '<div data-area-name-hint class="jt-name-hint" role="status" hidden></div>' : '');
     } else if (isPerson) {
       formArea = '<label class="jcat-field"><span>Cargo <span class="jt-optional">(opcional)</span></span><input name="role" autocomplete="off" maxlength="'+M.MAX_NAME+'" value="'+esc(entry?.role || '')+'"></label>'+
         '<label class="jcat-field"><span>Correo de Workance <span class="jt-optional">(opcional)</span></span><input type="email" name="email" autocomplete="off" maxlength="254" value="'+esc(entry?.email || '')+'"></label>'+
@@ -174,6 +206,7 @@
     form.onsubmit = event=>{event.preventDefault(); if (operation === 'save') persist();};
     confirm.onclick = () => { if (operation !== 'save') persist(); };
     document.body.append(dialog); dialog.showModal(); form.elements.name.focus();
+    if (isArea && !entry) suggestSharedAreas(dialog,ctx);
   }
 
   function render(stage,ctx) {
@@ -217,10 +250,18 @@
     const areaSubs = new Map(scoped.map(area=>[area.id,[]]));
     for (const subarea of subareas) areaSubs.get(subarea.areaId)?.push(subarea);
     for (const list of areaSubs.values()) list.sort(byName);
+    // Un nombre ocupa una sola fila de directorio. Cada fuente histórica conserva su ID y sus contactos.
+    const bucketKey=area=>shared ? M.areaNameKey(area.name) : area.id;
+    const buckets=new Map();
+    for (const area of scoped) {
+      const key=bucketKey(area);
+      if (!buckets.has(key)) buckets.set(key,[]);
+      buckets.get(key).push(area);
+    }
     const previousArea = stage.querySelector('[data-team-area-filter]')?.value;
     const filters = {
       query:stage.querySelector('[data-team-query]')?.value || '',
-      area:previousScope === scope && members.has(previousArea) ? previousArea : '',
+      area:previousScope === scope && buckets.has(previousArea) ? previousArea : '',
       status:stage.querySelector('[data-team-status]')?.value || 'active'
     };
     const fold = text => text.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('es-PE');
@@ -240,7 +281,11 @@
           '<button type="button" class="icon-btn jt-edit" data-team-edit-subarea="'+esc(subarea.id)+'" aria-label="Editar subárea '+esc(subarea.name)+'">'+icon('pencil',14)+'</button></div>':'')+
         '</div>'+(rows.length?personList(rows):'')+'</section>';
     }
-    function areaBlock(area,rows,children) {
+    function areaBlock(area,rows,children,grouped) {
+      const contacts=(rows.length?personList(rows):'')+children.join('')+
+        (!rows.length && !children.length?'<p class="jt-no-people">Sin personas visibles en esta área.</p>':'');
+      if (grouped) return '<section class="jt-area-source" data-team-area="'+esc(area.id)+'"><h4 class="jt-area-owner">Compartida por '+
+        esc(area.ownerName)+'</h4>'+contacts+'</section>';
       return '<article class="jt-area" data-team-area="'+esc(area.id)+'"><div class="jt-area-head"><h3>'+esc(area.name)+'</h3>'+
         (shared && area.ownerName?'<small class="jt-area-owner">Compartida por '+esc(area.ownerName)+'</small>':'')+
         (area.archived?'<small class="jt-flag">Archivada</small>':'')+
@@ -248,15 +293,16 @@
         '<button type="button" class="jt-add" data-team-add-subarea="'+esc(area.id)+'">'+icon('plus',15)+' Subárea</button>'+
         '<button type="button" class="jt-add" data-team-add-person="'+esc(area.id)+'">'+icon('plus',15)+' Persona</button>':'')+
         '<button type="button" class="icon-btn jt-edit" data-team-edit-area="'+esc(area.id)+'" title="Editar área" aria-label="Editar área '+esc(area.name)+'">'+icon('pencil',15)+'</button></div>':'')+
-        '</div>'+(rows.length?personList(rows):'')+children.join('')+(!rows.length && !children.length?'<p class="jt-no-people">Sin personas visibles en esta área.</p>':'')+'</article>';
+        '</div>'+contacts+'</article>';
     }
     function results() {
       const terms = fold(filters.query.trim()).split(/\s+/).filter(Boolean);
       const matches = text => terms.every(term=>text.includes(term));
-      const articles = [];
+      const byGroup = new Map();
       let peopleCount = 0;
       for (const area of scoped) {
-        if (filters.area && filters.area !== area.id) continue;
+        const key=bucketKey(area);
+        if (filters.area && filters.area !== key) continue;
         const name = fold([area.name,shared && area.ownerName].filter(Boolean).join(' '));
         const matchedPeople = new Map();
         for (const person of members.get(area.id)) {
@@ -277,9 +323,12 @@
         }
         const direct = matchedPeople.get('') || [];
         if (direct.length || children.length || (acceptsStatus(area.archived) && matches(name))) {
-          articles.push(areaBlock(area,direct,children));
+          if (!byGroup.has(key)) byGroup.set(key,[]);
+          byGroup.get(key).push(areaBlock(area,direct,children,buckets.get(key).length>1));
         }
       }
+      const articles=Array.from(byGroup,([key,parts])=>buckets.get(key).length===1 ? parts[0] :
+        '<article class="jt-area"><div class="jt-area-head"><h3>'+esc(buckets.get(key)[0].name)+'</h3></div>'+parts.join('')+'</article>');
       const filtered = !!(filters.query || filters.area || filters.status!=='active');
       const count = articles.length+(articles.length===1?' área':' áreas')+' · '+peopleCount+(peopleCount===1?' persona':' personas');
       const empty = !scoped.length ? 'Aún no hay '+groups[scope].toLocaleLowerCase('es-PE')+(shared?' compartidas con este equipo':' registradas') :
@@ -295,8 +344,8 @@
       Object.entries(groups).map(([value,label])=>'<button type="button" data-team-scope="'+value+'" aria-pressed="'+(value===scope)+'">'+label+'</button>').join('')+'</div>'+
       '<div class="jt-filters'+(shared?' jt-shared-filters':'')+'" role="search" aria-label="Buscar y filtrar el directorio"><label class="jt-query"><span class="jt-label">Buscar</span><span class="jt-search-box">'+icon('search',16)+
       '<input type="search" data-team-query placeholder="Área, subárea, persona, cargo o detalle" value="'+esc(filters.query)+'" autocomplete="off"></span></label>'+
-      '<label><span class="jt-label">Área</span><select data-team-area-filter><option value="">Todas las áreas</option>'+scoped.map(area=>
-        '<option value="'+esc(area.id)+'"'+(filters.area===area.id?' selected':'')+'>'+esc(area.name)+(shared?' · '+esc(area.ownerName):'')+'</option>').join('')+'</select></label>'+
+      '<label><span class="jt-label">Área</span><select data-team-area-filter><option value="">Todas las áreas</option>'+Array.from(buckets,([key,areas])=>
+        '<option value="'+esc(key)+'"'+(filters.area===key?' selected':'')+'>'+esc(areas[0].name)+'</option>').join('')+'</select></label>'+
       (shared?'':'<label><span class="jt-label">Estado</span><select data-team-status>'+statusChoices.map(([key,text])=>
         '<option value="'+key+'"'+(filters.status===key?' selected':'')+'>'+text+'</option>').join('')+'</select></label>')+'</div>'+
       '<div class="jt-filter-summary"><span role="status" data-team-count>'+initial.count+'</span><button type="button" data-team-reset'+(initial.filtered?'':' hidden')+'>Limpiar filtros</button></div>'+

@@ -196,13 +196,15 @@
     return fields+(related.length?'<section class="wg-related"><h3>Actividades vinculadas</h3>'+activities(related)+'</section>':'');
   }
   function accessDetail(ctx,teamId,id,isGoal) {
-    if (!teamId || !id) return Promise.resolve(false);
+    const validPreview=()=>!ctx.teamCatalogPreview || ctx.isCurrentPage?.()!==false;
+    if (!teamId || !id || !validPreview()) return Promise.resolve(false);
     const {box,body}=modal(isGoal?'Objetivo del equipo':'Registro del equipo');
     body.innerHTML='<div class="wg-focus" role="status">Cargando…</div><div data-wg-thread></div>';
     const panel=body.querySelector('.wg-focus'),thread=body.querySelector('[data-wg-thread]');
     let saved='',reading=0,stop=()=>{},active=true,lastTeam,lastEntry,posting=false;
     box.addEventListener('close',()=>{active=false;stop();},{once:true});
     function recordButton(event) {
+      if (!validPreview()) {closeDetail();return;}
       const target=event.target.closest('[data-wg-action]');
       if(target?.dataset.wgAction==='record') openRecord(ctx,teamId,target.value);
       if(target?.dataset.wgAction==='retire' && lastTeam && lastEntry) {
@@ -221,9 +223,11 @@
     panel.addEventListener('click',recordButton);
     async function refresh() {
       const request=++reading;
+      if (!validPreview()) {closeDetail();return false;}
       try {
         const team=await group().readView(teamId,isGoal?'goals':'record',isGoal?{goalId:id}:{recordId:id});
         if(!active || !box.isConnected || request!==reading) return false;
+        if (!validPreview()) {closeDetail();return false;}
         const entry=isGoal?team.goals.find(g=>g.id===id):team.records.find(r=>r.id===id);
         if(!entry) throw new Error('Este registro ya no está disponible para tu cuenta.');
         lastTeam=team;lastEntry=entry;thread.inert=false;

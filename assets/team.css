@@ -99,3 +99,8 @@ button.jt-person:hover {background:#edf4f3;border-color:#a2c5bd}
   .jt-shared-filters {grid-template-columns:1fr}
   .jt-area-head .jt-actions {flex-wrap:wrap;flex:0 1 auto}
 }
+
+.jt-area-source {margin-top:10px;padding-inline-start:12px;border-inline-start:2px solid var(--line)}
+.jt-area-source .jt-area-owner {margin:0;font-weight:600}
+.jt-name-hint {display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;grid-column:1/-1;color:var(--muted);font-size:.8rem}
+.jt-name-hint[hidden] {display:none}

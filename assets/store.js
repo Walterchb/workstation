@@ -285,9 +285,9 @@
     ? scopedRequest("workance_member_directory",action,args,true)
     : scopedRequest(
     ["unlinkPreview","unlink"].includes(action) ? "workance_unlink" : "workance_space",action,args,
-    ["catalog","meta","revision","agenda","notes","analysis","goals","record","threads","chat","search","reminders","updates","unlinkPreview"].includes(action));
+    ["catalog","goal-names","meta","revision","agenda","notes","analysis","goals","record","threads","chat","search","reminders","updates","unlinkPreview"].includes(action));
   const chatMentionRequest=(action,args)=>scopedRequest("workance_chat_mentions",action,args,true);
-  const teamAreaRequest=(action,args)=>scopedRequest("workance_area_shares",action,args,["list","mine","mention-catalog"].includes(action));
+  const teamAreaRequest=(action,args)=>scopedRequest("workance_area_shares",action,args,["list","mine","mention-catalog","area-names"].includes(action));
   const calendarSpaceRequest=(action,args)=>scopedRequest("workance_calendar_space",action,args,
     ["range","search","event","detail","categories"].includes(action));
 

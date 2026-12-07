@@ -1217,6 +1217,52 @@
     });
   }
 
+  function sharedGoalChoices(dialog,ctx) {
+    const hint=dialog.querySelector('[data-goal-name-hint]');
+    const store=window.JStore;
+    if (!hint || !ctx.user?.id || !store?.spaceRequest) return () => null;
+    const title=dialog.querySelector('input[name="title"]');
+    let available=[], selected=null, sequence=0;
+    const current=()=>dialog.open && ctx.isCurrentPage?.()!==false && store.activeOwner()===ctx.user.id;
+    function show() {
+      if (!current()) { hint.hidden=true;return; }
+      const key=model().goalNameKey(title.value);
+      const matches=key ? available.filter(goal=>model().goalNameKey(goal.title)===key) : [];
+      if (!matches.includes(selected)) selected=null;
+      hint.hidden=!matches.length; hint.replaceChildren();
+      if (!matches.length) return;
+      const label=document.createElement('span');
+      label.textContent=selected ? 'Se vinculará con «'+selected.title+'» de '+selected.teamName+' al guardar.' :
+        'Este nombre ya figura en tus equipos. Puedes vincular tu objetivo al guardarlo.';
+      hint.append(label);
+      for (const goal of selected ? [selected] : matches) {
+        const button=document.createElement('button');
+        button.type='button'; button.className='ji-goal-sheet-link';
+        button.textContent=selected ? 'Quitar vínculo' : 'Vincular con '+goal.teamName+
+          (matches.filter(item=>item.teamId===goal.teamId).length>1 ? ' · '+goal.title : '');
+        button.onclick=()=>{ if (current()) { selected=selected ? null : goal; show(); } };
+        hint.append(button);
+      }
+    }
+    title.addEventListener('input',show);
+    function load() {
+      const ticket=++sequence;
+      store.spaceRequest('goal-names',{}).then(response=>{
+        if (ticket===sequence && current() && response?.userId===ctx.user.id && Array.isArray(response.goals)) {
+          available=response.goals; show();
+        }
+      }).catch(()=>{ /* The personal form remains available offline. */ });
+    }
+    function invalidate() {
+      selected=null; available=[]; show();
+      if (current()) load();
+    }
+    window.addEventListener('workance:teams-changed',invalidate);
+    dialog.addEventListener('close',()=>{sequence++;window.removeEventListener('workance:teams-changed',invalidate);},{once:true});
+    load();
+    return () => selected;
+  }
+
   function goalForm(goal, ctx) {
     if (ctx.canEdit?.() === false || document.getElementById('ji-goal-form')) return;
     const dlg = document.createElement('dialog');
@@ -1234,10 +1280,11 @@
         <label class="ji-color-field">Personalizar<input type="color" name="color" aria-label="Color personalizado" value="${currentColor}"></label>
         <label class="ji-color-field">Hexadecimal<input type="text" name="colorHex" aria-label="Código hexadecimal" required maxlength="7" size="7" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="#RRGGBB" value="${currentColor.toUpperCase()}"></label>
       </div></fieldset>`;
-    dlg.innerHTML = `<form class="ji-form"><header><h2 id="ji-form-title">${goal ? 'Editar objetivo general' : 'Nuevo objetivo general'}</h2><button type="button" class="icon-btn" data-cancel aria-label="Cerrar">${ctx.icon('x',18)}</button></header><div class="ji-form-body">${categoryControl}<label>Nombre del objetivo general<input name="title" required autofocus value="${esc(goal?.title || '')}"></label><label>Descripción <small>(opcional)</small><textarea rows="2" name="description" placeholder="¿Qué esperas conseguir?">${esc(goal?.description || '')}</textarea></label>${colorControls}<div class="ji-form-row"><label>Estado<select name="status"><option${!isReached ? ' selected' : ''}>En curso</option><option${isReached ? ' selected' : ''}>Alcanzado</option></select></label><label data-date-wrap>Fecha del resultado<input type="date" name="date" max="${esc(model().today())}" value="${esc(goal?.achievedOn || model().today())}"></label></div><label><span data-result-label></span><textarea rows="3" name="result" placeholder="Describe el hito o entregable concreto">${esc(goal?.result || '')}</textarea></label><p class="ji-form-error" role="alert" hidden></p><div class="ji-delete-prompt" hidden><strong>¿Eliminar este objetivo general?</strong><p>Las actividades conservarán sus horas y comentarios y pasarán a figurar sin objetivo general asignado.</p><div><button type="button" class="btn ghost" data-keep>Conservar</button><button type="button" class="btn ji-danger" data-remove>Confirmar eliminación</button></div></div></div><footer>${goal ? `<button class="ji-delete" type="button" data-ask-remove>${ctx.icon('trash',16)} Eliminar</button>` : ''}<span></span><button class="btn ghost" type="button" data-cancel>Cancelar</button><button class="btn primary" type="submit">Guardar objetivo general</button></footer></form>`;
+    dlg.innerHTML = `<form class="ji-form"><header><h2 id="ji-form-title">${goal ? 'Editar objetivo general' : 'Nuevo objetivo general'}</h2><button type="button" class="icon-btn" data-cancel aria-label="Cerrar">${ctx.icon('x',18)}</button></header><div class="ji-form-body">${categoryControl}<label>Nombre del objetivo general<input name="title" required autofocus value="${esc(goal?.title || '')}"></label>${goal ? '' : '<div class="ji-goal-name-hint" data-goal-name-hint role="status" hidden></div>'}<label>Descripción <small>(opcional)</small><textarea rows="2" name="description" placeholder="¿Qué esperas conseguir?">${esc(goal?.description || '')}</textarea></label>${colorControls}<div class="ji-form-row"><label>Estado<select name="status"><option${!isReached ? ' selected' : ''}>En curso</option><option${isReached ? ' selected' : ''}>Alcanzado</option></select></label><label data-date-wrap>Fecha del resultado<input type="date" name="date" max="${esc(model().today())}" value="${esc(goal?.achievedOn || model().today())}"></label></div><label><span data-result-label></span><textarea rows="3" name="result" placeholder="Describe el hito o entregable concreto">${esc(goal?.result || '')}</textarea></label><p class="ji-form-error" role="alert" hidden></p><div class="ji-delete-prompt" hidden><strong>¿Eliminar este objetivo general?</strong><p>Las actividades conservarán sus horas y comentarios y pasarán a figurar sin objetivo general asignado.</p><div><button type="button" class="btn ghost" data-keep>Conservar</button><button type="button" class="btn ji-danger" data-remove>Confirmar eliminación</button></div></div></div><footer>${goal ? `<button class="ji-delete" type="button" data-ask-remove>${ctx.icon('trash',16)} Eliminar</button>` : ''}<span></span><button class="btn ghost" type="button" data-cancel>Cancelar</button><button class="btn primary" type="submit">Guardar objetivo general</button></footer></form>`;
     document.body.append(dlg);
     const form = dlg.querySelector('form'), fields = form.elements;
     const message = dlg.querySelector('.ji-form-error');
+    const selectedShared=sharedGoalChoices(dlg,ctx);
     let busy = false;
     const showError = txt => { message.textContent = txt; message.hidden = false; };
     const close = () => dlg.close();
@@ -1278,6 +1325,7 @@
     };
     const setBusy = locked => {
       busy = locked;
+      dlg.querySelector('.ji-form-body').inert=locked;
       dlg.querySelectorAll('button').forEach(b => b.disabled = locked);
       form.setAttribute('aria-busy', String(locked));
     };
@@ -1315,9 +1363,25 @@
       const reached = fields.status.value === 'Alcanzado';
       const entry = { id: goal?.id || model().id(), title: fields.title.value.trim(), description: fields.description.value.trim(), color: selectedColor === goal?.color.toUpperCase() ? goal.color : selectedColor, status: fields.status.value, result: fields.result.value.trim(), achievedOn: reached ? fields.date.value : '' };
       if (!entry.title || (reached && !entry.result)) { showError(!entry.title ? 'Escribe el nombre del objetivo.' : 'Describe el resultado alcanzado.'); return; }
+      try { model().checkGoalName(ctx.state,entry.id,entry.title); }
+      catch (error) { showError(error.message); fields.title.focus(); return; }
       setBusy(true); message.hidden = true;
       try {
+        const shared=selectedShared();
+        if (shared) {
+          const team=await window.JCollab.readView(shared.teamId,'meta',{});
+          if (!dlg.open || ctx.isCurrentPage?.()===false || ctx.canEdit?.()===false) return;
+          const target=team.id===shared.teamId && team.goals.find(item=>item.id===shared.id);
+          if (!target || model().goalNameKey(target.title)!==model().goalNameKey(entry.title)) {
+            throw new Error('El objetivo del equipo cambió. Revisa el vínculo o quítalo para guardar en Personal.');
+          }
+          entry.workspaceLinks={[team.id]:target.id};
+        }
         const ok = await ctx.mutate(state => {
+          model().checkGoalName(state,entry.id,entry.title);
+          if (shared && state.goals.some(item=>item.workspaceLinks?.[shared.teamId]===shared.id)) {
+            throw new Error('Ya tienes este objetivo de equipo vinculado a tu agenda personal.');
+          }
           const categoryId = fields.categoryId.value;
           if (categoryId) {
             const category = model().categoryList(state).find(item => item.id === categoryId);

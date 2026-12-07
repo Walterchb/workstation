@@ -88,26 +88,73 @@
       }
     }
   }
+  function updateGoalLinks(view) {
+    if (!view.ctx.teamCatalogPreview || !view.goals) return;
+    for (const button of view.host.querySelectorAll('[data-use-team-goal]')) {
+      const goal=view.goals.get(button.dataset.useTeamGoal);
+      const match=model().teamGoalMatch(view.ctx.state,view.id,goal);
+      const labels={new:'Usar en Personal',match:'Vincular con mi objetivo',linked:'Vinculado a Personal',
+        ambiguous:'Revisar homónimos',conflict:'Otro vínculo en Personal'};
+      button.textContent=labels[match.status];
+      button.disabled=Boolean(view.pendingGoal) || !['new','match'].includes(match.status);
+      button.title=match.status==='match' ? 'Vincular con «'+match.goal.title+'» de tu agenda personal' :
+        match.status==='ambiguous' || match.status==='conflict' ? 'Abre tu objetivo en Personal para revisar el vínculo con este equipo.' : button.textContent;
+    }
+  }
+
+  async function useGoalInPersonal(ctx,teamId,goalId) {
+    const live=()=>ctx.isCurrentPage?.()!==false && active(ctx) && !ctx.space?.id;
+    if (!live()) return;
+    if (ctx.canEdit?.()===false) {
+      ctx.requestLinkEdit?.(()=>{ if (live() && ctx.canEdit?.()) void useGoalInPersonal(ctx,teamId,goalId); });
+      return;
+    }
+    try {
+      const team=await window.JCollab.readView(teamId,'meta',{});
+      if (!live() || ctx.canEdit?.()===false) return;
+      const goal=team.id===teamId && team.goals.find(item=>item.id===goalId);
+      if (!goal) throw new Error('Este objetivo ya no está disponible en el equipo.');
+      const saved=await ctx.mutate(state=>model().useTeamGoal(state,teamId,goal));
+      if (saved && live()) ctx.toast('Objetivo vinculado a Personal.');
+    } catch(error) { if (live()) ctx.toast(error.message || 'No se pudo vincular el objetivo.'); }
+  }
+
   async function renderGoals(el,ctx) {
     const id=ctx.space.id;
     if (objectives?.id===id && objectives.host.parentElement===el && objectives.host.isConnected) {
       objectives.ctx=ctx;
+      updateGoalLinks(objectives);
       return;
     }
     const view={id,ctx,host:loading(el,'Cargando objetivos del equipo…')};objectives=view;
     try {
       const team=await window.JCollab.readView(id,'goals',{},navigationRead);
       if (objectives!==view || !view.host.isConnected || !active(ctx)) return;
+      view.goals=new Map(team.goals.map(goal=>[goal.id,goal]));
       const directory=team.goals.map(goal=>{
         const count=Number(goal.count || 0);
         const accent=/^#[0-9a-f]{6}$/i.test(goal.color || '') ? goal.color : '#667b87';
-        return `<details class="wsa-goal" data-wsa-goal="${esc(goal.id)}"><summary>
+        const item=`<details class="wsa-goal" data-wsa-goal="${esc(goal.id)}"><summary>
           ${ctx.icon('chevron-right',15)}<span class="ji-dot" style="--ji-color:${accent}" aria-hidden="true"></span>
           <strong>${esc(goal.title)}</strong><span class="ji-goal-count">${count} ${count===1?'registro':'registros'}</span>
           </summary><div class="wsa-goal-history"></div></details>`;
+        return ctx.teamCatalogPreview && ctx.useTeamGoal ? '<div class="wsa-preview-goal">'+item+
+          '<button class="btn ghost wsa-use-goal" type="button" data-use-team-goal="'+esc(goal.id)+'"></button></div>' : item;
       }).join('');
       view.host.innerHTML='<div class="ji-page ji-goal-directory"><header class="ji-head"><div><h1>Objetivos generales</h1><p>'+esc(team.name)+'</p></div></header>'+
         '<section class="panel ji-directory-panel wsa-goals">'+(directory || '<div class="ji-no-goals"><h2>Aún no hay objetivos compartidos con este equipo</h2></div>')+'</section></div>';
+      updateGoalLinks(view);
+      for (const button of view.host.querySelectorAll('[data-use-team-goal]')) {
+        button.onclick=async ()=>{
+          if (button.disabled || !active(view.ctx)) return;
+          view.pendingGoal=true; updateGoalLinks(view);
+          try { await view.ctx.useTeamGoal(button.dataset.useTeamGoal); }
+          finally {
+            view.pendingGoal=false;
+            if (view.host.isConnected && active(view.ctx)) updateGoalLinks(view);
+          }
+        };
+      }
       for (const details of view.host.querySelectorAll('[data-wsa-goal]')) {
         const pane=details.querySelector('.wsa-goal-history');
         async function show() {
@@ -120,7 +167,7 @@
             const rows=result.records.filter(row=>row.kind==='activity' && row.goalId===goalId);
             const tasks=rows.map(row=>({...row.data,id:row.id,goalId,segments:row.data.segments || [],workspaceAuthor:row.authorName || 'Integrante'}));
             window.JInsights.renderSharedGoalHistory(pane,goal,tasks,view.ctx);
-            const unlink=window.JTeamUnlink;
+            const unlink=view.ctx.teamCatalogPreview ? null : window.JTeamUnlink;
             if (unlink?.canGoal(view.ctx,id,goalId,result.records)) {
               const button=document.createElement('button');
               button.type='button';button.className='ji-goal-sheet-link';button.setAttribute('data-unlink-goal','');
@@ -214,6 +261,10 @@
     function previewRows() {
       selected=[];visibleDays=new Map();totals={};
       if (!meta) {preview.innerHTML='';submit.disabled=true;return;}
+      if (target.dataset.requiresChoice==='true' && !target.value) {
+        preview.textContent='Hay más de un objetivo del equipo con un nombre equivalente. Selecciona el que corresponde.';
+        status.textContent='';submit.disabled=true;return;
+      }
       const interval=elem('period').value==='range';range.hidden=!interval;
       if (interval && (!from.value || !to.value || from.value>to.value)) {
         preview.textContent='Selecciona un rango de fechas válido.';submit.disabled=true;status.textContent='';return;
@@ -243,9 +294,13 @@
         const result=await window.JCollab.readView(teamField.value,'meta',{});
         if (token!==gen || !isLive()) return;
         meta=result;
-        const suggested=result.goals.find(g=>g.id===goal.workspaceLinks?.[result.id]) || result.goals.find(g=>titleKey(g.title)===titleKey(goal.title));
-        target.innerHTML=result.goals.map(g=>option(g.id,g.title,suggested?.id)).join('')+
-          (!result.goals.some(g=>titleKey(g.title)===titleKey(goal.title))?option('','Crear «'+goal.title+'»',suggested?.id || ''):'');
+        const matches=result.goals.filter(g=>model().goalNameKey(g.title)===model().goalNameKey(goal.title));
+        const suggested=result.goals.find(g=>g.id===goal.workspaceLinks?.[result.id]) || (matches.length===1 ? matches[0] : null);
+        const choose=matches.length>1 && !suggested;
+        target.innerHTML=(choose ? option('','Selecciona el objetivo que corresponde','') : '')+
+          result.goals.map(g=>option(g.id,g.title,suggested?.id)).join('')+
+          (!matches.length?option('','Crear «'+goal.title+'»',suggested?.id || ''):'');
+        target.dataset.requiresChoice=String(choose);
         target.value=suggested?.id || '';target.disabled=false;previewRows();
       } catch(error) {if(token===gen && isLive())status.textContent=error.message;}
     }
@@ -299,7 +354,7 @@
     agenda=null;objectives=null;view.ctx.render();
   }
   window.addEventListener?.('workance:space-data-changed',invalidate);
-  window.JSpaceActivities=Object.freeze({renderAgenda,renderGoals,shareGoal,historyRows,applyHistory,shareStatus,
+  window.JSpaceActivities=Object.freeze({renderAgenda,renderGoals,useGoalInPersonal,shareGoal,historyRows,applyHistory,shareStatus,
     prefetchAgenda:ctx=>ctx.space?.id && active(ctx) ? readAgendaWeek(ctx) : Promise.resolve(),
     visibleTasks:id=>agenda?.ctx.space.id===id ? agenda.tasks : [],reset});
 })();

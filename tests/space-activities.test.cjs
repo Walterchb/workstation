@@ -72,3 +72,55 @@ test('Los editores de actividades rechazan abrir una hoja en cualquier espacio d
     window.JEditor.open('existente',{},ctx);
   }
 });
+
+test('Un nombre de objetivo personal es único para nuevas fichas y cambios de nombre; siguen editables los homónimos históricos',()=>{
+  const {model:m}=api();
+  const legacy={goals:[{id:'a',title:'Gestión   de Crédito'},{id:'b',title:'GESTION DE CREDITO'},{id:'c',title:'Saldo'}]};
+  assert.throws(()=>m.checkGoalName(legacy,'nuevo','  gestion de cre\u0301dito  '),/Ya tienes/);
+  assert.throws(()=>m.checkGoalName(legacy,'c','gestión de crédito'),/Ya tienes/);
+  assert.doesNotThrow(()=>m.checkGoalName(legacy,'b','GESTIÓN DE  CRÉDITO'));
+  assert.doesNotThrow(()=>m.checkGoalName(legacy,'b','Crédito minorista'));
+  assert.notEqual(m.goalNameKey('Año'),m.goalNameKey('Ano'));
+});
+
+test('Usar un objetivo del equipo vincula el existente o abre una ficha personal; conserva los historiales y otros equipos',()=>{
+  const {model:m}=api(), shared={id:'g1',title:'Emisión de Bonos',color:'#112233'};
+  const original={id:'p1',title:'EMISION   DE BONOS',status:'Alcanzado',achievedOn:'2026-10-02',
+    description:'Historial personal',result:'Entregado',color:'#123456',workspaceLinks:{otro:'id-otro'}};
+  const state={goals:[original],tasks:[m.task({id:'original',goalId:'p1',title:'Revisión'})]};
+  const privateTasks=JSON.stringify(state.tasks);
+  assert.equal(m.teamGoalMatch(state,'t',shared).status,'match');
+  assert.equal(m.useTeamGoal(state,'t',shared),original);
+  assert.equal(m.useTeamGoal(state,'t',shared),original);
+  assert.equal(state.goals.length,1);assert.equal(original.status,'Alcanzado');
+  assert.equal(original.workspaceLinks.t,'g1');assert.equal(original.workspaceLinks.otro,'id-otro');
+  assert.equal(m.teamGoalMatch(state,'t',shared).status,'linked');
+  assert.equal(m.teamGoalMatch(state,'t',{...shared,id:'otro-id'}).status,'conflict');
+  assert.throws(()=>m.useTeamGoal(state,'t',{...shared,id:'otro-id'}),/revisar sus vínculos/);
+  const old={goals:[{id:'1',title:'Emisión de bonos'},{id:'2',title:'EMISION DE BONOS'}]};
+  assert.equal(m.teamGoalMatch(old,'t',shared).status,'ambiguous');
+  assert.throws(()=>m.useTeamGoal(old,'t',shared),/revisar sus vínculos/);
+  const created=m.useTeamGoal(state,'t',{id:'g2',title:'Gestión de liquidez',color:'#7711aa'});
+  assert.notEqual(created.id,'g2');assert.equal(created.workspaceLinks.t,'g2');
+  assert.equal(created.color,'#7711aa');assert.equal(created.status,'En curso');
+  assert.equal(JSON.stringify(state.tasks),privateTasks);
+  m.validate({...m.empty(),...state});
+});
+
+test('El enlace desde el catálogo confirma la membresía y el objetivo antes de escribir en Personal',async()=>{
+  const env={crypto:webcrypto,Intl,Date}; env.window=env;
+  for(const file of ['model','space-activities']) vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../assets',file+'.js'),'utf8'),env);
+  let resolveRead,live=true,writes=0,notice='';
+  env.JCollab={readView:(id,action)=>{assert.equal(id,'t');assert.equal(action,'meta');return new Promise(resolve=>{resolveRead=resolve;});}};
+  const ctx={space:{id:''},state:env.JModel.empty(),isCurrentSpace:()=>live,isCurrentPage:()=>live,
+    canEdit:()=>true,mutate:async change=>{writes++;change(ctx.state);return true;},toast:m=>{notice=m;}};
+  const first=env.JSpaceActivities.useGoalInPersonal(ctx,'t','g');
+  live=false;resolveRead({id:'t',goals:[{id:'g',title:'Cierre'}]});await first;
+  assert.equal(writes,0);
+  live=true;
+  const second=env.JSpaceActivities.useGoalInPersonal(ctx,'t','g');resolveRead({id:'t',goals:[]});await second;
+  assert.equal(writes,0);assert.match(notice,/ya no está disponible/);
+  const third=env.JSpaceActivities.useGoalInPersonal(ctx,'t','g');
+  resolveRead({id:'t',goals:[{id:'g',title:'Cierre'}]});await third;
+  assert.equal(writes,1);assert.equal(ctx.state.goals[0].workspaceLinks.t,'g');
+});

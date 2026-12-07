@@ -36,7 +36,7 @@
 
   function badgeText(ref) {
     if (ref.kind === 'area') return 'Área';
-    return [ref.kind === 'subarea' ? 'Subárea' : 'Persona',ref.areaName,ref.subareaName].filter(Boolean).join(' · ');
+    return ref.kind === 'person' ? (ref.role || 'Persona') : ['Subárea',ref.areaName].filter(Boolean).join(' · ');
   }
 
   // Los offsets corresponden al texto original. Un @ escrito a mano puede coincidir con un nombre real.
@@ -416,12 +416,16 @@
         type.textContent = entry.kind === 'area' ? (entry.scope === 'external' ? 'Área externa' : 'Área interna') : entry.kind === 'subarea' ? 'Subárea' : 'Persona';
         copy.className = 'jmention-choice';
         copy.append(name);
-        if ((entry.kind !== 'area' && entry.areaName) || entry.teamNames?.length) {
-          const area = document.createElement('small');
-          const nameWithScope = entry.scope === 'external' ? entry.areaName+' (externa)' : entry.areaName;
-          const path = [entry.kind !== 'area' && nameWithScope,entry.kind === 'person' && entry.subareaName].filter(Boolean).join(' / ');
-          area.textContent = [entry.role,path,entry.teamNames?.join(', '),entry.ownerName].filter(Boolean).join(' · ');
-          copy.append(area);
+        let detail = entry.role;
+        if (entry.kind !== 'person') {
+          const parent = entry.kind === 'subarea' && entry.areaName;
+          const area = parent && entry.scope === 'external' ? parent+' (externa)' : parent;
+          detail = [area,entry.teamNames?.join(', '),entry.ownerName].filter(Boolean).join(' · ');
+        }
+        if (detail) {
+          const secondary = document.createElement('small');
+          secondary.textContent = detail;
+          copy.append(secondary);
         }
         row.append(glyph,copy,type);
         return row;
@@ -450,6 +454,7 @@
       const refs = rebase(opts.read(node) || [],field,old,node.value,t);
       const ref = {field,kind:entry.kind,id:entry.id,label:entry.name,start:t.start,end:t.start+label.length};
       if (entry.kind !== 'area') Object.assign(ref,{areaId:entry.areaId,areaName:entry.areaName});
+      if (entry.kind === 'person' && entry.role) ref.role = entry.role;
       if (entry.kind === 'person' && entry.subareaId) Object.assign(ref,{subareaId:entry.subareaId,subareaName:entry.subareaName});
       refs.push(ref);
       opts.write(node,refs);

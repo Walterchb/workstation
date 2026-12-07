@@ -91,7 +91,7 @@ test('el desplegable escribe texto y conserva la identidad seleccionada aunque h
   const {dialog,node,emit}=picker();
   const people=[
     {id:'p1',kind:'person',name:'Ana',areaName:'Legal',areaId:'a1'},
-    {id:'p2',kind:'person',name:'Ana',areaName:'Riesgos',areaId:'a2',subareaId:'sub2',subareaName:'Crédito'}
+    {id:'p2',kind:'person',name:'Ana',areaName:'Riesgos',areaId:'a2',subareaId:'sub2',subareaName:'Crédito',role:'Analista'}
   ];
   window.JTeamModel={entries:()=>people};
   let refs=[]; node.value='Hola '; node.selectionStart=node.selectionEnd=5;
@@ -99,11 +99,12 @@ test('el desplegable escribe texto y conserva la identidad seleccionada aunque h
   emit('focusin'); emit('beforeinput'); node.setRangeText('@A',5,5); emit('input');
   const choices=dialog.children[0].children;
   assert.deepEqual(choices.map(row=>row.dataset.mentionId),['p1','p2']);
-  assert.deepEqual(choices.map(row=>row.children[1].children[1].textContent),['Legal','Riesgos / Crédito']);
+  assert.deepEqual(choices[0].children[1].children.map(el=>el.textContent),['Ana']);
+  assert.deepEqual(choices[1].children[1].children.map(el=>el.textContent),['Ana','Analista']);
   assert.ok(choices.every(row=>row.children[2].textContent === 'Persona' && row.children[0].innerHTML.includes('<svg')));
   emit('keydown',{key:'ArrowDown'});emit('keydown',{key:'Enter'});
   assert.equal(node.value,'Hola @Ana ');
-  assert.deepEqual(refs,[{field:'comment',kind:'person',id:'p2',label:'Ana',start:5,end:9,areaId:'a2',areaName:'Riesgos',subareaId:'sub2',subareaName:'Crédito'}]);
+  assert.deepEqual(refs,[{field:'comment',kind:'person',id:'p2',label:'Ana',start:5,end:9,areaId:'a2',areaName:'Riesgos',subareaId:'sub2',subareaName:'Crédito',role:'Analista'}]);
 
   people.push({kind:'subarea',id:'sub2',name:'Crédito',areaId:'a2',areaName:'Riesgos'},
     {kind:'subarea',id:'sub3',name:'Crédito',areaId:'a3',areaName:'Consultoría',scope:'external'});
@@ -150,10 +151,10 @@ test('el editor combina el directorio propio y las áreas compartidas por membre
     pending.shift().resolve(catalog);await tick();
     const key=id=>JSON.stringify(['walter',id]);
     assert.deepEqual(ids(),[key('p'),key('s'),key('a')]);
-    assert.match(dialog.children[0].children[0].children[1].children[1].textContent,/Contratos.*Finanzas, Riesgos.*Walter/);
+    assert.deepEqual(dialog.children[0].children[0].children[1].children.map(el=>el.textContent),['Ana','Abogada']);
     emit('keydown',{key:'Enter'});
     assert.deepEqual(refs,[{field:'comment',kind:'person',id:key('p'),label:'Ana',start:0,end:4,
-      areaId:key('a'),areaName:'Legal',subareaId:key('s'),subareaName:'Contratos'}]);
+      areaId:key('a'),areaName:'Legal',subareaId:key('s'),subareaName:'Contratos',role:'Abogada'}]);
     assert.match(globalThis.JMentions.render({comment:node.value,mentions:refs},'comment'),/>@Ana<\/mark>/);
     type('@');
     window.dispatchEvent(new Event('workance:teams-changed'));
@@ -177,10 +178,11 @@ test('el editor combina el directorio propio y las áreas compartidas por membre
 test('los distintivos colorean sólo los rangos enlazados y escapan contenido, atributos y texto sin enlazar', () => {
   const context = '@Ana > @Legal, @Ana y <em>texto</em>';
   const refs = [mention('person','p1','Ana',0), mention('area','a1','Legal',7)];
-  const task = {context,mentions:[{...refs[0], areaName:'Legal" >'}, refs[1], refs[1], mention('area','no','Falsa',2)]};
+  const task = {context,mentions:[{...refs[0], areaName:'Legal',role:'Abogada" >'}, refs[1], refs[1], mention('area','no','Falsa',2)]};
   const html = globalThis.JMentions.render(task,'context');
-  assert.match(html,/data-mention-kind="person"[^>]*aria-description="Persona · Legal&quot; &gt;"/);
+  assert.match(html,/data-mention-kind="person"[^>]*aria-description="Abogada&quot; &gt;"/);
   assert.doesNotMatch(html,/ title=/);
+  assert.match(globalThis.JMentions.render({context:'@Ana',mentions:[{...refs[0],areaName:'Legal'}]},'context'),/aria-description="Persona"/);
   assert.match(html,/data-mention-kind="area"[^>]*>@Legal<\/mark>, @Ana y &lt;em&gt;texto&lt;\/em&gt;/);
   assert.equal((html.match(/<mark /g)||[]).length,2);
   assert.equal(globalThis.JMentions.render({...task,kind:'space'},'context'),'@Ana &gt; @Legal, @Ana y &lt;em&gt;texto&lt;/em&gt;');

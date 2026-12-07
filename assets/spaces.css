@@ -14,3 +14,8 @@
 .ws-options small { font-size:.76rem; padding:4px 7px; display:block; }
 .ws-mobile { display:none; }
 @media(max-width:860px){.ws-mobile{display:block;max-width:clamp(74px,26vw,160px);border:0;background:transparent;font:inherit;font-weight:700;font-size:.8rem;color:#284856;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;padding:5px 3px}.workbar .toolbar-left:has(.ws-mobile) .work-context{display:none}.ws-switch{margin-bottom:8px}}
+
+.wc-catalog-bar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 12px; }
+.wc-catalog-bar[hidden] { display:none; }
+.wc-catalog-bar label { display:inline-flex; align-items:center; gap:8px; min-width:0; max-width:100%; color:var(--muted); font-size:.78rem; font-weight:650; }
+.wc-catalog-bar select { min-height:34px; max-width:100%; min-width:9rem; padding:5px 28px 5px 10px; border:1px solid var(--line); border-radius:4px; background-color:#fff; color:var(--ink); font:inherit; }

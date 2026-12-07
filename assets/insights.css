@@ -453,3 +453,5 @@
 .ji-team-tables td{overflow-wrap:anywhere}
 @media(max-width:650px){.ji-scope-controls{gap:7px}.ji-scope-controls label{flex:1 1 112px;min-width:0}.ji-team-thread{margin:0 12px}.ji-team-thread li{grid-template-columns:6rem minmax(0,1fr);gap:8px}}
 @media print{.ji-report-dialog[data-scoped-report=team]:not([data-print-allowed]){display:none!important}}
+
+.ji-goal-name-hint:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:7px 10px; border-left:2px solid #76aaa5; background:#f2f7f6; color:var(--muted); font-size:.8rem; }
