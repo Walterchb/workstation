@@ -4,7 +4,7 @@
 
   function createSession() {
     let index;
-    const teams = new Map();
+    const teams = new Map(), goals = new Map();
     return {
       index() {
         if (!index) index = window.JCollab.loadIndex().catch(error => { index = null; throw error; });
@@ -13,10 +13,17 @@
       team(id,sourceId='',kind='activity') {
         const key=JSON.stringify([id,sourceId,kind]);
         if (!teams.has(key)) {
-          const action=kind==='activity'?'threads':'meta';
-          teams.set(key,window.JCollab.readView(id,action,{sourceId,kind}).catch(error => { teams.delete(key); throw error; }));
+          teams.set(key,window.JCollab.readView(id,'meta',{sourceId,kind}).catch(error => { teams.delete(key); throw error; }));
         }
         return teams.get(key);
+      },
+      goal(teamId,goalId) {
+        const key=JSON.stringify([teamId,goalId]);
+        if (!goals.has(key)) {
+          const load=window.JCollab.readView(teamId,'goals',{goalId}).catch(error=>{ goals.delete(key); throw error; });
+          goals.set(key,load);
+        }
+        return goals.get(key);
       },
       record(id,sourceId,kind) {
         return window.JCollab.readView(id,'record',{sourceId,kind});
@@ -24,18 +31,56 @@
     };
   }
 
-  function threads(team, recordId, userId) {
-    const latest = new Map();
+  function threads(team, sourceId, userId, goalId, selectedId) {
+    if (!goalId) return [];
+    const byThread = new Map();
+    const titleOf=record=>(record.data.title || '').trim().replace(/\s+/g,' ');
+    let currentRecord;
     for (const record of team.records) {
-      if (record.kind !== 'activity' || (record.sourceId === recordId && record.authorId === userId)) continue;
-      const id = record.threadId || record.id;
-      const previous = latest.get(id);
-      if (!previous || record.data.date > previous.data.date) latest.set(id,record);
+      if (record.goalId!==goalId || record.kind!=='activity' || record.data.kind==='space') continue;
+      const id=record.threadId || record.id;
+      if (record.sourceId===sourceId && record.authorId===userId) {
+        if (id===selectedId) currentRecord=record;
+        continue;
+      }
+      const lastStart=(record.data.segments || []).reduce((last,s)=>s.start>last?s.start:last,'');
+      const stamp=[record.data.date,lastStart,record.id].join('|');
+      let thread=byThread.get(id);
+      if (!thread) {
+        thread={id,stamp:'',title:'',eligible:false};
+        byThread.set(id,thread);
+      }
+      if (stamp>thread.stamp) {
+        thread.stamp=stamp;
+        thread.title=titleOf(record);
+      }
+      if (record.linked!==false) thread.eligible=true;
     }
-    const goals = new Map(team.goals.map(goal => [goal.id,goal.title]));
-    return [...latest].sort((a,b) => b[1].data.date.localeCompare(a[1].data.date)).map(([id,record]) => ({
-      id, title:[record.data.title,record.data.date,record.authorName,goals.get(record.goalId)].filter(Boolean).join(' · ')
-    }));
+    if (currentRecord && currentRecord.linked!==false) {
+      const thread=byThread.get(selectedId);
+      if (thread) thread.eligible=true;
+      else byThread.set(selectedId,{id:selectedId,title:titleOf(currentRecord),stamp:'',eligible:true});
+    }
+
+    const activities=new Map();
+    for (const thread of byThread.values()) {
+      if (!thread.eligible || !thread.title) continue;
+      const key=window.JModel.activityTitleKey(thread.title), previous=activities.get(key);
+      // Conservar una continuidad explícita. Para una selección nueva, usar el avance más reciente.
+      if (!previous || thread.id===selectedId || (previous.id!==selectedId && thread.stamp>previous.stamp)) activities.set(key,thread);
+    }
+    return [...activities.values()].sort((a,b)=>a.title.localeCompare(b.title,'es-PE'))
+      .map(({id,title})=>({id,title}));
+  }
+
+  function changeGoal(share,goalId) {
+    const next={...share};
+    if ((share.goalId || '')!==(goalId || '')) {
+      delete next.threadId;
+      if (goalId) next.goalId=goalId;
+      else delete next.goalId;
+    }
+    return next;
   }
 
   function applyShare(record, share) {
@@ -109,6 +154,7 @@
       fill(select,items,value[key],empty,unknown);
       select.onchange = () => update(key,select.value);
       label.append(select); more.append(label);
+      return select;
     }
 
     async function choose() {
@@ -135,17 +181,50 @@
         'El equipo verá el título, el detalle, el tema, la fecha de revisión y la columna de esta tarjeta.';
       explain(message);
       try {
-        const team = await session.team(id,sourceId,kind);
+        const team = await session.team(id,id===originalTeamId?sourceId:'',kind);
         if (token !== generation || !host.isConnected) return;
         if (id === originalTeamId && ownRecord(team,index.userId,kind,sourceId)?.linked === false) {
           frozen = true;
           explain('Tu equipo conserva la versión anterior a tu salida. Tus cambios actuales son personales. Para compartirlos, guarda primero «Solo yo», vuelve a abrir el registro y elige este equipo.');
           return;
         }
-        field('Objetivo del equipo','goalId',team.goals,'Sin objetivo de equipo','Objetivo anterior');
+        const goalPicker=field('Objetivo del equipo','goalId',team.goals,'Sin objetivo de equipo','Objetivo anterior');
         if (activity) {
-          field('Continuar actividad del equipo','threadId',threads(team,sourceId,index.userId),
-            'Actividad independiente','Continuidad actual');
+          const select=field('Continuar actividad del equipo','threadId',[],'Actividad independiente','Continuidad actual');
+          async function showActivities() {
+            const goalId=value.goalId, current=++generation;
+            const live=()=>current===generation && host.isConnected && value?.teamId===id && value.goalId===goalId;
+            explain(message);
+            select.disabled=true;
+            if (!goalId) {
+              fill(select,[],value.threadId,'Selecciona un objetivo del equipo','Continuidad actual');
+              // Un enlace previo sin objetivo se puede conservar o retirar explícitamente.
+              if (value.threadId) {
+                fill(select,[],value.threadId,'Actividad independiente','Continuidad actual');
+                select.disabled=false;
+              }
+              return;
+            }
+            fill(select,[],value.threadId,'Cargando actividades…','Continuidad actual');
+            try {
+              const scoped=await session.goal(id,goalId);
+              if (!live()) return;
+              const choices=threads(scoped,sourceId,index.userId,goalId,value.threadId);
+              fill(select,choices,value.threadId,choices.length || value.threadId ? 'Actividad independiente' : 'Sin actividades para continuar','Continuidad actual');
+              select.disabled=!choices.length && !value.threadId;
+            } catch {
+              if (live()) {
+                fill(select,[],value.threadId,'Actividades no disponibles','Continuidad actual');
+                explain('No se pudieron cargar las actividades de este objetivo.',showActivities);
+              }
+            }
+          }
+          goalPicker.onchange=()=>{
+            value=changeGoal(value,goalPicker.value);
+            onChange({...value});
+            void showActivities();
+          };
+          await showActivities();
         } else {
           field('Responsable','assigneeId',team.members,'Sin asignar','Integrante anterior');
         }
@@ -207,5 +286,5 @@
     load();
   }
 
-  window.JShareFields = Object.freeze({createSession,bind,applyShare,threads,verifyRelease});
+  window.JShareFields = Object.freeze({createSession,bind,applyShare,changeGoal,threads,verifyRelease});
 })();

@@ -30,6 +30,8 @@
 .jw-day-head > span::first-letter { text-transform: uppercase; }
 .jw-day-head time { padding-left: 3px; font-variant-numeric: tabular-nums; }
 .jw-day-head small { display: block; color: var(--jw-muted); font-size: .6875rem; line-height: 1.35; font-variant-numeric: tabular-nums; }
+.jw-day-head .jw-vacation { color:#285875; font-weight:700; }
+.jw-lane[data-vacation] { background:rgba(229,240,248,.72); }
 .jw-plan-strip { border-top: 1px solid #d6e0e3; background: #fafbfc; }
 .jw-plan-caption { padding-block: 5px; line-height: 1.25; }
 .jw-plan-cell { min-width: 0; display: flex; align-items: stretch; border-right: 1px solid var(--jw-line); }

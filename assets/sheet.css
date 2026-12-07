@@ -238,10 +238,12 @@ html:has(dialog.jsheet[open]) { overflow: hidden; }
 .jsheet-confirm p { overflow-wrap: anywhere; }
 .jsheet-confirm button { background: #fff; border: 1px solid #d3dce0; }
 .jsheet-confirm button[data-act=discard] { color: #913429; border-color: #dfb7ad; }
-.jsheet-confirm[data-kind=remove] { border-left: 4px solid #a0352b; border-top-color: #dabbb5; background: #fff2ee; }
-.jsheet-confirm[data-kind=remove] h3 { color: #79261f; }
-.jsheet-confirm[data-kind=remove] button[data-act=discard] { color: #fff; background: #992f27; border-color: #7c201c; }
-.jsheet-confirm[data-kind=remove] button[data-act=discard]:hover { background: #7d211c; }
+.jsheet-confirm:is([data-kind=remove],[data-kind=discard]) { border-left: 4px solid #a0352b; border-top-color: #dabbb5; background: #fff2ee; }
+.jsheet-confirm:is([data-kind=remove],[data-kind=discard]) h3 { color: #79261f; }
+.jsheet-confirm:is([data-kind=remove],[data-kind=discard]) button[data-act=discard],
+.jsheet .mobile-draft-guard [data-drop-draft] { color: #fff; background: #992f27; border-color: #7c201c; }
+.jsheet-confirm:is([data-kind=remove],[data-kind=discard]) button[data-act=discard]:hover,
+.jsheet .mobile-draft-guard [data-drop-draft]:hover { background: #7d211c; }
 .jsheet-copy { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; border: none; }
 .jsheet[aria-busy=true] .jsheet-foot { opacity: .7; }
 @media (min-width: 851px) and (min-height: 550px) {
@@ -329,3 +331,24 @@ html:has(dialog.jsheet[open]) { overflow: hidden; }
 .jsheet-reuse-card .jw-event .jsheet-reuse-origin { padding-inline:6px 4px; }
 .jsheet-reuse-search { min-width:0; width:10rem; min-height:32px; border:1px solid #bfd0d4; border-radius:3px; padding:4px 7px; color:#183b49; font-size:.78rem; }
 .jsheet-reuse-card[hidden] { display:none; }
+.jsheet-reuse-days:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0; font-size:.72rem; }
+.jsheet-reuse-days > div { display:flex; gap:4px; min-width:0; max-width:100%; overflow-x:auto; padding:2px; }
+.jsheet-extra .jsheet-reuse-days button { flex:none; min-height:26px; padding:2px 7px; font-size:.72rem; }
+.jsheet-reuse-days small { color:var(--muted); }
+
+
+.jsheet-vacation-badge { margin-inline-start:5px; padding:2px 6px; border-radius:3px; background:#eef0fb; color:#48588c; font-size:.72rem; font-weight:650; white-space:nowrap; }
+.jsheet-vacations { max-width:640px; }
+.jsheet-vacations h3 { margin:0; font-size:.9rem; color:var(--navy); }
+.jsheet-vacation-help { margin:0 0 8px; color:var(--muted); font-size:.77rem; }
+.jsheet-vacation-list { display:grid; gap:5px; }
+.jsheet-vacation-row { display:flex; align-items:end; gap:8px; padding-bottom:4px; }
+.jsheet-vacation-row label { display:grid; gap:3px; min-width:0; }
+.jsheet-vacation-row input { box-sizing:border-box; min-width:0; max-width:100%; min-height:32px; padding:4px 6px; border:1px solid var(--line); border-radius:3px; background:white; color:var(--navy); font:inherit; }
+.jsheet-extra [data-vacation-remove] { color:#873932; }
+.jsheet-extra [data-vacation-add] { margin-top:3px; color:var(--teal-deep); border:1px solid #bfd0d4; background:#fff; }
+@media (max-width:560px) {
+  .jsheet-vacation-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:5px; }
+  .jsheet-vacation-row input { width:100%; }
+  .jsheet[data-mode] .jsheet-extra:has(.jsheet-vacations) { max-height:36dvh; }
+}

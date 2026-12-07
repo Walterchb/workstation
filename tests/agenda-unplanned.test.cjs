@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function openAgenda(space,editable=true) {
+function openAgenda(space,editable=true,overrides={}) {
   const date = '2026-05-11';
   const env = {document:{addEventListener() {}}, Intl, Date};
   env.window = env;
@@ -25,7 +25,7 @@ function openAgenda(space,editable=true) {
     entry('con-hora',{segments:[{start:'09:00',end:'09:15'},{start:'11:00',end:'11:30'}]}),
     entry('sin-hora',{goalId:'b',status:'En proceso',done:true}),entry('tarea-planificada',{origin:'Planificada',status:'Culminado'}),
     entry('almuerzo',{kind:'space',goalId:''}),entry('dia-siguiente',{date:'2026-05-12'})
-  ]};
+  ],...overrides};
   const ctx = {date,state,space,canEdit:()=>editable,user:{id:'uno'},icon:()=>'',render:()=>env.JAgenda.render(el,{...ctx})};
   ctx.render();
   const modeHost = {querySelector:()=>({}),querySelectorAll:()=>[]};
@@ -144,4 +144,23 @@ test('la ficha personal muestra el tramo elegido, los demás tramos, el total y 
   assert.match(locked,/<input[^>]*data-jd-field="done"[^>]*disabled/);
   assert.match(locked,/<button[^>]*data-edit-this disabled/);
   assert.doesNotMatch(locked,/Tramos registrados/);
+});
+
+test('Horario y Lista distinguen vacaciones sin tareas y conservan registros y dedicación si los hay',()=>{
+  const vacations=[{id:'descanso',from:'2026-05-09',to:'2026-05-11'}];
+  const empty=openAgenda(undefined,true,{tasks:[],vacations});
+  const occupied=openAgenda(undefined,true,{vacations});
+  const group=openAgenda({id:'mesa'},true,{tasks:[],vacations});
+  for (const mode of ['calendar','list']) {
+    empty.mode(mode);occupied.mode(mode);group.mode(mode);
+    assert.match(empty.html(),/data-jd-vacation[^>]*><strong>Vacaciones/);
+    assert.match(empty.html(),/9.*may.*2026 – 11.*may.*2026/);
+    assert.match(empty.html(),/>0 registros</);
+    assert.doesNotMatch(empty.html(),/Aún no hay|Inicio de jornada|data-jd-scale|Cumplimiento del plan/);
+    assert.match(empty.html(),/data-edit-day/);
+    assert.match(occupied.html(),/>Vacaciones</);
+    assert.match(occupied.html(),/>45 min</);
+    assert.match(occupied.html(),/>4 registros</);
+    assert.doesNotMatch(group.html(),/Vacaciones|data-jd-vacation/);
+  }
 });

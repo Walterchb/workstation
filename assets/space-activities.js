@@ -63,6 +63,20 @@
       openSharedRecord:id=>window.JWorkgroups.openRecord(ctx,team.id,id),
       render:()=>{const now=rangeFor(ctx); if (view.range.from===now.from && view.range.to===now.to) drawAgenda(view);else ctx.render();}});
   }
+  function revealSearchResult(view,id) {
+    if (agenda!==view || !view.host.isConnected || view.ctx.isCurrentPage?.()===false || !active(view.ctx)) return;
+    if (!window.JAgenda.revealSearchTask(id,view.body)) view.ctx.toast('La actividad ya no está disponible en esta jornada del equipo.');
+  }
+
+  function openSearchTask(id,day,ctx) {
+    memberId='';
+    window.JAgenda.openSearchDay(day,ctx);
+    const view=agenda;
+    if (!view || view.ctx.space.id!==ctx.space.id || view.ctx.date!==day) return;
+    if (view.team) revealSearchResult(view,id);
+    else view.searchRecordId=id;
+  }
+
   async function renderAgenda(el,ctx) {
     const range=rangeFor(ctx), id=ctx.space.id;
     const key=JSON.stringify([ctx.user?.id,id,range.from,range.to]);
@@ -81,6 +95,7 @@
       const names=new Map(view.people);
       view.tasks=records.map(row=>asTask(row,names));
       drawAgenda(view);
+      if (view.searchRecordId) revealSearchResult(view,view.searchRecordId);
       window.dispatchEvent(new Event('workance:calendar-markers'));
     } catch(err) {
       if (agenda===view && view.host.isConnected && active(ctx)) {
@@ -600,7 +615,7 @@
     view.ctx.render();
   }
   window.addEventListener?.('workance:space-data-changed',invalidate);
-  window.JSpaceActivities=Object.freeze({renderAgenda,renderGoals,useGoalInPersonal,shareGoal,historyRows,applyHistory,shareStatus,
+  window.JSpaceActivities=Object.freeze({renderAgenda,openSearchTask,renderGoals,useGoalInPersonal,shareGoal,historyRows,applyHistory,shareStatus,
     prefetchAgenda:ctx=>ctx.space?.id && active(ctx) ? readAgendaWeek(ctx) : Promise.resolve(),
     visibleTasks:id=>agenda?.ctx.space.id===id ? agenda.tasks : [],reset});
 })();

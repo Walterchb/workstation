@@ -211,6 +211,12 @@
     window.JAgenda.openTaskDetail(id,getContext());
   }
 
+  function openTeamSearchTask(id,day) {
+    if (!model.isDate(day)) return window.JWorkgroups.openRecord(getContext(),currentSpace().id,id);
+    view='agenda';
+    window.JSpaceActivities.openSearchTask(id,day,getContext());
+  }
+
   function openSearchNote(id) {
     if(!state.notes?.some(note=>note.id===id)){notify('La nota ya no está disponible.');return;}
     navigate('notes');
@@ -278,7 +284,7 @@
   function getContext() {
     const day=date, page=view, space=currentSpace(), version=window.JSpaces.version(), user=session?.user;
     const isCurrentSpace=()=>space.id===currentSpace().id && version===window.JSpaces.version() && user===session?.user && session?.mode==='cloud';
-    return {state,user,date:day,space,isCurrentSpace,isCurrentPage:()=>isCurrentSpace() && view===page && date===day,canEdit:()=>isCurrentSpace() && mobileEdit.canEdit(),setDate,mutate:change=>isCurrentSpace()?mutate(change):Promise.resolve(false),refreshPersonal,toast:notify,render,icon,navigate,openSearch,openSearchTask:space.id?id=>window.JWorkgroups.openRecord(getContext(),space.id,id):openSearchTask,
+    return {state,user,date:day,space,isCurrentSpace,isCurrentPage:()=>isCurrentSpace() && view===page && date===day,canEdit:()=>isCurrentSpace() && mobileEdit.canEdit(),setDate,mutate:change=>isCurrentSpace()?mutate(change):Promise.resolve(false),refreshPersonal,toast:notify,render,icon,navigate,openSearch,openSearchTask:space.id?(id,day)=>isCurrentSpace() && openTeamSearchTask(id,day):openSearchTask,
       requestLinkEdit:resume=>{
         if (!isCurrentSpace() || mobileEdit.canEdit()) return;
         mobileEdit.toggle(()=>{
@@ -295,7 +301,13 @@
           root.querySelector('[data-goal="'+CSS.escape(record.goalId)+'"]') || root.querySelector('[data-goals-back],[data-goal-category]');
         window.JSheet.open({...getContext(),date:record.date},{taskId:id,mode:'full',returnFocus});
       },
-      openCalendarEvent:space.id?id=>window.JSpaceOrganizer.openEvent(id,getContext()):openCalendarEvent,openChatSource,askChat,
+      openCalendarEvent:space.id?(id,day)=>{
+        if (!isCurrentSpace()) return;
+        if (model.isDate(day)) {
+          date=day;calendarMonth=day.slice(0,7);navigate('calendar');
+        }
+        return window.JSpaceOrganizer.openEvent(id,getContext());
+      }:openCalendarEvent,openChatSource,askChat,
       updateTaskField:(id,field,value)=>updateTaskField(day,id,field,value),
       updateTaskFieldForDate:updateTaskField,
       openTask:(id=null,defaults={})=>{
@@ -335,7 +347,7 @@
     let short=fmt(date,{day:'numeric',month:'short'});
     let long=fmt(date,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
     if(week) {
-      const days=window.JWeek.days({tasks:visibleTasks()},date);
+      const days=window.JWeek.days(hasTeam()?{tasks:visibleTasks()}:state,date);
       const start=days[0], end=days[days.length-1];
       const sameMonth=start.slice(0,7)===end.slice(0,7);
       const first=fmt(start,sameMonth?{day:'numeric'}:{day:'numeric',month:'short'});

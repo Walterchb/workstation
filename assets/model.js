@@ -82,6 +82,47 @@
     return { version: 1, goals: [], tasks: [] };
   }
 
+  function validateVacations(periods) {
+    requireValue(Array.isArray(periods), 'Revisa los períodos de vacaciones.');
+    const ids = new Set();
+    for (const period of periods) {
+      validateIdentity(period, ids, 'período de vacaciones');
+      requireValue(isDate(period.from) && isDate(period.to), 'Selecciona fechas válidas para las vacaciones.');
+      requireValue(period.from <= period.to, 'El fin de las vacaciones debe ser igual o posterior al inicio.');
+    }
+    const sorted = periods.slice().sort((a,b) => a.from.localeCompare(b.from));
+    for (let i = 1; i < sorted.length; i++) {
+      requireValue(sorted[i-1].to < sorted[i].from, 'Ya hay un período de vacaciones que incluye alguna de estas fechas.');
+    }
+    return sorted;
+  }
+
+  function vacationAt(state, date) {
+    return state.vacations?.find(period => period.from <= date && date <= period.to) || null;
+  }
+
+  // La hoja modifica su propio borrador. Al guardar, conserva las vacaciones ajenas a ese cambio.
+  function applyVacationChanges(state, baseline, proposed) {
+    const asMap = periods => new Map(periods.map(period => [period.id, period]));
+    const original = asMap(baseline), draft = asMap(validateVacations(proposed)), current = asMap(state.vacations || []);
+    const same = (a,b) => a?.from === b?.from && a?.to === b?.to;
+    let changed = false;
+    for (const key of new Set([...original.keys(), ...draft.keys()])) {
+      const before = original.get(key), next = draft.get(key), live = current.get(key);
+      if (same(before,next) || same(live,next)) continue;
+      requireValue(same(live,before), 'El período de vacaciones cambió desde que abriste la hoja. Vuelve a abrirla para revisar las fechas.');
+      if (next) current.set(key, {...live, ...next});
+      else current.delete(key);
+      changed = true;
+    }
+    if (changed) {
+      const periods = validateVacations([...current.values()]);
+      if (periods.length) state.vacations = periods;
+      else delete state.vacations;
+    }
+    return changed;
+  }
+
   function categoryList(state) {
     if (state?.categories !== undefined) {
       requireValue(Array.isArray(state.categories), 'El catálogo de categorías no es válido.');
@@ -424,6 +465,7 @@
   function validate(state) {
     requireValue(isRecord(state) && state.version === 1 && Array.isArray(state.goals) && Array.isArray(state.tasks),
       'El formato de la agenda no es válido.');
+    if (state.vacations !== undefined) validateVacations(state.vacations);
     if (state.notes !== undefined) validateNotes(state.notes);
     if (state.team !== undefined) globalThis.JTeamModel.validate(state);
     if (state.calendars !== undefined || state.events !== undefined || state.eventCategories !== undefined) globalThis.JCalendarModel.validate(state);
@@ -509,6 +551,7 @@
 
   globalThis.JModel = {
     id, today, timeNow, isDate, shiftDate, formatDate, minutes, duration, empty, task, setMeeting, validate, reusableActivities, reuseActivities,
+    vacationAt, applyVacationChanges,
     activityTitleKey, goalActivityRecords, renameGoalActivity, goalNameKey, checkGoalName, teamGoalMatch, useTeamGoal, linkedActivities, hasTeamActivityLink, linkTeamActivity, removeTeamActivityLink,
     profileLimits, validProfilePhoto, profileIdentity, hasProfileIdentity, saveProfile, noteLanes, noteLimits,
     categoryList, categoryOptions, defaultCategory, categoryForNewTask, saveCategory, setCategoryArchived,

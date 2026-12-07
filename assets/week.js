@@ -17,7 +17,7 @@
   function days(state,date) {
     const {start} = range(date);
     const occupied = new Set(state.tasks.map(task=>task.date));
-    return Array.from({length:7},(_,i)=>model.shiftDate(start,i)).filter((day,i)=>i<5 || occupied.has(day));
+    return Array.from({length:7},(_,i)=>model.shiftDate(start,i)).filter((day,i)=>i<5 || occupied.has(day) || model.vacationAt(state,day));
   }
 
   function hour(value) {
@@ -62,14 +62,15 @@
 
   function gather(ctx) {
     const week = range(ctx.date);
-    const visible = days(ctx.state,ctx.date);
+    const team = Boolean(ctx.space?.id);
+    const visible = days(team ? {tasks:ctx.state.tasks} : ctx.state,ctx.date);
     const goals = new Map(ctx.state.goals.map(g=>[g.id,g]));
     const grouped = new Map(visible.map(day=>[day,[]]));
     for (const task of ctx.visibleWeekTasks || ctx.state.tasks) grouped.get(task.date)?.push(task);
     const columns = visible.map(date=>{
       const tasks = grouped.get(date);
       return {
-        date,tasks,
+        date,tasks,vacation:!team && model.vacationAt(ctx.state,date),
         unplaced:tasks.filter(t=>!t.segments.length),
         minutes:tasks.reduce((sum,t)=>sum+model.minutes(t),0)
       };
@@ -101,11 +102,14 @@
     const spaces = day.tasks.length-activities;
     const meta = totalTime(day.minutes) + ' h · ' + activities + (activities===1 ? ' actividad' : ' actividades') +
       (spaces ? ' · ' + spaces + (spaces===1 ? ' espacio' : ' espacios') : '');
+    const holiday = day.vacation ? ' · Vacaciones' : '';
+    const totals = !day.vacation || day.tasks.length ? '<small>' + esc(meta) + '</small>' : '';
     return '<button class="jw-day-head" type="button" data-week-day="' + day.date + '" ' +
-      'aria-label="Abrir jornada del ' + esc(full) + '" title="' + esc(full + ' · ' + meta) + '"' +
+      'aria-label="Abrir jornada del ' + esc(full + holiday) + '" title="' + esc(full + holiday + ' · ' + meta) + '"' +
       (now ? ' aria-current="date"' : '') + (day.date===ctx.date ? ' data-selected' : '') + '>' +
       '<span>' + esc(model.formatDate(day.date,{weekday:'long'})) + ' <time datetime="' + day.date + '">' +
-      esc(model.formatDate(day.date,{day:'2-digit',month:'2-digit'})) + '</time></span><small>' + esc(meta) + '</small></button>';
+      esc(model.formatDate(day.date,{day:'2-digit',month:'2-digit'})) + '</time></span>' +
+      (day.vacation ? '<small class="jw-vacation">Vacaciones</small>' : '') + totals + '</button>';
   }
 
   function nameMarkup(task) {
@@ -243,11 +247,11 @@
         '" style="top:' + y + 'px">' + hour(minute) + '</span>');
       if (minute<high) lines.push('<i style="top:' + y + 'px"></i>');
     }
-    const noItems = !columns.some(day=>day.tasks.length);
+    const showEmpty = !columns.some(day=>day.tasks.length) && (ctx.filtered || !columns.some(day=>day.vacation));
     mount.innerHTML = '<section class="jw-week" aria-label="Calendario laboral semanal" data-week-start="' + week.start +
       '" data-week-end="' + week.end + '" style="--jw-days:' + columns.length + ';--jw-height:' + scale.total + 'px">' +
       totals(columns) +
-      (noItems ? '<p class="jw-empty">' + (ctx.filtered ? 'Ninguna actividad coincide con los filtros de esta semana.' : 'Esta semana aún no tiene actividades.') + '</p>' : '') +
+      (showEmpty ? '<p class="jw-empty">' + (ctx.filtered ? 'Ninguna actividad coincide con los filtros de esta semana.' : 'Esta semana aún no tiene actividades.') + '</p>' : '') +
       '<div class="jw-frame"><div class="jw-head-scroll"><div class="jw-day-heads"><span class="jw-corner">Hora</span>' +
         columns.map(day=>dayHead(day,ctx)).join('') + '</div></div>' +
       '<div class="jw-scroller" tabindex="0" role="region" aria-label="Calendario de lunes a ' +
@@ -255,7 +259,7 @@
         '<div class="jw-board" data-start-minute="' + low + '" data-end-minute="' + high +
         '" data-hour-heights="' + scale.heights.join(',') + '" data-pixels-per-hour="' + baseHour +
         '"><div class="jw-rules" aria-hidden="true">' + lines.join('') + '</div><div class="jw-ruler" aria-hidden="true">' + ticks.join('') + '</div>' +
-        columns.map(day=>'<div class="jw-lane" data-date="' + day.date + '"><ol aria-label="Tramos, ' + esc(civilLabel(day.date)) + '">' +
+        columns.map(day=>'<div class="jw-lane" data-date="' + day.date + '"' + (day.vacation ? ' data-vacation' : '') + '><ol aria-label="Tramos, ' + esc(civilLabel(day.date)) + '">' +
           day.entries.map(entry=>slot(entry,day.date,scale,ctx)).join('') + '</ol></div>').join('') +
       '</div>' + planRows(columns,goals,ctx) + '</div></div></div>' + legend(columns,goals,ctx) + '</section>';
 

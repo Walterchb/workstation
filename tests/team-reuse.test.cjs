@@ -100,3 +100,24 @@ test('continuar crea una fila nueva validable, asigna solo vínculos de objetivo
   const noGoal = JSheetModel.continueTeamRecord(state,date,team,{...record,threadId:null,goalId:null});
   assert.deepEqual(noGoal.share,{teamId:team,threadId:record.id});
 });
+
+test('buscar en Mi historial encuentra jornadas anteriores por título, contexto, comentario y fecha desde una sola cuenta',()=>{
+  const rows=[
+    {id:'uno',title:'Revisión de emisión',date:'2025-12-30',context:'Respuesta del área legal',comment:'Versión aprobada'},
+    {id:'dos',title:'Otro',date:'2025-12-30',context:'',comment:'La emisión quedó aprobada'},
+    {id:'tres',title:'Entrega',date:'2026-01-02',context:'Emisión de bonos',comment:'Aprobada'},
+    {id:'hoy',title:'Emisión aprobada',date:'2026-01-03'},
+    {id:'futuro',title:'Emisión aprobada',date:'2026-01-04'}
+  ];
+  const original=JSON.stringify(rows), index=JSheetModel.personalReuseIndex(rows,'2026-01-03');
+  const find=query=>JSheetModel.searchReuseIndex(index,query);
+  const response=find('  EMISION aprobada ');
+  assert.deepEqual([...response.ids],['uno','dos','tres']);
+  assert.deepEqual([...response.dates],[['2025-12-30',2],['2026-01-02',1]]);
+  assert.deepEqual([...find('legal version').ids],['uno']);
+  assert.deepEqual([...find('2/1/2026').ids],['tres']);
+  assert.deepEqual([...find('02/01/2026').ids],['tres']);
+  assert.equal(find('  ').dates.size,0);
+  assert.equal(find('inexistente').ids.size,0);
+  assert.equal(JSON.stringify(rows),original);
+});

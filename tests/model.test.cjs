@@ -106,3 +106,51 @@ test('Reutilizar copia las filas seleccionadas en su orden, una vez y sin altera
   assert.equal(model.reuseActivities(state,next,first.date,new Set([alreadyHere.id])),0);
   assert.doesNotThrow(()=>model.validate(state));
 });
+
+test('Las vacaciones abarcan días civiles inclusivos sin crear actividades ni sumar dedicación',()=>{
+  const row=activity([session('08:30','09:00')],{date:'2028-02-29'}), state=agenda(row);
+  assert.equal(model.vacationAt(state,'2028-02-29'),null);
+  const first={id:'primero',from:'2028-02-26',to:'2028-03-01'}, single={id:'día',from:'2028-03-02',to:'2028-03-02'};
+  model.applyVacationChanges(state,[],[single,first]);
+  assert.deepEqual(state.vacations,[first,single]);
+  assert.deepEqual(state.tasks,[row]);assert.equal(model.minutes(row),30);
+  for (const date of ['2028-02-26','2028-02-27','2028-02-29','2028-03-01'])
+    assert.equal(model.vacationAt(state,date).id,first.id);
+  assert.equal(model.vacationAt(state,'2028-03-02').id,single.id);
+  assert.equal(model.vacationAt(state,'2028-02-25'),null);
+  assert.equal(model.vacationAt(state,'2028-03-03'),null);
+  assert.doesNotThrow(()=>model.validate(state));
+  for(const range of [{from:'2028-03-02',to:'2028-03-03'}, {from:'2028-03-03',to:'2028-03-01'},
+    {from:'2028-02-30',to:'2028-03-02'}, {from:'',to:''}]) {
+    assert.throws(()=>model.applyVacationChanges(state,state.vacations,[first,single,{id:'nuevo',...range}]),/vacaciones|período/);
+    assert.deepEqual(state.vacations,[first,single]);
+  }
+  assert.throws(()=>model.validate({...state,vacations:[first,first]}),/duplicado/);
+  assert.throws(()=>model.validate({...state,vacations:[first,{...first,id:'otra'}]}),/incluye/);
+  model.applyVacationChanges(state,state.vacations,[{...first,to:'2028-02-29'},single]);
+  assert.equal(model.vacationAt(state,'2028-02-29').id,first.id);
+  assert.equal(model.vacationAt(state,'2028-03-01'),null);
+  model.applyVacationChanges(state,state.vacations,[]);
+  assert.deepEqual(state,agenda(row));
+});
+
+test('Se fusionan cambios independientes y las vacaciones quedan intactas si hay conflictos',()=>{
+  const state=agenda();
+  const feb={id:'feb',from:'2027-02-01',to:'2027-02-03'};
+  const mar={id:'mar',from:'2027-03-01',to:'2027-03-02'};
+  const apr={id:'abr',from:'2027-04-01',to:'2027-04-02'};
+  model.applyVacationChanges(state,[],[feb]);
+  const base=structuredClone(state.vacations);
+  model.applyVacationChanges(state,base,[feb,apr]);
+  assert.equal(model.applyVacationChanges(state,base,[mar]),true);
+  assert.deepEqual(state.vacations,[mar,apr]);
+  assert.equal(model.applyVacationChanges(state,base,[mar]),false);
+  assert.throws(()=>model.applyVacationChanges(state,[mar],[{...mar,to:apr.from}]),/incluye/);
+  assert.deepEqual(state.vacations,[mar,apr]);
+  const previous=structuredClone(state.vacations);
+  const extended={...apr,to:'2027-04-07'};
+  model.applyVacationChanges(state,previous,[mar,extended]);
+  assert.throws(()=>model.applyVacationChanges(state,previous,[]),/cambió/);
+  assert.deepEqual(state.vacations,[mar,extended]);
+  assert.equal(model.applyVacationChanges(state,previous,previous),false);
+});

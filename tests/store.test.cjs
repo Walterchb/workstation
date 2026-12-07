@@ -495,3 +495,22 @@ test('Los enlaces invite emitidos directamente por Auth aplican la contraseña a
   assert.deepEqual(calls,['GET /auth/v1/user','PUT /auth/v1/user','POST /rest/v1/rpc/jornada_leer']);
   assert.equal(app.location.hash,'#equipos');
 });
+
+test('Las vacaciones se guardan en la cuenta y se recuperan en otro dispositivo sin generar filas',async()=>{
+  const api=service(), desktop=openTab(api.fetch),phone=openTab(api.fetch);
+  const {state}=await desktop.store.signIn('ana','pass');
+  const row=desktop.model.task({date:'2026-12-31',title:'Entrega',segments:[{start:'08:00',end:'08:30'}]});
+  state.tasks.push(row);
+  const period={id:desktop.model.id(),from:'2026-12-30',to:'2027-01-03'};
+  desktop.model.applyVacationChanges(state,[],[period]);
+  await desktop.store.save(state);
+  const fromPhone=(await phone.store.signIn('ana','pass')).state;
+  assert.deepEqual(copy(phone.model.vacationAt(fromPhone,'2027-01-01')),copy(period));
+  assert.deepEqual(copy(fromPhone.tasks),[copy(row)]);
+  assert.equal((await openTab(api.fetch).store.signIn('otra','pass')).state.vacations,undefined);
+  phone.model.applyVacationChanges(fromPhone,fromPhone.vacations,[]);
+  await phone.store.save(fromPhone);
+  const refreshed=(await openTab(api.fetch).store.signIn('ana','pass')).state;
+  assert.equal(refreshed.vacations,undefined);
+  assert.deepEqual(copy(refreshed.tasks),[copy(row)]);
+});

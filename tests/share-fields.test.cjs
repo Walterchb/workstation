@@ -50,19 +50,33 @@ test('La validación admite agendas previas y distingue espacios, responsables y
   assert.doesNotThrow(() => JModel.validate(state));
 });
 
-test('Continuar distingue aportes homónimos y sugiere el último movimiento de cada vínculo', () => {
-  const record = (id,sourceId,authorId,threadId,date) => ({
-    id,sourceId,authorId,authorName:authorId,threadId,kind:'activity',goalId:'g',data:{title:'Cierre',date}
-  });
-  const team = {goals:[{id:'g',title:'Objetivo común'}],records:[
-    record('1','s','ana','first','2026-11-23'), record('2','s','luis','second','2026-11-24'),
-    record('3','new','diana','second','2026-11-25'), record('4','x','ana','third','2026-11-23'),
-    {...record('5','n','luis','n','2026-11-25'),kind:'note'}
+test('Continuar muestra títulos únicos del objetivo elegido y preserva la identidad de un enlace existente', () => {
+  const row=(id,threadId,date,patch={})=>({id,sourceId:'source-'+id,authorId:'ana',kind:'activity',goalId:'g',
+    threadId,data:{title:'Cerrar   informe',date,segments:[]},...patch});
+  const team={records:[
+    row('r1','first','2026-11-22',{sourceId:'self'}),
+    row('r2','second','2026-11-23',{sourceId:'self',authorId:'luis'}),
+    row('r3','third','2026-11-24',{data:{title:' CERRAR INFORME ',date:'2026-11-24'}}),
+    row('r4','hidden','2026-11-27',{linked:false}),
+    row('r5','other','2026-11-28',{goalId:'otro'}),
+    row('r6','space','2026-11-29',{data:{kind:'space',title:'Almuerzo',date:'2026-11-29'}}),
+    row('r7','note','2026-11-29',{kind:'note'}),
+    row('r8','renamed','2026-11-20',{data:{title:'Nombre anterior',date:'2026-11-20'}}),
+    row('r9','renamed','2026-11-21',{data:{title:'Entrega',date:'2026-11-21'}}),
+    row('r10','mine-only','2026-11-24',{sourceId:'self',data:{title:'La propia fila',date:'2026-11-24'}})
   ]};
-  assert.deepEqual(JShareFields.threads(team,'s','ana'),[
-    {id:'second',title:'Cierre · 2026-11-25 · diana · Objetivo común'},
-    {id:'third',title:'Cierre · 2026-11-23 · ana · Objetivo común'}
+  assert.deepEqual(JShareFields.threads(team,'self','ana','g'),[
+    {id:'third',title:'CERRAR INFORME'},{id:'renamed',title:'Entrega'}
   ]);
+  assert.equal(JShareFields.threads(team,'self','ana','g','second')[0].id,'second');
+  team.records.push(row('edited','second','2026-11-30',{sourceId:'self',data:{title:'Título personal de esta fila',date:'2026-11-30'}}));
+  assert.deepEqual(JShareFields.threads(team,'self','ana','g','second')[0],{id:'second',title:'Cerrar informe'});
+  assert.equal(JShareFields.threads(team,'self','ana','g','first')[0].id,'first');
+  assert.deepEqual(JShareFields.threads(team,'self','ana','otro'),[{id:'other',title:'Cerrar informe'}]);
+  assert.deepEqual(JShareFields.threads(team,'self','ana',''),[]);
+  assert.deepEqual(JShareFields.changeGoal(share,share.goalId),share);
+  assert.deepEqual(JShareFields.changeGoal(share,'nuevo'),{teamId:share.teamId,goalId:'nuevo'});
+  assert.deepEqual(JShareFields.changeGoal(share,''),{teamId:share.teamId});
 });
 
 test('Las lecturas se comparten dentro de un editor y un fallo permite reintentar', async () => {
@@ -70,7 +84,10 @@ test('Las lecturas se comparten dentro de un editor y un fallo permite reintenta
   const index = {userId:'me',teams:[]};
   window.JCollab = {
     async loadIndex(){calls++; return index;},
-    async readView(id,action){assert.equal(action,'threads');calls++; if(fail) throw Error('Sin conexión'); return {id};}
+    async readView(id,action,args){
+      assert.equal(action,args.goalId ? 'goals' : 'meta');
+      calls++; if(fail) throw Error('Sin conexión'); return {id};
+    }
   };
   const session = JShareFields.createSession();
   const indices = await Promise.all([session.index(),session.index()]);
@@ -81,6 +98,11 @@ test('Las lecturas se comparten dentro de un editor y un fallo permite reintenta
   assert.deepEqual(await session.team('t'), {id:'t'});
   assert.deepEqual(await session.team('t'), {id:'t'});
   assert.equal(calls,3);
+  const goalReads=await Promise.all([session.goal('t','g'),session.goal('t','g')]);
+  assert.deepEqual(goalReads,[{id:'t'},{id:'t'}]);
+  assert.equal(calls,4);
+  await session.goal('t','another'); await session.goal('other','g');
+  assert.equal(calls,6);
 });
 
 test('Retirar, reasignar o borrar protege actualizaciones de compañeros sin confundir IDs de origen entre autores', async () => {
@@ -105,7 +127,7 @@ test('Retirar, reasignar o borrar protege actualizaciones de compañeros sin con
   await JShareFields.verifyRelease([original],[],'activity',session);
 });
 
-test('El selector confirma la retirada, mantiene el borrador al cancelar y guarda solo el equipo elegido', async () => {
+function mockFields(t) {
   class Element {
     constructor(){this.children=[]; this.dataset={}; this.classList={add(){}}; this.isConnected=true;}
     replaceChildren(...children){this.children=children;}
@@ -120,33 +142,65 @@ test('El selector confirma la retirada, mantiene el borrador al cancelar y guard
   global.Option = class {constructor(title,id){this.title=title; this.value=id;}};
   const teamInput = new Element(), options = new Element(), help = new Element(), host = new Element();
   host.querySelector = selector => ({'[data-wshare-team]':teamInput,'.wshare-more':options,'.wshare-help':help})[selector];
+  t.after(()=>Object.assign(global,originalGlobals));
+  return {teamInput,options,help,host};
+}
+
+test('El selector confirma la retirada, mantiene el borrador al cancelar y guarda solo el equipo elegido', async t => {
+  const {teamInput,help,host}=mockFields(t);
   const updates = [], changes = [];
   const session = {async index(){return {userId:'u',teams:[{id:'a',name:'Finanzas'},{id:'b',name:'Control'}]};},
     async team(id){return {id,goals:[],members:[],records:[
       {kind:'activity',id:'r',sourceId:'s',authorId:'u',data:{title:'T',date:'2026-12-01'},updates}]};}};
   session.record=session.team;
-  try {
-    JShareFields.bind(host,{kind:'activity',sourceId:'s',share:{teamId:'a',goalId:'g'},originalTeamId:'a',
-      onChange:val=>changes.push(val),session});
-    await new Promise(setImmediate);
-    assert.equal(teamInput.value,'a');
-    teamInput.value=''; await teamInput.onchange();
-    assert.equal(teamInput.value,'a');
-    assert.equal(changes.length,0);
-    help.children.find(el=>el?.dataset?.wshareAction==='cancel').onclick();
-    await new Promise(setImmediate);
-    assert.equal(teamInput.value,'a');
-    teamInput.value='b'; await teamInput.onchange();
-    help.children.find(el=>el?.dataset?.wshareAction==='confirm').onclick();
-    await new Promise(setImmediate);
-    assert.deepEqual(changes,[{teamId:'b'}]);
-    teamInput.value='a'; await teamInput.onchange(); await new Promise(setImmediate);
-    updates.push({authorId:'v'});
-    teamInput.value=''; await teamInput.onchange();
-    assert.match(help.textContent,/actualizaciones firmadas/);
-    assert.equal(teamInput.value,'a');
-    assert.deepEqual(changes.at(-1),{teamId:'a'});
-  } finally {
-    Object.assign(global,originalGlobals);
-  }
+  session.goal=async()=>({records:[]});
+  JShareFields.bind(host,{kind:'activity',sourceId:'s',share:{teamId:'a',goalId:'g'},originalTeamId:'a',
+    onChange:val=>changes.push(val),session});
+  await new Promise(setImmediate);
+  assert.equal(teamInput.value,'a');
+  teamInput.value=''; await teamInput.onchange();
+  assert.equal(teamInput.value,'a');
+  assert.equal(changes.length,0);
+  help.children.find(el=>el?.dataset?.wshareAction==='cancel').onclick();
+  await new Promise(setImmediate);
+  assert.equal(teamInput.value,'a');
+  teamInput.value='b'; await teamInput.onchange();
+  help.children.find(el=>el?.dataset?.wshareAction==='confirm').onclick();
+  await new Promise(setImmediate);
+  assert.deepEqual(changes,[{teamId:'b'}]);
+  teamInput.value='a'; await teamInput.onchange(); await new Promise(setImmediate);
+  updates.push({authorId:'v'});
+  teamInput.value=''; await teamInput.onchange();
+  assert.match(help.textContent,/actualizaciones firmadas/);
+  assert.equal(teamInput.value,'a');
+  assert.deepEqual(changes.at(-1),{teamId:'a'});
+});
+
+test('el objetivo controla Continuar y una lectura tardía no mezcla actividades al cambiar de objetivo', async t=>{
+  const {options,host}=mockFields(t);
+  const wait=()=>new Promise(setImmediate);
+  const goals=[{id:'a',title:'Informe'},{id:'b',title:'Emisión'}];
+  const reads=[],changes=[];
+  const session={async index(){return {userId:'u',teams:[{id:'t',name:'Equipo'}]};},
+    async team(){return {id:'t',goals,records:[]};},
+    goal(id,goalId){return new Promise(resolve=>reads.push({id,goalId,resolve}));}};
+  JShareFields.bind(host,{kind:'activity',sourceId:'personal',share:{teamId:'t'},session,onChange:v=>changes.push(v)});
+  await wait();
+  const [goal,activity]=options.children.map(label=>label.children.at(-1));
+  assert.equal(activity.disabled,true);assert.equal(reads.length,0);
+  goal.value='a';goal.onchange();
+  goal.value='b';goal.onchange();
+  assert.deepEqual(reads.map(r=>r.goalId),['a','b']);
+  const row=(id,goalId,title)=>({id,threadId:id,goalId,kind:'activity',data:{title,date:'2026-11-25'}});
+  reads[1].resolve({records:[row('b1','b','Validar contrato'),row('b2','b','Validar contrato')]});
+  await wait();
+  assert.deepEqual(activity.children.map(o=>o.title),['Actividad independiente','Validar contrato']);
+  activity.value='b2';activity.onchange();
+  reads[0].resolve({records:[row('a1','a','Auditoría')]});await wait();
+  assert.deepEqual(activity.children.map(o=>o.title),['Actividad independiente','Validar contrato']);
+  assert.deepEqual(changes.at(-1),{teamId:'t',goalId:'b',threadId:'b2'});
+  goal.value='a';goal.onchange();
+  assert.deepEqual(changes.at(-1),{teamId:'t',goalId:'a'});assert.equal(activity.disabled,true);
+  goal.value='';goal.onchange();
+  assert.deepEqual(changes.at(-1),{teamId:'t'});assert.equal(activity.disabled,true);
 });

@@ -44,9 +44,9 @@
         try {
           const [result,cal]=await Promise.all([window.JCollab.readView(id,'search',{query:q}),window.JStore.calendarSpaceRequest('search',{teamId:id,q,limit:12})]);
           if(!box.open || ticket!==sequence || !ctx.isCurrentSpace())return;
-          rows=[...result.records.map(r=>({id:r.id,title:r.data.title,kind:r.kind==='note'?'Nota':'Actividad',detail:[r.data.date,r.authorName].filter(Boolean).join(' · ')})),
+          rows=[...result.records.map(r=>({id:r.id,title:r.data.title,date:r.data.date,kind:r.kind==='note'?'Nota':'Actividad',detail:[r.data.date,r.authorName].filter(Boolean).join(' · ')})),
             ...result.goals.map(g=>({id:g.id,title:g.title,kind:'Objetivo'})),
-            ...cal.events.map(e=>({id:e.id,title:e.title,kind:e.kind==='meeting'?'Reunión':'Evento',detail:e.startDate}))];
+            ...cal.events.map(e=>({id:e.id,title:e.title,date:e.startDate,kind:e.kind==='meeting'?'Reunión':'Evento',detail:e.startDate}))];
           status.textContent=rows.length?'Resultados del equipo':'Sin coincidencias.';
           list.innerHTML=rows.map((row,i)=>{
             const symbol=row.kind==='Nota'?'file-text':row.kind==='Objetivo'?'target':row.kind==='Actividad'?'list':'calendar-days';
@@ -64,7 +64,8 @@
       if(!row || !ctx.isCurrentSpace())return;
       box.close();
       if(row.kind==='Objetivo')return window.JWorkgroups.openGoal(ctx,id,row.id);
-      if(row.kind==='Reunión'||row.kind==='Evento')return window.JSpaceOrganizer.openEvent(row.id,ctx);
+      if(row.kind==='Actividad')return ctx.openSearchTask(row.id,row.date);
+      if(row.kind==='Reunión'||row.kind==='Evento')return ctx.openCalendarEvent(row.id,row.date);
       return window.JWorkgroups.openRecord(ctx,id,row.id);
     };
     box.addEventListener('keydown',e=>{

@@ -18,6 +18,25 @@
     return { date, baseline, rows: clone(baseline), defaultCategory:model.defaultCategory(state) };
   }
 
+  function personalReuseIndex(tasks,destination) {
+    return tasks.filter(row=>row.date < destination).map(row=>{
+      const [year,month,day]=row.date.split('-');
+      return {id:row.id,date:row.date,text:label([row.title,row.context,row.comment,row.date,
+        day+'/'+month+'/'+year,Number(day)+'/'+Number(month)+'/'+year].join(' '))};
+    });
+  }
+
+  function searchReuseIndex(index,query) {
+    const words=label(query).split(' ').filter(Boolean);
+    const ids=new Set(), dates=new Map();
+    if (words.length) for (const row of index) {
+      if (!words.every(word=>row.text.includes(word))) continue;
+      ids.add(row.id);
+      dates.set(row.date,(dates.get(row.date) || 0)+1);
+    }
+    return {ids,dates};
+  }
+
   // Only a team projection identifies the shared objective and the continuing thread.
   function reusableTeamRecords(team, ownerId, rows, day) {
     const occupied = new Set(rows.filter(row => row.share?.teamId === team.id).map(row => row.share.threadId));
@@ -374,5 +393,5 @@
     state.tasks = tasks;
   }
 
-  globalThis.JSheetModel = {reusableTeamRecords, continueTeamRecord, createDraft, createHistory, newRow, insertRow, moveRow, normalizeTime, parseTSV, clearCells, paste, pasteTextColumn, readPlan, insertPlan, isUnused, applyDay};
+  globalThis.JSheetModel = {personalReuseIndex, searchReuseIndex, reusableTeamRecords, continueTeamRecord, createDraft, createHistory, newRow, insertRow, moveRow, normalizeTime, parseTSV, clearCells, paste, pasteTextColumn, readPlan, insertPlan, isUnused, applyDay};
 })();

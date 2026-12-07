@@ -83,6 +83,7 @@
     const model = window.JModel;
     const sheet = window.JSheetModel;
     const draft = sheet.createDraft(ctx.state,ctx.date);
+    const vacations = window.JSheetVacations.create(ctx.state,ctx.date,()=>{ feedback(); refreshSummary(); });
     const baseline = JSON.stringify(draft.baseline);
     const savedIds = new Set(draft.baseline.map(row=>row.id));
     const requested = options.taskId ? draft.rows.findIndex(row=>row.id===options.taskId) : -1;
@@ -109,7 +110,7 @@
     let pending = '';
     let busy = false;
     let sourceDate = '', pickedDate = '';
-    let reuseIds = new Set();
+    let reuseIds = new Set(), personalReuseIndex = null;
     let reuseTeamId = '', teamView = null, teamLoading = false;
     let reuseTeams = [], reuseError = '', reuseFilter = '', catalogError = false, reuseRequest = 0;
     const ownerId = ctx.user?.id;
@@ -123,7 +124,7 @@
     const dateLabel = model.formatDate(ctx.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
     dialog.innerHTML = `
       <div class="jsheet-layout">
-        <header class="jsheet-head"><div><h2 id="jsheet-title">Editar actividades</h2><p>${esc(dateLabel)}</p></div>
+        <header class="jsheet-head"><div><h2 id="jsheet-title">Editar actividades</h2><p>${esc(dateLabel)} <span class="jsheet-vacation-badge" data-day-vacation hidden>Vacaciones</span></p></div>
           <div class="jsheet-head-actions"><div class="jsheet-modes" role="group" aria-label="Vista de la hoja">
           <button type="button" data-act="mode-plan">Planificar</button><button type="button" data-act="mode-full">Registro completo</button></div>
           <button class="icon-btn" type="button" data-act="cancel" aria-label="Cerrar edición">${icon('x',19)}</button></div></header>
@@ -137,7 +138,7 @@
             <button type="button" data-act="undo" title="Deshacer (${commandKey} + Z)" disabled>${icon('undo')}Deshacer</button>
             <button type="button" data-act="redo" title="Rehacer (${commandKey} + Mayús + Z)" disabled>${icon('redo')}Rehacer</button></div>
           <div class="jsheet-tool-group jsheet-clock-tools">${action('add-segment','Añadir tramo','plus')}<button type="button" data-act="timer"></button></div>
-          <div class="jsheet-tool-group">${action('details','Detalle de fila','layers')}${action('reuse','Reutilizar','list')}</div>
+          <div class="jsheet-tool-group">${action('details','Detalle de fila','layers')}${action('reuse','Reutilizar','list')}${action('vacations','Vacaciones','calendar')}</div>
           <div class="jsheet-tool-group"><button type="button" data-fit-rows aria-pressed="false" title="Ajustar la altura para leer todo el texto">${icon('rows-expand')}Ampliar filas</button></div>
         </div>
         <div class="jsheet-extra" hidden></div>
@@ -191,7 +192,8 @@
     const confirm = $('.jsheet-confirm');
     const menu = $('.jsheet-menu');
     const btn = name => $('[data-act="' + name + '"]');
-    const dirty = () => JSON.stringify(draft.rows.filter(row=>savedIds.has(row.id) || !sheet.isUnused(draft,row))) !== baseline;
+    const rowsDirty = () => JSON.stringify(draft.rows.filter(row=>savedIds.has(row.id) || !sheet.isUnused(draft,row))) !== baseline;
+    const dirty = () => vacations.changed() || rowsDirty();
     const selectedRow = () => draft.rows[selected];
     const sharingSession = window.JShareFields?.createSession();
     const rowSizing = window.JSheetRowSizing.bind(dialog, index => draft.rows[index]?.id);
@@ -426,6 +428,7 @@
     }
 
     function refreshSummary() {
+      $('[data-day-vacation]').hidden = !vacations.includesDay();
       const named = draft.rows.filter(row=>row.title.trim());
       const spaces = named.filter(row=>row.kind === 'space').length;
       const count = named.length - spaces;
@@ -451,6 +454,7 @@
       btn('up').disabled = selected < 1;
       btn('down').disabled = !row || selected >= draft.rows.length - 1;
       for (const key of ['remove','add-segment','details','insert-before','insert-after']) btn(key).disabled = !row;
+      btn('vacations').setAttribute('aria-expanded',String(panel === 'vacations'));
       btn('reuse').setAttribute('aria-expanded',String(panel === 'reuse'));
       btn('details').setAttribute('aria-expanded',String(panel === 'details'));
       $('.jsheet-menu summary').title = row ? 'Acciones para la fila ' + (selected + 1) : 'Opciones de fila';
@@ -566,6 +570,7 @@
     }
 
     async function loadReuseSources() {
+      personalReuseIndex = null;
       const request = ++reuseRequest;
       reuseFilter = '';
       reuseTeams = []; reuseTeamId = ''; teamView = null; reuseError = ''; catalogError = false; teamLoading = false;
@@ -616,7 +621,7 @@
           '<label>Origen <select data-reuse-team aria-label="Origen de las actividades"></select></label>' +
           '<label>Jornada de origen <input type="date" data-reuse-date min="0001-01-01" required></label>' +
           '<input type="search" class="jsheet-reuse-search" data-reuse-search aria-label="Buscar en esta jornada" placeholder="Buscar en esta jornada"></div>' +
-          action('hide-extra','Cerrar') + '</div><div data-reuse-body></div>';
+          action('hide-extra','Cerrar') + '</div><div class="jsheet-reuse-days" data-reuse-days hidden></div><div data-reuse-body></div>';
         body = extra.querySelector('[data-reuse-body]');
       }
       const origin = extra.querySelector('[data-reuse-team]');
@@ -629,7 +634,10 @@
       calendar.max = reuseTeamId ? draft.date : previousDay;
       if (calendar.value !== sourceDate) calendar.value = sourceDate;
       const filter = extra.querySelector('[data-reuse-search]');
-      filter.hidden = !reuseTeamId || !teamView || teamLoading;
+      filter.hidden = Boolean(reuseTeamId && (!teamView || teamLoading));
+      filter.placeholder = reuseTeamId ? 'Buscar en esta jornada' : 'Buscar en mi historial';
+      filter.setAttribute('aria-label',filter.placeholder);
+      extra.querySelector('[data-reuse-days]').hidden = true;
       if (filter.value !== reuseFilter) filter.value = reuseFilter;
       return body;
     }
@@ -637,6 +645,7 @@
     function drawPanel() {
       extra.hidden = !panel;
       if (!panel) { extra.replaceChildren(); return; }
+      if (panel === 'vacations') { vacations.render(extra); return; }
       if (panel === 'details') {
         const row = selectedRow();
         if (!row) { panel = ''; drawPanel(); return; }
@@ -672,11 +681,12 @@
       const candidates = reuseTeamId ? sheet.reusableTeamRecords(teamView,ownerId,draft.rows,sourceDate) :
         model.reusableActivities(workingState(),sourceDate,draft.date);
       if (!candidates.length) {
-        extra.querySelector('[data-reuse-search]').hidden = true;
+        if (reuseTeamId) extra.querySelector('[data-reuse-search]').hidden = true;
         reuseIds.clear();
         const label = model.formatDate(sourceDate,{day:'numeric',month:'long',year:'numeric'});
         const subject = reuseTeamId ? 'No hay actividades de otros integrantes para reutilizar' : 'No tienes actividades registradas';
         body.innerHTML = retry + '<p role="status">' + subject + ' el ' + esc(label) + '. Elige otra jornada.</p>';
+        filterReuseCards();
         return;
       }
       const goals = new Map((reuseTeamId ? teamView.goals : ctx.state.goals).map(goal=>[goal.id,goal]));
@@ -696,18 +706,39 @@
         (reuseTeamId ? '<span class="jsheet-reuse-note">Tu avance se compartirá con ' + esc(teamView.name) + ' al guardar la jornada.</span>' : '') +
         action('copy-rows','Añadir seleccionadas') + '</div>';
       updateReuseSelection();
-      if (reuseTeamId) filterTeamCards();
+      filterReuseCards();
     }
 
-    function filterTeamCards() {
+    const reuseDayLabel=new Intl.DateTimeFormat('es-PE',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+    function filterReuseCards() {
       const fold = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('es');
-      const words = fold(reuseFilter).trim().split(/\s+/);
+      const words = fold(reuseFilter).trim().split(/\s+/).filter(Boolean);
+      let personalMatches;
+      const nav=extra.querySelector('[data-reuse-days]');
+      if (!reuseTeamId && words.length) {
+        if (!personalReuseIndex) personalReuseIndex=sheet.personalReuseIndex(ctx.state.tasks,draft.date);
+        personalMatches=sheet.searchReuseIndex(personalReuseIndex,reuseFilter);
+        const dates=[...personalMatches.dates.keys()].filter(day=>day!==sourceDate).sort().reverse();
+        nav.hidden=!dates.length;
+        if (dates.length) {
+          nav.innerHTML='<span>Otras jornadas con coincidencias</span><div role="group" aria-label="Ir a otra jornada de origen">'+dates.map(day=>{
+            const count=personalMatches.dates.get(day);
+            const date=reuseDayLabel.format(new Date(day+'T12:00:00Z'));
+            const name=date+' · '+count+(count===1?' coincidencia':' coincidencias');
+            return '<button type="button" data-act="reuse-day" data-source-day="'+esc(day)+'" aria-label="'+esc(name)+'">'+
+              esc(date)+' <small>('+count+')</small></button>';
+          }).join('')+'</div>';
+        }
+      } else nav.hidden=true;
       for (const group of extra.querySelectorAll('.jsheet-reuse-group')) {
         const cards = group.querySelectorAll('.jsheet-reuse-card');
         let visible = 0;
         for (const card of cards) {
-          const text = fold(card.textContent);
-          card.hidden = !words.every(word => text.includes(word));
+          if (personalMatches) card.hidden=!personalMatches.ids.has(card.querySelector('[data-reuse-id]').dataset.reuseId);
+          else if (words.length) {
+            const text=fold(card.textContent);
+            card.hidden=!words.every(word=>text.includes(word));
+          } else card.hidden=false;
           if (!card.hidden) visible++;
         }
         group.querySelector('.jsheet-reuse-count').textContent = String(visible);
@@ -776,7 +807,8 @@
         }
         if (el.dataset.detail==='goalId') {
           const links=ctx.state.goals.find(goal=>goal.id===el.value)?.workspaceLinks;
-          if (links?.[selectedRow().share?.teamId]) selectedRow().share.goalId=links[selectedRow().share.teamId];
+          const linkedGoal=links?.[selectedRow().share?.teamId];
+          if (linkedGoal) selectedRow().share=window.JShareFields.changeGoal(selectedRow().share,linkedGoal);
           drawTable();
           extra.querySelector('[data-detail="goalId"]')?.focus();
         }
@@ -900,8 +932,18 @@
       if (busy || pending) return;
       if (!dirty()) { dialog.close(); return; }
       feedback();
+      const updateRows = rowsDirty();
+      function apply(state) {
+        try { vacations.apply(state); }
+        catch (error) {
+          panel='vacations';drawPanel();refreshControls();
+          (extra.querySelector('input:invalid') || extra.querySelector('[data-vacation-date]'))?.focus();
+          throw error;
+        }
+        if (updateRows) sheet.applyDay(state,draft);
+      }
       try {
-        sheet.applyDay({...ctx.state,tasks:[...ctx.state.tasks]},draft);
+        apply({...ctx.state,tasks:[...ctx.state.tasks]});
       } catch (err) {
         if (Number.isInteger(err.rowIndex) && draft.rows[err.rowIndex]) {
           select(err.rowIndex,err.segmentIndex || 0);
@@ -918,9 +960,10 @@
       dialog.setAttribute('aria-busy','true');
       btn('save').textContent='Guardando…';
       try {
-        await window.JShareFields?.verifyRelease(draft.baseline,draft.rows,'activity',sharingSession);
-        if (!await ctx.mutate(state=>sheet.applyDay(state,draft))) {
-          feedback('No se pudo confirmar el guardado. Tus cambios siguen en la hoja. Recargar la página descartará este borrador. Puedes usar «Opciones de fila → Copiar hoja» para conservar las filas en Excel.',true);
+        if (updateRows) await window.JShareFields?.verifyRelease(draft.baseline,draft.rows,'activity',sharingSession);
+        if (!await ctx.mutate(apply)) {
+          feedback(updateRows ? 'No se pudo confirmar el guardado. Tus cambios siguen en la hoja. Recargar la página descartará este borrador. Puedes usar «Opciones de fila → Copiar hoja» para conservar las filas en Excel.' :
+            'No se pudo guardar el período de vacaciones. Tus fechas siguen en la hoja para que puedas intentarlo otra vez.',true);
           return;
         }
         dialog.close();
@@ -1091,13 +1134,24 @@
         const rowIndex=Number(button.closest('[data-index]').dataset.index);
         clearSelection(); focusCell(rowIndex); selectBand('row'); return;
       }
-      if (key === 'details' || key === 'reuse' || key === 'hide-extra') {
+      if (key === 'details' || key === 'reuse' || key === 'vacations' || key === 'hide-extra') {
+        const previousPanel=panel;
         panel = key === 'hide-extra' || panel === key ? '' : key;
         reuseRequest++;
         if (panel === 'reuse') { reuseIds.clear(); void loadReuseSources(); }
         else { teamView = null; reuseTeams = []; drawPanel(); }
         refreshControls();
-        if (key==='hide-extra') focusCell(selected);
+        if (panel==='vacations') (extra.querySelector('[data-vacation-date]') || extra.querySelector('[data-vacation-add]')).focus();
+        else if (key==='hide-extra' && previousPanel==='vacations') btn('vacations').focus();
+        else if (key==='hide-extra') focusCell(selected);
+        return;
+      }
+      if (key === 'reuse-day') {
+        const day=button.dataset.sourceDay;
+        if (reuseTeamId || !model.isDate(day) || day>=draft.date) return;
+        sourceDate=day; pickedDate=day; reuseIds.clear();
+        drawPanel();
+        extra.querySelector('[data-reuse-date]').focus({preventScroll:true});
         return;
       }
       if (key === 'reuse-refresh') {
@@ -1262,6 +1316,10 @@
       const key=event.key, command=event.ctrlKey || event.metaKey;
       const removeShortcut=command && !event.altKey && (key==='-' || key==='Subtract' || event.code==='NumpadSubtract');
       if (pending && removeShortcut) { event.preventDefault(); return; }
+      if (event.target.closest('.jsheet-vacations')) {
+        if (command && key.toLowerCase()==='s') { event.preventDefault(); save(); }
+        return;
+      }
       if (event.isComposing || event.keyCode===229) {
         // An IME can start with a Process key while the selected cell is read-only.
         const field = event.target.closest('textarea[data-col]');
@@ -1440,7 +1498,7 @@
     });
     dialog.addEventListener('click',trackCommand(activate));
     dialog.addEventListener('input',event=>{
-      if (event.target.matches('[data-reuse-search]')) { reuseFilter = event.target.value; filterTeamCards(); }
+      if (event.target.matches('[data-reuse-search]')) { reuseFilter = event.target.value; filterReuseCards(); }
       if (event.target.matches('textarea[data-col],input[type=time][data-col]')) readCell(event.target,event);
     });
     dialog.addEventListener('change',trackCommand(updateField));

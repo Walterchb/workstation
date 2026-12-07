@@ -137,6 +137,9 @@
 .jd-activities[data-filtered] .jd-filter-count { color: #13594e; background: #e9f4f1; }
 .jd-activities-head .jd-schedule-meta { margin: 0; font-size: .75rem; line-height: 1.45; color: #576a76; font-variant-numeric: tabular-nums; }
 .jd-actions { display: flex; align-items: center; justify-content: flex-end; gap: .625rem; min-width: 0; }
+.jd-view .jd-vacation { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; margin:10px var(--jd-gutter); padding:9px 12px; color:#204b62; background:#eef5fa; border-inline-start:3px solid #638ba5; font-size:.8rem; }
+.jd-vacation > span { color:#455f6d; font-size:.75rem; }
+.jd-vacation svg { flex:none; }
 .jd-activities-head + :is(.jd-calendar,.jd-list-view,.jd-week-host) { padding-block-start: .625rem; }
 .jd-schedule-meta [data-jd-jump-plan] { padding: 0; border: 0; background: transparent; color: #27675e; font: inherit; text-decoration: underline; text-decoration-color: #a8c5bc; text-underline-offset: 2px; }
 .jd-schedule-meta [data-jd-jump-plan]:hover { text-decoration-color: currentColor; }

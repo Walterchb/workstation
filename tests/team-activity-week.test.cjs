@@ -11,7 +11,7 @@ function task(id, member, segments, extra={}) {
     segments:segments.map(([start,end])=>({start,end})),origin:'Planificada',status:'Pendiente',context:'',comment:'',...extra};
 }
 
-function week(tasks,spaceId='mesa') {
+function week(tasks,spaceId='mesa',vacations=[],date=monday) {
   const opened=[], days=[], env={Date,Intl,document:{addEventListener(){}}};
   env.window=env;
   for (const name of ['model','ui','team-agenda','week','agenda']) {
@@ -24,7 +24,7 @@ function week(tasks,spaceId='mesa') {
   const view={dataset:{},querySelector:s=>s==='.jd-activities'?panel:s==='.jd-week-host'?mount:controls,
     addEventListener:(name,fn)=>{listeners[name]=fn;}};
   const el={querySelector:s=>s==='.jd-view'?view:null};
-  const ctx={space:{id:spaceId},date:monday,state:{goals:[],tasks},user:{id:'viewer'},icon:()=>'',
+  const ctx={space:{id:spaceId},date,state:{goals:[],tasks,vacations},user:{id:'viewer'},icon:()=>'',
     render:()=>env.JAgenda.render(el,ctx),openSharedRecord:id=>opened.push(id),setDate:date=>days.push(date)};
   const bar={querySelector:()=>({}),querySelectorAll:()=>[]};
   env.JAgenda.renderModes(bar,ctx);
@@ -75,4 +75,25 @@ test('una semana sin coincidencias mantiene los accesos a las fechas y Personal 
   const personal=week(rows,'');
   assert.match(personal.html(),/class="jw-board"/);
   assert.doesNotMatch(personal.html(),/jw-team-matrix|Tiempo del equipo/);
+});
+
+test('Semana distingue vacaciones personales entre años, incluye sólo el fin de semana señalado y conserva las horas',()=>{
+  const start='2026-12-28',end='2027-01-02';
+  const vacations=[{id:'viaje',from:'2026-12-31',to:end}];
+  const records=[task('urgente','p1',[['09:00','09:20']],{date:'2027-01-01'})];
+  const personal=week(records,'',vacations,start);
+  const html=personal.html();
+  assert.equal((html.match(/class="jw-vacation"/g)||[]).length,3);
+  assert.match(html,/data-date="2027-01-01" data-vacation/);
+  assert.match(html,/data-week-detail data-id="urgente"/);
+  assert.match(html,/Tiempo registrado<\/dt><dd>20 min/);
+  assert.match(html,/Actividades<\/dt><dd>1</);
+  assert.match(html,/data-week-day="2027-01-02"/);
+  assert.doesNotMatch(html,/data-week-day="2027-01-03"/);
+  personal.openDay(end);assert.deepEqual(personal.days,[end]);
+  const team=week(records,'mesa',vacations,start);
+  assert.doesNotMatch(team.html(),/Vacaciones|data-vacation|data-week-day="2027-01-02"/);
+  const empty=week([],'',vacations,start);
+  assert.match(empty.html(),/class="jw-vacation"/);
+  assert.doesNotMatch(empty.html(),/Esta semana aún no tiene actividades/);
 });

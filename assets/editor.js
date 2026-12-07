@@ -133,7 +133,7 @@
     });
     function selectedGoalChanged() {
       const link=ctx.state.goals.find(goal=>goal.id===fields.goalId.value)?.workspaceLinks?.[share?.teamId];
-      if (link) share={...share,goalId:link};
+      if (link) share=window.JShareFields.changeGoal(share,link);
       drawSharing();
     }
     fields.goalId.addEventListener('change',selectedGoalChanged);
