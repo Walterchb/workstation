@@ -8,7 +8,7 @@
   const examples = {
     all: [
       ['file-text', 'Avances de la semana', '¿Qué avances documenté esta semana en mis comentarios?'],
-      ['clipboard', 'Pendientes', '¿Qué quedó pendiente esta semana?'],
+      ['team', 'Personas y áreas', '¿Qué áreas y subáreas tengo en mi directorio y quiénes las integran?'],
       ['calendar', 'Próxima jornada', '¿Qué reuniones y revisiones de notas tengo mañana?']
     ],
     tasks: [
@@ -100,11 +100,12 @@
     });
   }
 
-  function verifiedSources(list) {
+  function verifiedSources(list, sharedContext) {
     const found = new Map();
     for (const source of Array.isArray(list) ? list : []) {
-      if (!source || !sourceTypes.has(source.type) || (teamId?source.teamId!==teamId:!!source.teamId) ||
-          (source.type==='update' && (!teamId || !source.recordId)) || typeof source.id !== 'string' ||
+      if (!source || !sourceTypes.has(source.type) || (teamId && source.teamId!==teamId) ||
+          (source.teamId && (!sharedContext && !teamId || typeof source.teamId!=='string' || source.teamId.length>160)) ||
+          (source.type==='update' && (!source.teamId || !source.recordId)) || typeof source.id !== 'string' ||
           !source.id || typeof source.title !== 'string' ||
           !Number.isSafeInteger(source.number) || source.number < 1 || found.has(source.number)) continue;
       found.set(source.number, source);
@@ -113,7 +114,7 @@
   }
 
   function sourceLabel(source) {
-    return [sourceTypes.get(source.type), source.title, readableDate(source.date)].filter(Boolean).join(' · ');
+    return [sourceTypes.get(source.type), source.title,source.teamId && !teamId?'Equipo':'',readableDate(source.date)].filter(Boolean).join(' · ');
   }
 
   function sourceButton(source, turnIndex, label, cls) {
@@ -122,52 +123,10 @@
       '" title="'+esc(sourceLabel(source))+'">'+label+'</button>';
   }
 
-  function contextHistory(t) {
-    let budget = 18000;
-    const history = [];
-    for (const turn of t.turns.slice(-4).reverse()) {
-      const names = [...turn.sources].map(([number,source])=>
-        '['+number+'] '+sourceLabel(source).slice(0,180)).join('\n').slice(0,1500);
-      const notes = names ? '\nRegistros citados\n'+names : '';
-      const content = turn.answer.slice(0,6000-notes.length)+notes;
-      const pairSize = turn.question.length + content.length;
-      if (pairSize > budget) break;
-      history.unshift({role:'user', content:turn.question}, {role:'assistant', content});
-      budget -= pairSize;
-    }
-    return history;
-  }
-
-  // Los IDs apuntan al registro original aunque haya cambiado su texto. El servidor
-  // vuelve a comprobar el acceso y consulta el contenido vigente cuando corresponde.
-  function conversationMemory(t, history) {
-    const topics = [], sources = [], seen = new Set();
-    const compacted = t.turns.slice(0,t.turns.length - history.length / 2).slice(-4);
-    const recent = t.turns.slice(compacted.length ? -2 : -6);
-    for (const turn of new Set([...compacted,...recent])) {
-      const context = turn.viewContext || {};
-      const reference = [context.view,context.from,context.to !== context.from ? context.to : ''].filter(Boolean).join(' · ');
-      topics.push(((reference ? '('+reference+') ' : '')+turn.question).slice(0,240));
-    }
-    for (let index = t.turns.length - 1; index >= 0 && sources.length < 12; index--) {
-      const turn = t.turns[index];
-      for (const match of turn.answer.matchAll(/\[(\d+)\]/g)) {
-        const source = turn.sources.get(Number(match[1]));
-        if (!source || source.id.length > 160) continue;
-        const key = source.type+'/'+source.id;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        sources.push({type:source.type,id:source.id,title:source.title.slice(0,240)});
-        if (sources.length === 12) break;
-      }
-    }
-    return {topics,sources};
-  }
-
   function exampleItems(context) {
     if (teamId) return [
       ['activity','Avances del equipo','¿Cómo evolucionaron los entregables esta semana? Distingue las actualizaciones de cada integrante.'],
-      ['clipboard','Esperas y respuestas','¿Qué solicitudes siguen pendientes de respuesta y cuáles ya se resolvieron?'],
+      ['calendar','Cobertura del equipo','¿Quién estará de vacaciones o de licencia la próxima semana y qué trabajo compartido queda pendiente?'],
       ['timer','Dedicación por objetivo','¿Cuántas horas-persona registramos por objetivo esta semana?']
     ];
     if (context.view === 'Equipo' && (scope === 'all' || scope === 'tasks')) {
@@ -216,7 +175,7 @@
 
   function answerRow(turn, index, icon) {
     const chips = [...turn.sources.values()].map(source => {
-      const details = [sourceTypes.get(source.type),readableDate(source.date)].filter(Boolean).join(' · ');
+      const details = [sourceTypes.get(source.type),source.teamId && !teamId?'Equipo':'',readableDate(source.date)].filter(Boolean).join(' · ');
       const label = '<b>'+source.number+'</b><span class="jchat-source-copy"><strong>'+esc(source.title)+
         '</strong><small class="jchat-source-detail">'+esc(details)+'</small></span>'+icon('arrow-up-right',13);
       return sourceButton(source, index, label, 'jchat-source');
@@ -573,13 +532,6 @@
     } finally {if (current()) paint();}
   }
 
-  function currentTeamRefs(t) {
-    const unique=new Map();
-    for (const turn of t.turns.slice(-3).reverse()) for (const s of turn.sources.values()) {
-      if(s.teamId===teamId && !unique.has(s.type+'/'+s.id)) unique.set(s.type+'/'+s.id,{type:s.type,id:s.id});
-    }
-    return [...unique.values()].slice(0,8);
-  }
   async function submit() {
     const t = thread(), question = t.draft.trim();
     if (view?.checking || view?.blocked || view?.voice.active || t.pending || !question || question.length > maxQuestion) return;
@@ -587,9 +539,11 @@
     const visible=window.WorkStationChatContext?.get() || {};
     const period=visible.from && visible.to ? {from:visible.from,to:visible.to} : undefined;
     const viewContext = teamId ? {} : visible;
-    const history = teamId ? [] : contextHistory(t);
-    const payload = teamId ? {scope:'all',message:question,team:{teamId,...(memberId?{memberId}:{}),...(period?{period}:{}),references:currentTeamRefs(t)}} :
-      {scope,message:question,history,viewContext,memory:conversationMemory(t,history)};
+    const payload = teamId ? {scope:'all',message:question,team:{teamId,...(memberId?{memberId}:{}),...(period?{period}:{}),
+      ...window.JChatHistory.team(t,teamId)}} :
+      {scope,message:question,viewContext,...window.JChatHistory.personal(t,sourceLabel),...(scope==='all'?{sharedHistorySafe:true}:{})};
+    // El historial y los temas abarcan a lo sumo ocho turnos. Mantén también sus derivados fuera del historial factual.
+    const inheritedShared=!teamId && t.turns.slice(-8).some(turn=>turn.usedTeamData);
     const trimOffset=t.draft.length-t.draft.trimStart().length;
     const mentions=t.mentions.map(r=>({...r,start:r.start-trimOffset,end:r.end-trimOffset}));
     if (mentions.length) payload.mentions=window.JChatMentions.keys(mentions);
@@ -621,7 +575,10 @@
       if (t.pending !== request) return;
       if (typeof result?.answer !== 'string' || !result.answer.trim())
         throw new Error('La consulta no devolvió una respuesta. Puedes volver a enviarla.');
-      t.turns.push({question,mentions,viewContext,answer:result.answer,sources:verifiedSources(result.sources)});
+      const usedTeamData=result.sharedContext===true || Boolean(result.sources?.some(source=>source?.teamId));
+      const sharedContext=usedTeamData || inheritedShared;
+      t.turns.push({question,mentions,viewContext,usedTeamData,sharedContext,answer:result.answer,
+        sources:verifiedSources(result.sources,usedTeamData)});
     } catch (err) {
       if (t.pending !== request) return;
       if (teamId && (err?.code==='CHAT_ACCESS' || err?.code==='CHAT_AUTH')) {
@@ -663,7 +620,7 @@
     const icon = ctx.icon, id = compact ? 'jchat-quick' : 'jchat';
     const header = compact ? '' : '<header class="jchat-head"><div class="jchat-heading">'+
       '<span class="jchat-brand-icon">'+icon('sparkles',20)+'</span><div><h1 id="'+id+'-title">Chat de Workance</h1>'+
-      '<p>Consulta tus actividades, notas, objetivos y calendario con ChatGPT.</p></div></div>'+
+      '<p>Consulta tus registros, el directorio y la disponibilidad de tu equipo.</p></div></div>'+
       (window.WorkStationChatBudget?.header() || '')+'</header>';
     el.innerHTML = '<section class="jchat'+(compact ? ' jchat-compact' : '')+'" '+
       (compact ? 'aria-label="Conversación"' : 'aria-labelledby="'+id+'-title"')+'>'+header+

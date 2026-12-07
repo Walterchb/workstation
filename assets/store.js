@@ -596,7 +596,7 @@
   function chatAnswer(data) {
     if (typeof data?.answer !== "string" || !data.answer.trim() || !Array.isArray(data.sources))
       throw withMetering(invalidReply(),data);
-    return withMetering({answer:data.answer, sources:data.sources}, data);
+    return withMetering({answer:data.answer, sources:data.sources,...(data.sharedContext===true?{sharedContext:true}:{})}, data);
   }
 
   async function readChatStream(chunks, onUpdate, checkSession) {

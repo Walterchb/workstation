@@ -235,10 +235,16 @@
 
   function openChatSource(source,{overDialog=false}={}) {
     if(!state || session?.mode!=='cloud' || !source || typeof source.id!=='string')return;
-    if ((source.teamId || '')!==currentSpace().id) {notify('La cita corresponde a otro espacio.');return;}
+    const current=currentSpace().id;
+    const sharedPreview=!current && !!source.teamId;
+    if (current && source.teamId!==current) {notify('La cita corresponde a otro espacio.');return;}
     const ctx=getContext();
-    // Al consultar desde un formulario, la referencia se lee encima del borrador.
-    if (overDialog) {
+    if (sharedPreview) {
+      // El detalle consulta el equipo de la fuente con la sesión activa y mantiene abierta la vista personal.
+      ctx.space={id:source.teamId};
+      ctx.teamCatalogPreview=true;
+    }
+    if (overDialog || sharedPreview) {
       ctx.canEdit=()=>false;
       ctx.requestLinkEdit=null;
     }

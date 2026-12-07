@@ -319,3 +319,14 @@ test('Detener la lectura o salir de la cuenta interrumpe incluso un flujo inacti
   api.chat=()=>Response.json(answer);
   assert.deepEqual(snapshot(await store.askChat(payload,null,()=>{})),answer);
 });
+
+test('El navegador conserva la marca de contexto compartido en respuestas JSON y en streaming',async()=>{
+  const {store,api}=workSession();
+  await store.signIn('maria','ejemplo');
+  const data={answer:'Sin períodos de licencia registrados.',sources:[],sharedContext:true};
+  api.chat=()=>response(200,data);
+  assert.deepEqual(snapshot(await store.askChat(payload)),data);
+  api.chat=()=>new Response(JSON.stringify({type:'done',...data})+'\n',
+    {headers:{'Content-Type':'application/x-ndjson'}});
+  assert.deepEqual(snapshot(await store.askChat(payload,undefined,()=>{})),data);
+});
