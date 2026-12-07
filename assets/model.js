@@ -219,6 +219,43 @@
     return goal;
   }
 
+  function linkedActivities(goal) {
+    return (goal.activityLinks || []).filter(link => goal.workspaceLinks?.[link.teamId] === link.goalId);
+  }
+
+  function hasTeamActivityLink(state, teamId, goalId, threadId, ownSourceIds = []) {
+    return state.goals.some(goal => linkedActivities(goal).some(link =>
+      link.teamId === teamId && link.goalId === goalId && link.threadId === threadId)) ||
+      state.tasks.some(task => task.kind !== 'space' && task.share?.teamId === teamId &&
+        task.share.goalId === goalId && (task.share.threadId === threadId || ownSourceIds.includes(task.id)));
+  }
+
+  function linkTeamActivity(state, teamId, teamName, sharedGoal, record, renewal) {
+    const threadId = record.threadId || record.id;
+    requireValue(record.kind === 'activity' && record.linked !== false && record.data?.kind !== 'space' &&
+      record.goalId === sharedGoal.id && hasText(threadId) && hasText(record.data?.title),
+      'Esta actividad ya no está disponible en el objetivo del equipo.');
+    const goal = useTeamGoal(state,teamId,sharedGoal);
+    const current = linkedActivities(goal).find(link => link.teamId === teamId && link.threadId === threadId);
+    if (current && (!renewal || current.linkId !== renewal.previous)) return goal;
+    const link = {linkId:id(),teamId,goalId:sharedGoal.id,threadId,title:record.data.title,
+      ...(teamName ? {teamName} : {}),...(record.data.meeting ? {meeting:true} : {})};
+    if (current) goal.activityLinks[goal.activityLinks.indexOf(current)] = link;
+    else (goal.activityLinks ||= []).push(link);
+    return goal;
+  }
+
+  function removeTeamActivityLink(state, personalGoalId, target) {
+    const goal = state.goals.find(item => item.id === personalGoalId);
+    if (!goal?.activityLinks) return false;
+    const actual = goal.activityLinks.findIndex(link => link.teamId === target.teamId && link.goalId === target.goalId &&
+      link.threadId === target.threadId && link.linkId === target.linkId);
+    if (actual < 0) return false;
+    goal.activityLinks.splice(actual,1);
+    if (!goal.activityLinks.length) delete goal.activityLinks;
+    return true;
+  }
+
   function goalActivityRecords(state, goalId, key) {
     return state.tasks.filter(row => row.kind !== 'space' && row.goalId === goalId && activityTitleKey(row.title) === key);
   }
@@ -397,6 +434,17 @@
     const goalIds = new Set();
     for (const goal of state.goals) {
       validateIdentity(goal, goalIds, 'objetivo');
+      if (goal.activityLinks !== undefined) {
+        requireValue(Array.isArray(goal.activityLinks), 'Revisa las actividades vinculadas al objetivo.');
+        const seen = new Set();
+        for (const link of goal.activityLinks) {
+          requireValue(isRecord(link) && [link.teamId, link.goalId, link.threadId, link.title].every(hasText),
+            'Falta la referencia de una actividad vinculada.');
+          const key=JSON.stringify([link.teamId,link.goalId,link.threadId]);
+          requireValue(!seen.has(key), 'Esta actividad ya está vinculada al objetivo.');
+          seen.add(key);
+        }
+      }
       requireValue(hasText(goal.title), 'Escribe el nombre del objetivo.');
       requireValue(typeof goal.description === 'string' && typeof goal.result === 'string',
         'Revisa la descripción y el resultado del objetivo.');
@@ -461,7 +509,7 @@
 
   globalThis.JModel = {
     id, today, timeNow, isDate, shiftDate, formatDate, minutes, duration, empty, task, setMeeting, validate, reusableActivities, reuseActivities,
-    activityTitleKey, goalActivityRecords, renameGoalActivity, goalNameKey, checkGoalName, teamGoalMatch, useTeamGoal,
+    activityTitleKey, goalActivityRecords, renameGoalActivity, goalNameKey, checkGoalName, teamGoalMatch, useTeamGoal, linkedActivities, hasTeamActivityLink, linkTeamActivity, removeTeamActivityLink,
     profileLimits, validProfilePhoto, profileIdentity, hasProfileIdentity, saveProfile, noteLanes, noteLimits,
     categoryList, categoryOptions, defaultCategory, categoryForNewTask, saveCategory, setCategoryArchived,
     categories: Object.freeze(categories), priorities: Object.freeze(priorities),

@@ -86,3 +86,57 @@
 .wta-plan {display:block;padding:5px 6px;font-weight:680;overflow-wrap:anywhere}
 .wta-list-group h3 {display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:8px 12px;border-block:1px solid #d4e0e5;background:#eef4f5;color:#234657;font-size:.8rem;overflow-wrap:anywhere}
 .wta-list-group h3 small {flex:none;font-size:.7rem;color:#526b79;font-weight:550}
+
+/* Personas y vínculos en el historial compartido de un objetivo. */
+.ji-activity-browser[data-team-sharing] :is(.ji-activity-columns, .ji-activity-group > summary) {
+  grid-template-columns:minmax(11rem,1fr) 6.1rem minmax(8.6rem,.45fr) 3.6rem 5.6rem 6.5rem;
+  column-gap:10px;
+}
+.ji-team-title { display:grid; gap:2px; min-width:0; }
+.ji-team-title small { color:#546874; font-size:.71rem; font-weight:500; line-height:1.35; }
+.ji-team-title small:empty { display:none; }
+.ji-team-title .ji-team-origin { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ji-activity-columns > .ji-share-heading { text-align:start; }
+.ji-team-share { display:grid; justify-items:start; gap:3px; min-width:0; }
+.wsa-share-faces { display:inline-flex; align-items:center; padding-inline-start:2px; min-height:24px; }
+.wsa-person-avatar, .wsa-person-more {
+  position:relative; display:inline-grid; place-items:center; width:26px; height:26px; padding:0;
+  border:2px solid white; border-radius:50%; background:#dcebea; color:#264c50; line-height:1;
+  font-family:inherit; font-size:.62rem; font-weight:700; cursor:pointer;
+}
+.wsa-person-avatar i { position:absolute; inset:0; border-radius:inherit; background-size:cover; background-position:center; }
+.wsa-share-faces > * { margin-inline-start:-2px; }
+.wsa-person-more { min-width:26px; width:auto; padding-inline:4px; background:#edf1f5; color:#385063; font-variant-numeric:tabular-nums; }
+.wsa-person-avatar:focus-visible, .wsa-person-more:focus-visible { z-index:1; outline:2px solid var(--teal); }
+.wsa-link-activity, .wsa-share-warning button {
+  border:0; padding:1px 0; background:none; color:var(--teal-deep); font:inherit; font-size:.72rem;
+  font-weight:650; line-height:1.2; text-align:start; cursor:pointer;
+}
+.wsa-link-activity.is-linked { color:#416366; }
+.wsa-link-activity:disabled { cursor:default; }
+.wsa-share-warning { font-size:.78rem; }
+.wsa-audience { width:min(375px,calc(100% - 28px)); max-height:76dvh; padding:0; border:1px solid var(--line); border-radius:6px; color:var(--navy); }
+.wsa-audience::backdrop { background:rgba(23,36,44,.3); }
+.wsa-audience header { display:flex; justify-content:space-between; align-items:start; gap:12px; padding:14px 16px; border-bottom:1px solid var(--line); }
+.wsa-audience h2 { font-size:1rem; margin:0; }
+.wsa-audience header p, .wsa-audience li small { font-size:.76rem; color:var(--muted); }
+.wsa-audience header p { margin:4px 0 0; }
+.wsa-audience ul { display:grid; list-style:none; margin:0; padding:5px 16px 12px; }
+.wsa-audience li { display:flex; gap:10px; align-items:center; padding:7px 0; }
+.wsa-audience li > div { display:grid; gap:2px; }
+.wsa-audience li strong { font-size:.84rem; }
+.wsa-audience .wsa-person-avatar { flex:none; width:32px; height:32px; }
+@container activity-list (max-width: 52rem) {
+  .ji-activity-browser[data-team-sharing] .ji-activity-columns { display:none; }
+  .ji-activity-browser[data-team-sharing] .ji-activity-group > summary {
+    grid-template-columns:minmax(0,1fr) minmax(0,.85fr) minmax(0,1fr); padding:9px 10px; gap:6px 9px;
+  }
+  [data-team-sharing] .ji-activity-columns + .ji-activity-group { border-top:1px solid var(--line); }
+  [data-team-sharing] .ji-activity-name { grid-column:1/3; align-self:start; }
+  [data-team-sharing] .ji-activity-status { justify-self:end; }
+  [data-team-sharing] .ji-team-share { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+  [data-team-sharing] .ji-team-share::before { content:'Compartido'; color:var(--muted); font-size:.72rem; }
+  [data-team-sharing] .ji-activity-stat { justify-items:start; }
+  [data-team-sharing] .ji-stat-date { justify-items:end; text-align:end; }
+  [data-team-sharing] .ji-stat-label.jd-sr { position:static; width:auto; height:auto; margin:0; overflow:visible; clip-path:none; white-space:normal; }
+}

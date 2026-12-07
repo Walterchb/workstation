@@ -460,7 +460,10 @@
     modes.hidden=view!=='agenda';
     if(!modes.hidden) window.JAgenda.renderModes(modes,getContext());
     if(hasTeam() && view==='agenda') window.JSpaceActivities.renderAgenda(el,getContext());
-    else if(hasTeam() && view==='goals') window.JSpaceActivities.renderGoals(el,getContext());
+    else if(hasTeam() && view==='goals') {
+      const ctx=getContext();
+      window.JSpaceActivities.renderGoals(el,{...ctx,...window.JPersonalTeamLinks.actions(ctx,ctx.space.id)});
+    }
     else if(hasTeam() && view==='notes') window.JSpaceOrganizer.renderNotes(el,getContext());
     else if(hasTeam() && view==='calendar') window.JSpaceOrganizer.renderCalendar(el,getContext());
     else if(hasTeam() && view==='teamAreas') window.JSharedAreas.render(el,getContext());

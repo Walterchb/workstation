@@ -455,3 +455,13 @@
 @media print{.ji-report-dialog[data-scoped-report=team]:not([data-print-allowed]){display:none!important}}
 
 .ji-goal-name-hint:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:7px 10px; border-left:2px solid #76aaa5; background:#f2f7f6; color:var(--muted); font-size:.8rem; }
+
+.wpa-bookmarks { margin:6px 0 12px; }
+.wpa-bookmarks h4 { margin:0; padding:6px 9px; color:#45606c; background:#f1f5f6; font-size:.74rem; }
+.wpa-bookmarks > div { display:flex; gap:10px; align-items:center; justify-content:space-between; padding:5px 9px; border-bottom:1px solid var(--line); }
+.wpa-bookmarks > div > span { min-width:0; overflow-wrap:anywhere; }
+.wpa-bookmarks strong,.wpa-bookmarks small { display:block; font-size:.77rem; }
+.wpa-bookmarks small { color:var(--muted); font-size:.7rem; }
+.wpa-bookmarks button { flex-shrink:0; }
+.wpa-bookmark-actions { display:flex; gap:4px 10px; flex-wrap:wrap; justify-content:flex-end; }
+.wpa-bookmark-actions .wpa-remove { color:var(--muted); }

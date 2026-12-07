@@ -813,7 +813,7 @@
     return {label:states.size === 1 ? states.values().next().value : 'Por confirmar', day};
   }
 
-  function goalDirectory(state) {
+  function goalDirectory(state, byThread = false) {
     const catalog = model().categoryList(state);
     const byId = new Map(catalog.map(c => [c.id, c]));
     const byName = new Map(catalog.map(c => [c.title, c]));
@@ -835,9 +835,17 @@
       entry.tasks.push(task);
       entry.minutes += minutes;
       if (minutes) entry.days.add(task.date);
-      const key = model().activityTitleKey(task.title);
+      const key = (byThread && task.workspaceThread) || model().activityTitleKey(task.title);
       if (!entry.activities.has(key)) entry.activities.set(key, {key, title:task.title.trim(), records:[], minutes:0, unscheduled:0, next:'', latest:''});
       const activity = entry.activities.get(key);
+      if (byThread && task.workspaceThread) {
+        const stamp = [task.date,segments[0]?.start || '',task.id].join('|');
+        if (!activity.first || stamp < activity.first.stamp) activity.first = {stamp,date:task.date,context:task.context || ''};
+        if (!activity.lastTitle || stamp > activity.lastTitle) {
+          activity.lastTitle = stamp;
+          activity.title = task.title.trim();
+        }
+      }
       const started = segments.filter(s => task.date + ' ' + s.start <= cutoff).at(-1);
       // Un avance o cierre anotado hoy ya es vigente aunque todavía no llegue su primer tramo.
       const reportedToday = task.date === today && (task.status === 'En proceso' || task.status === 'Culminado');
@@ -981,6 +989,12 @@
       a.next.localeCompare(b.next) || goalTitleOrder.compare(a.title,b.title));
     const dateHeading = groups.every(g=>g.latest) ? 'Último registro' :
       groups.every(g=>!g.latest) ? 'Próxima fecha' : 'Fecha';
+    const shared = Boolean(ctx.teamSharing);
+    const titleCounts = new Map();
+    if (shared) for (const group of groups) {
+      const title = model().activityTitleKey(group.title);
+      titleCounts.set(title,(titleCounts.get(title) || 0)+1);
+    }
     const list = groups.map(group => {
       const opened = active?.has(group.key);
       const date = (group.latest || group.next).slice(0,10);
@@ -988,9 +1002,14 @@
       const time = group.unscheduled === group.records.length ? 'Sin horario' : esc(formatTime(group.minutes));
       const statusLabel = status === 'Programada' ? 'Solo hay registros futuros' : 'Estado según Actividades del día';
       const dateLabel = group.latest ? 'Último registro' : 'Próxima fecha';
+      const duplicate = shared && group.first && titleCounts.get(model().activityTitleKey(group.title)) > 1;
+      const origin = duplicate ? [shortDate(group.first.date,true),group.first.context].filter(Boolean).join(' · ') : '';
+      const name = shared ? '<span class="ji-team-title"><strong>'+esc(group.title)+'</strong><small data-thread-author></small>'+
+        (origin ? '<small class="ji-team-origin" title="'+esc(origin)+'">'+esc(origin)+'</small>' : '')+'</span>' : '<strong>'+esc(group.title)+'</strong>';
       return `<details class="ji-activity-group" data-activity-history="${esc(group.key)}"${opened ? ' open' : ''}>
-        <summary><span class="ji-activity-name">${ctx.icon('chevron-right',15)}<strong>${esc(group.title)}</strong></span>
+        <summary><span class="ji-activity-name">${ctx.icon('chevron-right',15)}${name}</span>
         <span class="ji-activity-status" data-status="${esc(status)}" title="${statusLabel}"><span class="jd-sr">${statusLabel}. </span>${esc(status)}</span>
+        ${shared ? '<span class="ji-team-share" data-share-thread="'+esc(group.key)+'" aria-label="Compartido con el equipo"></span>' : ''}
         <span class="ji-activity-stat ji-stat-count"><span class="ji-stat-label jd-sr">Registros</span><span>${group.records.length}</span></span>
         <span class="ji-activity-stat ji-stat-time"><span class="ji-stat-label jd-sr">Dedicación</span><span>${time}</span></span>
         <span class="ji-activity-stat ji-stat-date"><span class="ji-stat-label${dateHeading==='Fecha'?'':' jd-sr'}">${dateLabel}</span><time datetime="${esc(date)}">${esc(shortDate(date,true))}</time></span></summary>
@@ -1000,9 +1019,10 @@
       </details>`;
     }).join('');
     const action = inDirectory ? `<button type="button" class="ji-goal-sheet-link" data-goal-detail="${esc(goal.id)}">Ver ficha del objetivo ${ctx.icon('arrow-up-right',14)}</button>` : '';
-    return `<section class="ji-activity-browser" data-history-for="${esc(goal.id)}">
-      <header><div><span class="ji-history-totals">${label(activities.size,'actividad','actividades')} · ${label(tasks.length,'registro','registros')}</span></div><div class="wsa-goal-actions">${ctx.canEdit?.() !== false ? '<button type="button" class="btn ghost" data-share-goal-history>'+ctx.icon('team',14)+' Compartir objetivo e historial</button>' : ''}${action}</div></header>
-      ${list ? '<div class="ji-activity-columns" aria-hidden="true"><span>Actividad</span><span>Estado</span><span>Registros</span><span>Dedicación</span><span>'+dateHeading+'</span></div>'+list : '<p class="ji-log-empty">Este objetivo aún no tiene actividades registradas.</p>'}
+    return `<section class="ji-activity-browser" data-history-for="${esc(goal.id)}"${shared?' data-team-sharing':''}>
+      <header><div><span class="ji-history-totals">${label(activities.size,'actividad','actividades')} · ${label(tasks.length,'registro','registros')}${shared?' · Visible para todo el equipo':''}</span></div><div class="wsa-goal-actions">${ctx.canEdit?.() !== false ? '<button type="button" class="btn ghost" data-share-goal-history>'+ctx.icon('team',14)+' Compartir objetivo e historial</button>' : ''}${action}</div></header>
+      ${window.JPersonalTeamLinks?.listHTML(goal,ctx) || ''}
+      ${list ? '<div class="ji-activity-columns" aria-hidden="true"><span>Actividad</span><span>Estado</span>'+(shared?'<span class="ji-share-heading">Compartido</span>':'')+'<span>Registros</span><span>Dedicación</span><span>'+dateHeading+'</span></div>'+list : '<p class="ji-log-empty">Este objetivo aún no tiene actividades registradas.</p>'}
     </section>`;
   }
 
@@ -1010,6 +1030,7 @@
     el.querySelectorAll('[data-history-for]').forEach(browser => {
       const id = browser.dataset.historyFor;
       const entry = directory.entries.get(id);
+      window.JPersonalTeamLinks?.bindList(browser,entry.goal,ctx);
       browser.querySelectorAll('details[data-activity-history]').forEach(details => {
         const key = details.dataset.activityHistory;
         details.addEventListener('toggle', () => {
@@ -1406,7 +1427,7 @@
   window.JInsights = {
     openCitedDetail,
     renderSharedGoalHistory(host,goal,tasks,ctx) {
-      const directory=goalDirectory({goals:[goal],categories:[],tasks});
+      const directory=goalDirectory({goals:[goal],categories:[],tasks},true);
       const expanded=new Map();
       const readOnly={...ctx,canEdit:()=>false,openSharedRecord:recordId=>
         window.JWorkgroups.openRecord(ctx,ctx.space.id,recordId)};

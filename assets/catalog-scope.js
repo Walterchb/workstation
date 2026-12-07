@@ -114,7 +114,7 @@
     const team = view.teams.find(item => item.id === teamId);
     const scoped = {...personal,space:team,teamCatalogPreview:true,canEdit:() => false,mutate:() => Promise.resolve(false),
       openActivitySheet:null,requestLinkEdit:null,
-      useTeamGoal:id => valid() && window.JSpaceActivities.useGoalInPersonal(personal, teamId, id)};
+      ...window.JPersonalTeamLinks.actions(personal,teamId)};
     if (page === 'goals') window.JSpaceActivities.renderGoals(content, scoped);
     else window.JSharedAreas.render(content, scoped);
   }

@@ -88,8 +88,186 @@
       }
     }
   }
+  function threadInfo(records) {
+    const threads=new Map();
+    for (const row of records) {
+      const key=row.threadId || row.id;
+      if (!threads.has(key)) threads.set(key,{creatorId:null,contributorIds:[],linkedIds:[],linkable:false});
+      const thread=threads.get(key);
+      if (row.id===key) thread.creatorId=row.authorId;
+      if (row.authorId && !thread.contributorIds.includes(row.authorId)) thread.contributorIds.push(row.authorId);
+      if (row.linked!==false) thread.linkable=true;
+    }
+    return threads;
+  }
+
+  function memberRoles(memberId,thread) {
+    const roles=[];
+    if (thread.creatorId===memberId) roles.push('Creó la actividad');
+    else if (thread.contributorIds.includes(memberId)) roles.push('Registró avances');
+    if (thread.linkedIds.includes(memberId)) roles.push('En su espacio personal');
+    return roles;
+  }
+
+  function avatar(view,person,reason='') {
+    const name=person.name || 'Integrante';
+    const parts=name.split(name.includes(',') ? ',' : /\s+/).map(part=>part.trim()).filter(Boolean);
+    const initials=parts.slice(0,2).map(word=>Array.from(word)[0]).join('').toLocaleUpperCase('es-PE');
+    const image=view.photos.get(person.id);
+    const label=[name,reason].filter(Boolean).join(' · ');
+    return '<button type="button" class="wsa-person-avatar" data-team-person="'+esc(person.id)+'" title="'+esc(label)+
+      '" aria-label="'+esc('Ver perfil de '+label)+'"><span aria-hidden="true">'+esc(initials || '·')+'</span>'+
+      (image ? '<i aria-hidden="true" style="background-image:var(--wsa-photo-'+image+')"></i>' : '')+'</button>';
+  }
+
+  function showAudience(view,info,key,trigger) {
+    const thread=info.threads.get(key);
+    if (!thread || !info.pane.isConnected || !active(view.ctx)) return;
+    const box=document.createElement('dialog');
+    box.className='wsa-audience';box.setAttribute('aria-label','Compartido con '+view.teamName);
+    box.innerHTML='<header><div><h2>Compartido con '+esc(view.teamName)+'</h2><p>'+esc(info.names.get(key))+'</p></div>'+
+      '<button type="button" class="icon-btn" data-audience-close aria-label="Cerrar">'+view.ctx.icon('x',17)+'</button></header>'+
+      '<ul>'+info.people.filter(person=>person.active!==false).map(person=>{
+        const roles=memberRoles(person.id,thread);
+        return '<li>'+avatar(view,person)+'<div><strong>'+esc(person.name)+'</strong><small>'+esc(roles.join(' · ') || 'Puede ver la actividad')+'</small></div></li>';
+      }).join('')+'</ul>';
+    box.querySelector('[data-audience-close]').onclick=()=>box.close();
+    box.addEventListener('close',()=>{box.remove();if(trigger.isConnected)trigger.focus({preventScroll:true});},{once:true});
+    info.pane.append(box);box.showModal();
+  }
+
+  function updateActivityLinks(view,info) {
+    for (const button of info.pane.querySelectorAll('button[data-use-team-activity]')) {
+      const key=button.dataset.useTeamActivity, thread=info.threads.get(key);
+      if (!thread) continue;
+      const mine=info.confirmed && thread.linkedIds.includes(view.ctx.user?.id);
+      button.disabled=Boolean(mine || !thread.linkable || !info.confirmed || view.pendingThread);
+      button.textContent=!info.confirmed ? (info.unavailable?'Sin verificar':'Consultando…') :
+        mine ? 'En mi Personal' : !thread.linkable ? 'Histórico' : 'Vincular a Personal';
+      button.classList.toggle('is-linked',Boolean(mine));
+      button.title=mine ? 'Ya tienes esta actividad en tu espacio personal' :
+        !thread.linkable ? 'La actividad de origen se desvinculó del equipo' : 'Añadir la actividad a tus objetivos personales';
+    }
+  }
+
+  function drawSharing(view,info) {
+    const peopleById=new Map(info.people.map(person=>[person.id,person]));
+    const members=info.people.filter(person=>person.active!==false);
+    for (const cell of info.pane.querySelectorAll('[data-share-thread]')) {
+      const key=cell.dataset.shareThread, thread=info.threads.get(key);
+      if (!thread) continue;
+      const author=peopleById.get(thread.creatorId);
+      const byline=cell.closest('summary').querySelector('[data-thread-author]');
+      if (author) byline.textContent='Creada por '+author.name+(author.active===false?' · Exintegrante':'');
+      else {
+        const names=thread.contributorIds.map(id=>peopleById.get(id)?.name).filter(Boolean);
+        byline.textContent=names.length ? 'Registrado por '+names.join(', ') : '';
+      }
+      const facesById=new Map();
+      for (const id of [thread.creatorId,...thread.contributorIds,view.ctx.user?.id]) {
+        const person=peopleById.get(id);
+        if (person && person.active!==false) facesById.set(id,person);
+        if (facesById.size===3) break;
+      }
+      for (const person of members) {
+        if (facesById.size===3) break;
+        facesById.set(person.id,person);
+      }
+      const faces=[...facesById.values()].map(person=>avatar(view,person,memberRoles(person.id,thread).join(' · '))).join('');
+      const more=members.length>3 ? '<button type="button" class="wsa-person-more" data-team-share-more="'+esc(key)+
+        '" aria-label="'+esc('Ver los '+members.length+' integrantes con acceso')+'">+'+(members.length-3)+'</button>' : '';
+      cell.innerHTML='<span class="wsa-share-faces" aria-label="'+esc('Visible para '+view.teamName)+'">'+faces+more+'</span>'+
+        (view.ctx.useTeamActivity ? '<button type="button" class="wsa-link-activity" data-use-team-activity="'+esc(key)+'"></button>' : '');
+    }
+    updateActivityLinks(view,info);
+  }
+
+  async function loadSharing(view,info) {
+    const current=()=>objectives===view && view.panels.get(info.goalId)===info && info.pane.isConnected && active(view.ctx);
+    if (!current()) return;
+    try {
+      const data=await window.JStore.teamPeopleRequest('participants',{teamId:view.id,goalId:info.goalId,photoRevision:view.photoRevision});
+      if (!current()) return;
+      if (data.teamId!==view.id || data.goalId!==info.goalId || data.viewerId!==view.ctx.user?.id || !Array.isArray(data.members) ||
+          !Array.isArray(data.threads)) throw new Error('Respuesta incompleta.');
+      if (view.photoRevision!=null && Number(data.revision)<Number(view.photoRevision)) throw new Error('El directorio cambió.');
+      if (data.photosIncluded!==false) {
+        for (const person of data.members) {
+          if (person.photo && model().validProfilePhoto(person.photo)) {
+            const index=view.photos.get(person.id) || ++view.photoCount;
+            view.photos.set(person.id,index);
+            view.host.style.setProperty('--wsa-photo-'+index,'url("'+person.photo+'")');
+          } else if (view.photos.has(person.id)) {
+            view.host.style.removeProperty('--wsa-photo-'+view.photos.get(person.id));view.photos.delete(person.id);
+          }
+        }
+        view.photoRevision=data.revision;
+      }
+      info.people=data.members;
+      const fresh=new Map(data.threads.map(thread=>[thread.threadId,thread]));
+      for (const [key,thread] of info.threads) {
+        const remote=fresh.get(key);
+        if (remote) Object.assign(thread,remote);
+        else thread.linkable=false;
+      }
+      info.confirmed=true;
+      info.unavailable=false;
+      info.pane.querySelector('.wsa-share-warning')?.remove();
+      drawSharing(view,info);
+    } catch(error) {
+      if (!current()) return;
+      if (error.code==='ACCESS' || error.code==='AUTH' || [401,403].includes(error.status)) {
+        delete info.pane.dataset.loaded;
+        notice(info.pane,view.ctx,error,()=>view.ctx.render());
+        return;
+      }
+      info.unavailable=true;updateActivityLinks(view,info);
+      if (info.pane.querySelector('.wsa-share-warning')) return;
+      const message=document.createElement('p');
+      message.className='wsa-share-warning';message.setAttribute('role','status');
+      message.innerHTML='No se pudieron verificar los vínculos personales. <button type="button">Reintentar</button>';
+      message.querySelector('button').onclick=()=>{message.remove();void loadSharing(view,info);};
+      info.pane.append(message);
+    }
+  }
+
+  function attachSharing(view,pane,result,goalId,rows) {
+    const people=new Map(result.members.map(member=>[member.id,member]));
+    for (const row of rows) if (!people.has(row.authorId)) people.set(row.authorId,{id:row.authorId,name:row.authorName,active:false});
+    const info={pane,goalId,people:[...people.values()],threads:threadInfo(rows),
+      names:new Map(rows.map(row=>[row.threadId || row.id,row.data.title])),confirmed:false};
+    view.panels.set(goalId,info);
+    drawSharing(view,info);
+    pane.onclick=async event=>{
+      const button=event.target.closest('button');
+      if (!button || !pane.contains(button) || !active(view.ctx)) return;
+      if (button.hasAttribute('data-team-person')) {
+        event.preventDefault();
+        window.JMemberProfile.open(view.ctx,view.id,button.dataset.teamPerson,button);
+      } else if (button.hasAttribute('data-team-share-more')) {
+        event.preventDefault();showAudience(view,info,button.dataset.teamShareMore,button);
+      } else if (button.hasAttribute('data-use-team-activity')) {
+        event.preventDefault();
+        if (button.disabled || view.pendingThread) return;
+        const key=button.dataset.useTeamActivity;
+        view.pendingThread=key;updateActivityLinks(view,info);
+        try {
+          const saved=await view.ctx.useTeamActivity(goalId,key);
+          if (saved && pane.isConnected && active(view.ctx)) {
+            const linked=info.threads.get(key).linkedIds;
+            if (!linked.includes(view.ctx.user.id)) linked.push(view.ctx.user.id);
+          }
+        } finally {
+          view.pendingThread=null;
+          if (pane.isConnected && active(view.ctx)) drawSharing(view,info);
+        }
+      }
+    };
+    void loadSharing(view,info);
+  }
+
   function updateGoalLinks(view) {
-    if (!view.ctx.teamCatalogPreview || !view.goals) return;
+    if (!view.ctx.useTeamGoal || !view.goals) return;
     for (const button of view.host.querySelectorAll('[data-use-team-goal]')) {
       const goal=view.goals.get(button.dataset.useTeamGoal);
       const match=model().teamGoalMatch(view.ctx.state,view.id,goal);
@@ -103,7 +281,7 @@
   }
 
   async function useGoalInPersonal(ctx,teamId,goalId) {
-    const live=()=>ctx.isCurrentPage?.()!==false && active(ctx) && !ctx.space?.id;
+    const live=()=>ctx.isCurrentPage?.()!==false && active(ctx) && (!ctx.space?.id || ctx.space.id===teamId);
     if (!live()) return;
     if (ctx.canEdit?.()===false) {
       ctx.requestLinkEdit?.(()=>{ if (live() && ctx.canEdit?.()) void useGoalInPersonal(ctx,teamId,goalId); });
@@ -116,20 +294,28 @@
       if (!goal) throw new Error('Este objetivo ya no está disponible en el equipo.');
       const saved=await ctx.mutate(state=>model().useTeamGoal(state,teamId,goal));
       if (saved && live()) ctx.toast('Objetivo vinculado a Personal.');
+      return Boolean(saved);
     } catch(error) { if (live()) ctx.toast(error.message || 'No se pudo vincular el objetivo.'); }
   }
 
   async function renderGoals(el,ctx) {
     const id=ctx.space.id;
-    if (objectives?.id===id && objectives.host.parentElement===el && objectives.host.isConnected) {
+    const previous=objectives?.id===id && objectives.host.parentElement===el && objectives.host.isConnected ? objectives : null;
+    if (previous && !previous.stale) {
       objectives.ctx=ctx;
       updateGoalLinks(objectives);
+      for (const info of objectives.panels.values()) updateActivityLinks(objectives,info);
       return;
     }
-    const view={id,ctx,host:loading(el,'Cargando objetivos del equipo…')};objectives=view;
+    const reopen=new Map();
+    if (previous) for (const item of previous.host.querySelectorAll('[data-wsa-goal][open]')) {
+      reopen.set(item.dataset.wsaGoal,new Set([...item.querySelectorAll('[data-activity-history][open]')].map(row=>row.dataset.activityHistory)));
+    }
+    const view={id,ctx,host:loading(el,'Cargando objetivos del equipo…'),panels:new Map(),photos:new Map(),photoCount:0};objectives=view;
     try {
       const team=await window.JCollab.readView(id,'goals',{},navigationRead);
       if (objectives!==view || !view.host.isConnected || !active(ctx)) return;
+      view.teamName=team.name;
       view.goals=new Map(team.goals.map(goal=>[goal.id,goal]));
       const directory=team.goals.map(goal=>{
         const count=Number(goal.count || 0);
@@ -138,7 +324,7 @@
           ${ctx.icon('chevron-right',15)}<span class="ji-dot" style="--ji-color:${accent}" aria-hidden="true"></span>
           <strong>${esc(goal.title)}</strong><span class="ji-goal-count">${count} ${count===1?'registro':'registros'}</span>
           </summary><div class="wsa-goal-history"></div></details>`;
-        return ctx.teamCatalogPreview && ctx.useTeamGoal ? '<div class="wsa-preview-goal">'+item+
+        return ctx.useTeamGoal ? '<div class="wsa-preview-goal">'+item+
           '<button class="btn ghost wsa-use-goal" type="button" data-use-team-goal="'+esc(goal.id)+'"></button></div>' : item;
       }).join('');
       view.host.innerHTML='<div class="ji-page ji-goal-directory"><header class="ji-head"><div><h1>Objetivos generales</h1><p>'+esc(team.name)+'</p></div></header>'+
@@ -164,9 +350,13 @@
             const result=await window.JCollab.readView(id,'goals',{goalId:details.dataset.wsaGoal},navigationRead);
             if (objectives!==view || !active(ctx) || !details.isConnected) return;
             const goalId=details.dataset.wsaGoal, goal=team.goals.find(item=>item.id===goalId);
-            const rows=result.records.filter(row=>row.kind==='activity' && row.goalId===goalId);
-            const tasks=rows.map(row=>({...row.data,id:row.id,goalId,segments:row.data.segments || [],workspaceAuthor:row.authorName || 'Integrante'}));
-            window.JInsights.renderSharedGoalHistory(pane,goal,tasks,view.ctx);
+            const rows=result.records.filter(row=>row.kind==='activity' && row.data.kind!=='space' && row.goalId===goalId);
+            const tasks=rows.map(row=>({...row.data,id:row.id,goalId,segments:row.data.segments || [],workspaceAuthor:row.authorName || 'Integrante',workspaceThread:row.threadId || row.id}));
+            window.JInsights.renderSharedGoalHistory(pane,goal,tasks,{...view.ctx,teamSharing:true});
+            for (const row of pane.querySelectorAll('[data-activity-history]')) {
+              if (reopen.get(goalId)?.has(row.dataset.activityHistory)) row.open=true;
+            }
+            if (rows.length) attachSharing(view,pane,result,goalId,rows);
             const unlink=view.ctx.teamCatalogPreview ? null : window.JTeamUnlink;
             if (unlink?.canGoal(view.ctx,id,goalId,result.records)) {
               const button=document.createElement('button');
@@ -187,6 +377,7 @@
           } catch(error) { if(objectives===view && pane.isConnected && active(ctx)){delete pane.dataset.loaded;notice(pane,ctx,error,show);} }
         }
         details.addEventListener('toggle',show);
+        if (reopen.has(details.dataset.wsaGoal)) details.open=true;
       }
     } catch(error) {if(objectives===view && view.host.isConnected && active(ctx)){objectives=null;notice(view.host,ctx,error,ctx.render);}}
   }
@@ -351,7 +542,9 @@
   function invalidate(e) {
     const view=agenda?.host.isConnected?agenda:objectives?.host.isConnected?objectives:null;
     if(!view || !active(view.ctx) || (e.detail?.teamId && e.detail.teamId!==view.ctx.space.id))return;
-    agenda=null;objectives=null;view.ctx.render();
+    if (view===objectives) view.stale=true;
+    else agenda=null;
+    view.ctx.render();
   }
   window.addEventListener?.('workance:space-data-changed',invalidate);
   window.JSpaceActivities=Object.freeze({renderAgenda,renderGoals,useGoalInPersonal,shareGoal,historyRows,applyHistory,shareStatus,

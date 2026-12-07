@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 global.window=global;
-require('../assets/ui');require('../assets/model');require('../assets/team-model');require('../assets/mentions');require('../assets/team-agenda');require('../assets/activity-detail');require('../assets/workgroups');
+require('../assets/ui');require('../assets/model');require('../assets/team-model');require('../assets/mentions');require('../assets/team-agenda');require('../assets/activity-detail');require('../assets/member-profile');require('../assets/workgroups');
 
 const noop=()=>{};
 global.document={addEventListener:noop,removeEventListener:noop};

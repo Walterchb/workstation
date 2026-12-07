@@ -526,3 +526,19 @@ test('Equipo usa el historial de Personal y abre el registro de su autor en modo
   view.openRecord('meta','tarde');
   assert.deepEqual(calls,[['equipo','tarde']]);
 });
+
+test('El equipo separa actividades homónimas por hilo y conserva sus continuaciones, fechas y contextos de origen',()=>{
+  const view=screen(fixture(),{teamSharing:true}), target=goal('mesa');
+  const base={goalId:'mesa',title:'Revisión',workspaceAuthor:'DÍAZ, ANA',segments:[],status:'Pendiente'};
+  view.showShared(target,[
+    {...base,id:'uno',workspaceThread:'hilo-a',date:'2023-02-07',context:'Revisar emisiones'},
+    {...base,id:'dos',workspaceThread:'hilo-b',date:'2023-02-03',context:'Informe de riesgos'},
+    {...base,id:'tres',workspaceAuthor:'PÉREZ, SOL',workspaceThread:'hilo-a',date:'2023-02-08',context:'Comentarios recibidos'}
+  ]);
+  assert.match(view.html,/2 actividades · 3 registros/);
+  assert.deepEqual([...view.html.matchAll(/data-share-thread="([^"]+)"/g)].map(hit=>hit[1]).sort(),['hilo-a','hilo-b']);
+  assert.match(view.html,/class="ji-share-heading">Compartido/);
+  assert.match(view.html,/ji-team-origin[^>]*>[^<]*Revisar emisiones/);
+  assert.match(view.html,/ji-team-origin[^>]*>[^<]*Informe de riesgos/);
+  assert.doesNotMatch(view.html,/ji-team-origin[^>]*>[^<]*Comentarios recibidos/);
+});

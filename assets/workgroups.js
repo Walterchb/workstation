@@ -60,12 +60,10 @@
       (admin?'<div class="wg-actions">'+button('rename','Renombrar equipo')+button('invite','Invitar persona','',true)+'</div>':'')+'</div><ul class="wg-people">'+members.map(member=>{
         const self=member.id===userId, last=member.role==='admin' && adminCount===1;
         const name=member.name || 'Integrante';
-        const parts=name.split(name.includes(',')?',':/\s+/).map(part=>part.trim()).filter(Boolean);
-        const initials=parts.slice(0,2).map(part=>Array.from(part)[0]).join('').toLocaleUpperCase('es-PE');
-        const photo=member.photo && window.JModel.validProfilePhoto(member.photo)
-          ? '<img src="'+esc(member.photo)+'" alt="" loading="lazy" decoding="async">' : '';
-        return '<li><span class="wg-member-avatar" aria-hidden="true">'+esc(initials)+photo+'</span><div class="wg-person"><strong>'+esc(name)+(self?' <small>(tú)</small>':'')+'</strong>'+
-          (member.email?'<span class="wg-member-email">'+esc(member.email)+'</span>':'')+'<small>'+esc(roles[member.role])+'</small></div>'+
+        return '<li><button type="button" class="wm-member-link" data-wg-action="profile" value="'+esc(member.id)+'" aria-label="Ver perfil de '+esc(name)+'">'+
+          window.JMemberProfile.avatar(member)+'<span class="wg-person"><strong>'+esc(name)+(self?' <small>(tú)</small>':'')+'</strong>'+
+          (member.email?'<span class="wg-member-email">'+esc(member.email)+'</span>':'')+'<small>'+esc(roles[member.role])+'</small></span>'+
+          icon('chevron-right',14)+'</button>'+
           (admin&&!last?'<div class="wg-actions">'+button('role',member.role==='admin'?'Hacer miembro':'Hacer administrador',member.id)+(!self?button('remove','Retirar',member.id):'')+'</div>':'')+'</li>';
       }).join('')+'</ul></section>'+
       (admin && team.invitations.length?'<section class="panel wg-panel"><div class="wg-panel-head"><h2>Invitaciones pendientes</h2></div><ul class="wg-people">'+team.invitations.map(inv=>invitationItem(team,inv)).join('')+'</ul></section>':'')+
@@ -390,6 +388,7 @@
         }
         if(action==='refresh'){await refresh(true);return;}
         if(action==='tab'&&team&&Object.hasOwn(tabs,id)){ui.tab=id;await refresh();return;}
+        if(action==='profile'&&team){window.JMemberProfile.open(ctx,team.id,id,pressed);return;}
         if(action==='record'&&team){await openRecord(ctx,team.id,id);return;}
         if(action==='show-goal'&&team){await openGoal(ctx,team.id,id);return;}
         if(!canEdit(ctx)||(!idx&&!team))return;

@@ -163,7 +163,9 @@
       window.JActivitySuggest.bind(dialog,ctx.state,
         field => field === fields.title && fields.kind.value !== 'space' && !busy && ctx.canEdit?.() !== false,
         (_, details) => {
-          for (const [key,value] of Object.entries(details)) fields[key].value = value;
+          const {share:continuation, ...values} = details;
+          if (continuation) share = continuation;
+          for (const [key,value] of Object.entries(values)) fields[key].value = value;
           if (Object.hasOwn(details,'goalId')) selectedGoalChanged();
         },ctx);
     }

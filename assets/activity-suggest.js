@@ -9,12 +9,18 @@
     const goals = new Map(state.goals.map(goal => [goal.id,goal.title]));
     const categories = new Set(model.categoryOptions(state).map(item => item.title));
     const fallback = model.defaultCategory(state);
+    const linked = state.goals.flatMap(goal => model.linkedActivities(goal).filter(link=>!link.meeting).map(link => ({
+      search:normalize(link.title),link,goal:goal.title,details:{title:link.title},
+    })));
+    const sharedKey = (share, title) => JSON.stringify([share.teamId,share.goalId,share.threadId,title]);
+    const linksBySource = new Set(linked.map(item => sharedKey(item.link,item.search)));
     const unique = new Map();
     for (const task of state.tasks) {
       const title = (task.title || '').trim();
       if (!title || task.kind === 'space' || task.meeting) continue;
       const search = normalize(title);
       const goalId = goals.has(task.goalId) ? task.goalId : '';
+      if (task.share && linksBySource.has(sharedKey(task.share,search))) continue;
       const category = categories.has(task.category) ? task.category : fallback;
       const priority = model.priorities.includes(task.priority) ? task.priority : 'Media';
       const origin = model.origins.includes(task.origin) ? task.origin : 'Planificada';
@@ -23,7 +29,7 @@
       unique.set(key,{search,date:task.date,goal:goals.get(goalId) || 'Sin objetivo',
         details:{title,goalId,category,priority,origin}});
     }
-    return Array.from(unique.values()).sort((a,b) => b.date.localeCompare(a.date));
+    return linked.concat(Array.from(unique.values()).sort((a,b) => b.date.localeCompare(a.date)));
   }
 
   function matches(items, value) {
@@ -119,7 +125,8 @@
         option.setAttribute('aria-selected',String(index === active));
         const name = document.createElement('strong'), details = document.createElement('small');
         name.textContent = item.details.title;
-        details.textContent = item.shared ? 'Actividad compartida con tu equipo' : [item.goal,item.details.category,'Prioridad ' + item.details.priority.toLocaleLowerCase('es'),item.details.origin].join(' · ');
+        details.textContent = item.link ? ['Vinculada',item.link.teamName,item.goal].filter(Boolean).join(' · ') :
+          item.shared ? 'Actividad compartida con tu equipo' : [item.goal,item.details.category,'Prioridad ' + item.details.priority.toLocaleLowerCase('es'),item.details.origin].join(' · ');
         option.append(name,details);
         return option;
       }));
@@ -154,10 +161,24 @@
       },200);
     }
 
-    function choose(index) {
+    async function choose(index) {
       const field = input, item = found[index];
       close();
-      if (field && item && eligible(field) && (!item.shared || canReadShared())) apply(field,item.details);
+      if (!field || !item || !eligible(field)) return;
+      if (!item.link) {
+        if (!item.shared || canReadShared()) apply(field,item.details);
+        return;
+      }
+      if (!canReadShared()) return;
+      const request = generation, previous = field.value;
+      try {
+        const row = await window.JPersonalTeamLinks.continuation(ctx,item.link);
+        if (!row || generation !== request || !field.isConnected || field.value !== previous || !eligible(field) || !canReadShared()) return;
+        const {title,goalId,share,category,priority,origin} = row;
+        apply(field,{title,goalId,share,category,priority,origin});
+      } catch (error) {
+        if (generation === request && canReadShared()) ctx.toast?.(error.message || 'No se pudo consultar la actividad vinculada.');
+      }
     }
 
     dialog.addEventListener('focusin', event => {

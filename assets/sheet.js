@@ -86,7 +86,7 @@
     const baseline = JSON.stringify(draft.baseline);
     const savedIds = new Set(draft.baseline.map(row=>row.id));
     const requested = options.taskId ? draft.rows.findIndex(row=>row.id===options.taskId) : -1;
-    if (requested < 0) draft.rows.push(sheet.newRow(draft));
+    if (requested < 0) draft.rows.push(options.continuation || sheet.newRow(draft));
     let mode = requested < 0 ? 'plan' : 'full';
     try { if (requested < 0 && localStorage.getItem('workhub:sheet-mode') === 'full') mode = 'full'; } catch { /* El modo también funciona sin almacenamiento. */ }
     if (['plan','full'].includes(options.mode)) mode = options.mode;
