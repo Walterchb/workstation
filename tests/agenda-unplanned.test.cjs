@@ -164,3 +164,12 @@ test('Horario y Lista distinguen vacaciones sin tareas y conservan registros y d
     assert.doesNotMatch(group.html(),/Vacaciones|data-jd-vacation/);
   }
 });
+
+test('Un medio día libre mantiene la jornada visible y una licencia completa identifica el período',()=>{
+  const date='2026-05-11', withType=(kind,slot)=>openAgenda(undefined,true,{tasks:[],vacations:[{id:'libre',kind,slot,from:date,to:date}]});
+  const half=withType('half','pm'), leave=withType('leave');
+  assert.match(half.html(),/Medio día libre · tarde/);
+  assert.match(half.html(),/class="jd-overview"/);
+  assert.match(leave.html(),/data-jd-vacation[^>]*><strong>Licencia/);
+  assert.doesNotMatch(leave.html(),/class="jd-overview"/);
+});

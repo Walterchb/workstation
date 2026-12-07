@@ -44,11 +44,11 @@
       `<article class="jd-metric jd-metric-${kind}"><div class="jd-metric-top"><span>${label}</span><span class="jd-metric-icon">${ctx.icon(icon,16)}</span></div><strong>${esc(value)}</strong><small>${esc(detail)}</small></article>`).join("")}</section>`;
   }
 
-  function vacationBanner(period,ctx) {
+  function absenceBanner(period,ctx) {
     const dates = {day:"numeric",month:"short",year:"numeric"};
     const start = model.formatDate(period.from,dates);
     const range = period.from === period.to ? start : start + " – " + model.formatDate(period.to,dates);
-    return `<p class="jd-vacation" data-jd-vacation>${ctx.icon("calendar-days",16)}<strong>Vacaciones</strong><span>${esc(range)}</span></p>`;
+    return `<p class="jd-vacation" data-jd-vacation>${ctx.icon("calendar-days",16)}<strong>${esc(model.absenceLabel(period))}</strong><span>${esc(range)}</span></p>`;
   }
 
   function entriesFor(tasks, goals, date) {
@@ -198,7 +198,7 @@
     };
     return '<div class="jd-event-fields">' + headers.map(([key,label]) => {
       const content = key === "status" ? status : key === "done" ? done :
-        `<span class="jd-field-value" title="${esc(values[key])}">${key === "comments" && task.comment ? window.JMentions.render(task,"comment") : esc(values[key])}</span>`;
+        `<span class="jd-field-value" title="${esc(values[key])}">${key === "comments" && task.comment ? window.JMentions.render(task,"comment",true) : esc(values[key])}</span>`;
       return `<div class="jd-field jd-field-${key}"><span class="jd-field-label">${label}</span>${content}</div>`;
     }).join("") + '</div>';
   }
@@ -206,7 +206,7 @@
   function eventHead(task,entry,place,showAuthor = true) {
     const name = entry ? task.title + ", " + entryRange(entry) : task.title;
     return `<div class="jd-event-head"><button type="button" class="jd-event-title" data-jd-detail ${identity(task,entry,place)} aria-label="Ver detalle de ${esc(name)}" title="${esc(task.title)}">${task.kind === "space" ? '<span class="jd-space-label">Espacio</span>' : ""}${esc(task.title)}${showAuthor && task.workspaceAuthor ? ' <small class="wsa-author">'+esc(task.workspaceAuthor)+'</small>' : ''}</button>
-      ${task.context ? `<p class="jd-event-context" title="${esc(task.context)}"><span>${window.JMentions.render(task,"context")}</span></p>` : ""}</div>`;
+      ${task.context ? `<p class="jd-event-context" title="${esc(task.context)}"><span>${window.JMentions.render(task,"context",true)}</span></p>` : ""}</div>`;
   }
 
   function lineBudget(height,content,entry) {
@@ -572,8 +572,8 @@
     const dayUnplanned = unplannedOnly;
     const period = week ? window.JWeek.range(ctx.date) : {start:ctx.date,end:ctx.date};
     const periodTasks = ctx.state.tasks.filter(task=>task.date >= period.start && task.date <= period.end);
-    const vacation = !week && !shared && model.vacationAt(ctx.state,ctx.date);
-    const vacationOnly = vacation && !periodTasks.length;
+    const absences = week || shared ? [] : model.absencesAt(ctx.state,ctx.date);
+    const entireDayOff = (absences.some(p=>p.kind!=='half') || absences.length===2) && !periodTasks.length;
     const goals = new Map(ctx.state.goals.map(goal=>[goal.id,goal]));
     if (goalFilter && ![noGoalFilter,spaceFilter].includes(goalFilter) && !ctx.state.goals.some(g=>goalValue(g.id)===goalFilter)) goalFilter = "";
     const filtered = Boolean(statusFilter || goalFilter || dayUnplanned);
@@ -594,7 +594,7 @@
       const options = {filtered,density,hourLabel,paint,groupFor,goals,entryRange,activityRow,columnTitles};
       schedule = mode === "calendar" ? window.JTeamAgenda.renderDay(visibleTasks,entries,options) :
         window.JTeamAgenda.renderList(visibleTasks,entries,options);
-    } else if (vacationOnly) {
+    } else if (entireDayOff) {
       schedule = "";
     } else {
       const planRows = unplaced.map(task=>activityRow(task,null,groupFor(task,goals))).join("");
@@ -607,20 +607,20 @@
     const jump = unplaced.length ? `<span aria-hidden="true"> · </span><button type="button" data-jd-jump-plan title="Ir a la primera actividad sin horario">${planCount}</button>` : "";
     const meta = entries.length ? `<p class="jd-schedule-meta">${esc(entries[0].segment.start)} – ${esc(end)}<span aria-hidden="true"> · </span>${plural(entries.length,"tramo","tramos")}${jump} ${hatchKey}</p>` :
       unplaced.length ? `<p class="jd-schedule-meta">${plural(unplaced.length,"registro sin horario","registros sin horario")}</p>` : "";
-    el.innerHTML = `<div class="jd-view" data-date="${esc(ctx.date)}" data-mode="${mode}"><h1 class="jd-sr">${week ? "Agenda semanal" : "Actividades"}, ${esc(model.formatDate(ctx.date))}</h1>${week || vacationOnly ? "" : `<div class="jd-overview">${stats(periodTasks,ctx)}${shared ? "" : timeline(dayEntries,ctx)}</div>`}
+    el.innerHTML = `<div class="jd-view" data-date="${esc(ctx.date)}" data-mode="${mode}"><h1 class="jd-sr">${week ? "Agenda semanal" : "Actividades"}, ${esc(model.formatDate(ctx.date))}</h1>${week || entireDayOff ? "" : `<div class="jd-overview">${stats(periodTasks,ctx)}${shared ? "" : timeline(dayEntries,ctx)}</div>`}
       <section class="jd-activities" aria-labelledby="jd-schedule-title"${filtered ? " data-filtered" : ""}><header class="jd-activities-head"><div class="jd-activities-summary"><div class="jd-activities-intro">
         <h2 id="jd-schedule-title">${week ? "Agenda semanal" : "Actividades del día"}</h2>
         <span class="jd-filter-count" id="jd-filter-count" role="status">${filtered ? visibleTasks.length + " de " : ""}${plural(periodTasks.length,"registro","registros")}</span></div>
         ${week ? "" : meta}</div>
         <div class="jd-actions">
-          ${mode === "calendar" && !vacationOnly ? scalePicker(ctx.icon,shared) : ""}
+          ${mode === "calendar" && !entireDayOff ? scalePicker(ctx.icon,shared) : ""}
           <button type="button" class="jd-unplanned" data-jd-unplanned aria-pressed="${unplannedOnly}" aria-describedby="jd-filter-count" title="Filtrar actividades imprevistas">${ctx.icon("zap",15)}Imprevistas</button>
           ${filterBar(goals,ctx.icon,filtersOpen,dayUnplanned)}
           ${week || ctx.space?.id ? "" : `<button type="button" class="btn primary jd-edit-day" data-edit-day aria-label="Editar actividades" title="Editar actividades" ${fieldsDisabled() ? "disabled" : ""}>${ctx.icon("pencil",17)}</button>`}
         </div></header>
-        ${vacation ? vacationBanner(vacation,ctx) : ""}${schedule}</section></div>`;
+        ${absences.map(period=>absenceBanner(period,ctx)).join("")}${schedule}</section></div>`;
     const view = el.querySelector(".jd-view");
-    if (!week && !shared && !vacationOnly) window.JTimeline.bind(view.querySelector(".jd-timeline"),dayEntries,ctx,hourLabel);
+    if (!week && !shared && !entireDayOff) window.JTimeline.bind(view.querySelector(".jd-timeline"),dayEntries,ctx,hourLabel);
     if (week) {
       window.JWeek.render(view.querySelector(".jd-week-host"),{
         ...ctx,visibleWeekTasks:visibleTasks,filtered,weekEntries:entriesFor,eventPaint:paint,openDay:date=>openDay(date,ctx),

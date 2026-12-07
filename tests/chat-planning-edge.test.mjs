@@ -121,3 +121,31 @@ test('reabre el cuerpo de una nota vigente sin fecha aunque no se encuentre dent
   });
   assert.equal((await fixture.run()).status,200);assert.equal(fixture.reads(),1);
 });
+
+test('consulta vacaciones sin actividades fuera de la vista y preserva solo fechas y tipo del perfil',async()=>{
+  const fixture=runChat({message:'¿Estuve de vacaciones el 2027-07-28?',scope:'all',viewContext:{from:today,to:today}},
+    (body,n)=>{
+      if(n===1) return call('availability',{from:'2027-01-01',to:'2027-12-31'});
+      const found=latest(body);assert.equal(found.from,'2027-07-28');assert.equal(found.to,'2027-07-28');
+      assert.deepEqual(found.periodos,[{tipo:'Vacaciones',desde:'2027-07-22',hasta:'2027-07-30'}]);
+      assert.ok(!JSON.stringify(body).includes('razón privada'));
+      return reply('Tu perfil registra vacaciones del 22 al 30 de julio.');
+    },{document:{tasks:[],goals:[],vacations:[{id:'v',from:'2027-07-22',to:'2027-07-30',detail:'razón privada'},{id:'l',from:today,to:today,kind:'leave'}]}});
+  assert.equal((await fixture.run()).status,200);assert.equal(fixture.reads(),1);
+});
+test('al planificar se recibe el medio día junto a los compromisos existentes, sin inventar otra actividad',async()=>{
+  const fixture=runChat({message:question,scope:'tasks'},body=>{
+    const d=initial(body);assert.deepEqual(d.disponibilidad.periodos,[{tipo:'Medio día libre · mañana',desde:target,hasta:target}]);
+    assert.equal(d.target.total,1);assert.equal(d.target.records[0].title,'Prueba de tinta');
+    return reply('Tu perfil indica que tienes la mañana libre. Ya figura la prueba de tinta a las 09:20.');
+  },{document:{...data,vacations:[{id:'p',kind:'half',slot:'am',from:target,to:target}]}});
+  assert.equal((await fixture.run()).status,200);
+});
+test('el ámbito Notas no lee el perfil personal mediante availability',async()=>{
+  const fixture=runChat({message:'¿Qué permisos tengo?',scope:'notes'},(body,n)=>{
+    if(n===1) return call('availability');
+    assert.equal(latest(body).scopeRestricted,true);
+    return reply('Puedes consultar disponibilidad en Todo Workance.');
+  });
+  assert.equal((await fixture.run()).status,200);assert.equal(fixture.reads(),0);
+});

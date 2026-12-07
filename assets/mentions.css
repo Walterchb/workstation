@@ -60,3 +60,27 @@ mark.jmention-tag {
     color:MarkText; background-color:Mark;
   }
 }
+
+mark[data-mention-ref] { cursor:help; }
+mark[data-mention-ref]:focus-visible { outline:2px solid var(--teal); outline-offset:1px; }
+.jm-card {
+  position:fixed; inset:auto; z-index:1000; box-sizing:border-box; margin:0;
+  width:min(330px,calc(100vw - 18px)); max-height:min(360px,50dvh); overflow:auto; overscroll-behavior:contain;
+  padding:12px 14px; border:1px solid #cad5dc; border-radius:5px; background:#fff; color:#263e4c;
+  box-shadow:0 6px 22px #22384528; font:inherit; font-size:.8rem; text-align:left; line-height:1.45;
+  overflow-wrap:anywhere;
+}
+.jm-card-head { display:grid; gap:2px; }
+.jm-card-head small,.jm-card-root small,.jm-card-person small { color:#506573; font-size:.72rem; }
+.jm-card-head strong { font-size:.93rem; }
+.jm-card-detail { margin:7px 0 0; white-space:pre-wrap; }
+.jm-card-tree { margin-top:9px; padding-top:8px; border-top:1px solid #dde5e9; }
+.jm-card-tree ul { list-style:none; padding:0 0 0 10px; margin:2px 0 0 6px; border-left:1px solid #cbd7dd; }
+.jm-card-tree li { margin:4px 0; }
+.jm-card-root,.jm-card-branch,.jm-card-person { display:flex; align-items:baseline; gap:5px; }
+.jm-card-root > svg,.jm-card-tree li svg { flex:none; align-self:flex-start; margin-top:2px; }
+.jm-card-tree [data-current] { font-weight:700; color:#194f72; }
+.jm-card-root small { margin-left:auto; }
+.jm-card-person small { display:block; font-weight:450; }
+.jm-card-tree p { color:#536571; font-size:.74rem; margin:4px 0 0; }
+@media print { .jm-card { display:none !important; } }

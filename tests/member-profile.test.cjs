@@ -26,3 +26,15 @@ test('las iniciales respetan apellidos y nombres y la foto admite el formato de 
   assert.doesNotMatch(avatar({name:'Integrante',photo:'javascript:alert(1)'}),/<img/);
   assert.match(avatar({name:'<&',photo:''}),/&lt;/);
 });
+
+test('el perfil marca los días de ausencia por año independientemente de la intensidad y conserva el turno',()=>{
+  const periods=[{from:'2023-12-29',to:'2024-01-02',kind:'vacation'},
+    {from:'2024-02-29',to:'2024-02-29',kind:'half',slot:'pm'},
+    {from:'2024-12-31',to:'2025-01-01',kind:'leave'}];
+  const data=yearData(2024,'2024-03-01',[{date:'2024-02-29',count:2}],periods);
+  assert.deepEqual([...data.byDay.keys()],['2024-01-01','2024-01-02','2024-02-29','2024-12-31']);
+  assert.deepEqual(data.byDay.get('2024-02-29'),['Medio día libre · tarde']);
+  assert.deepEqual(data.byDay.get('2024-12-31'),['Licencia']);
+  assert.equal(data.counts.get('2024-02-29'),2);
+  assert.equal(data.total,2);
+});

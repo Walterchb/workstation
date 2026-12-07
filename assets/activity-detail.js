@@ -40,7 +40,7 @@
       icon(space?'clock':'target',16)+esc(goalTitle)+'</dd></div><div><dt>Estado</dt><dd>'+(record.status?indicators.status:'Sin registrar')+
       '</dd></div><div><dt>Hecho</dt><dd>'+check+'</dd></div></dl>';
     const evidence=[['context','Contexto','Sin contexto registrado'],['comment','Comentario','Sin comentario registrado']].map(([field,label,missing])=>{
-      const text=record[field]?.trim()?(window.JMentions?.render(record,field) ?? esc(record[field])):'<span class="wg-record-missing">'+missing+'</span>';
+      const text=record[field]?.trim()?(window.JMentions?.render(record,field,options.mentionCard) ?? esc(record[field])):'<span class="wg-record-missing">'+missing+'</span>';
       return '<div><dt>'+label+'</dt><dd>'+text+'</dd></div>';
     }).join('');
     const facts=space?[]:[['Categoría',record.category],['Origen',record.origin],['Prioridad',record.priority],['Tipo',record.meeting?'Reunión':'Actividad']];
@@ -52,7 +52,7 @@
 
   function personal(record,ctx,options={}) {
     const goal=options.goal || ctx.state.goals.find(item=>item.id===record.goalId);
-    return render(record,{goal,author:record.workspaceAuthor || ctx.state.profile?.name,showId:true,...options});
+    return render(record,{goal,mentionCard:true,author:record.workspaceAuthor || ctx.state.profile?.name,showId:true,...options});
   }
 
   window.JActivityDetail={render,personal};

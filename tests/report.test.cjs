@@ -146,3 +146,35 @@ test('La selección conserva el primer y último día y el historial conserva to
   assert.match(day.sections[0].subtitle,/textos largos/);
   assert.deepEqual(all.metrics,summary.metrics);
 });
+
+test('Las ausencias del perfil se recortan al período de ambas ediciones y conservan las métricas',()=>{
+  const state={...model.empty(),tasks:[row('Revisar reporte',{segments:time('14:00','14:30')})]};
+  const vacations=[
+    {id:'antiguas',from:'2026-10-23',to:'2026-11-23'},
+    {id:'mañana',kind:'half',slot:'am',from:date,to:date},
+    {id:'tarde',kind:'half',slot:'pm',from:date,to:date},
+    {id:'permiso',kind:'leave',from:'2026-11-25',to:'2026-12-01'},
+    {id:'fuera',kind:'vacation',from:'2026-12-02',to:'2026-12-03'}
+  ];
+  for (const [period,from,to,length] of [
+    ['day',date,date,2],['week','2026-11-23','2026-11-29',4],['month','2026-11-01','2026-11-30',4],
+    ['custom','2026-11-24','2026-11-26',3]
+  ]) {
+    const range={from,to}, original=insights.makeReport(state,range,period);
+    for (const full of [false,true]) {
+      const report=insights.makeReport({...state,vacations},range,period,null,full);
+      const section=report.sections.at(-1);
+      assert.equal(section.title,'Ausencias del período');
+      assert.equal(section.rows.length,length);
+      assert.deepEqual(report.metrics,original.metrics);
+      assert.deepEqual(section.rows.filter(c=>c[1].includes('Medio día')).map(c=>c[1]),['Medio día libre · mañana','Medio día libre · tarde']);
+      assert.doesNotMatch(JSON.stringify(section.rows),/dic|oct|2026-12/);
+      if (period==='week') assert.deepEqual(section.rows[0],['23 nov 2026','Vacaciones']);
+      if (period==='custom') assert.deepEqual(section.rows.at(-1),['25 nov 2026 al 26 nov 2026','Licencia']);
+    }
+  }
+  const only=insights.makeReport({...model.empty(),vacations},range,'day');
+  assert.equal(only.takeaway,'');assert.equal(only.metrics[0].value,'0 min');
+  assert.equal(only.sections[0].rows.length,2);
+  assert.equal(insights.makeReport({...model.empty(),vacations},{from:'2028-01-01',to:'2028-01-02'},'custom').sections.length,0);
+});

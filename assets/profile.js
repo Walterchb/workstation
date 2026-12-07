@@ -1,4 +1,4 @@
-/* Perfil privado de la cuenta. La foto se reduce en memoria antes de guardar el documento. */
+/* Identidad y disponibilidad del perfil. La foto se reduce en memoria antes de guardar el documento. */
 (() => {
   'use strict';
   const model = window.JModel;
@@ -92,12 +92,17 @@
     dialog.className = 'jprofile-dialog';
     dialog.setAttribute('aria-labelledby','jprofile-title');
     dialog.innerHTML = `<form novalidate><header><h2 id="jprofile-title">Mi perfil</h2><button type="button" class="icon-btn" data-profile-close aria-label="Cerrar perfil">${ctx.icon('x',18)}</button></header>
-      <div class="jprofile-body"><div class="jprofile-photo"><div class="jprofile-preview" aria-hidden="true"></div>
+      <div class="jprofile-tabs" role="tablist" aria-label="Secciones del perfil">
+        <button type="button" role="tab" id="jprofile-tab-account" aria-controls="jprofile-account" data-profile-tab="account" aria-selected="true">Datos personales</button>
+        <button type="button" role="tab" id="jprofile-tab-absences" aria-controls="jprofile-absences" data-profile-tab="absences" aria-selected="false" tabindex="-1">Ausencias</button></div>
+      <div class="jprofile-body"><section id="jprofile-account" class="jprofile-account-pane" role="tabpanel" aria-labelledby="jprofile-tab-account"><div class="jprofile-photo"><div class="jprofile-preview" aria-hidden="true"></div>
         <div class="jprofile-pick"><div><button type="button" class="btn" data-pick></button><button type="button" class="jprofile-remove" data-remove>Quitar foto</button></div>
         <small>JPG, PNG o WebP · Hasta 12 MB</small><input name="file" type="file" accept="image/jpeg,image/png,image/webp" hidden></div></div>
         ${identityFields()}
-        <div class="jprofile-account"><span>Correo de la cuenta</span><strong data-account></strong></div>
+        <div class="jprofile-account"><span>Correo de la cuenta</span><strong data-account></strong></div></section>
+        <section id="jprofile-absences" role="tabpanel" aria-labelledby="jprofile-tab-absences" hidden></section>
         <p class="jprofile-feedback" role="status" hidden></p><p class="jprofile-error" role="alert" hidden></p></div>
+      <div class="jprofile-confirm" data-profile-confirm hidden role="group" aria-label="Cambios sin guardar"><p>Tienes cambios sin guardar en tu perfil.</p><button type="button" class="btn" data-profile-keep>Seguir editando</button><button type="button" class="btn" data-profile-discard>Descartar cambios</button></div>
       <footer><button type="button" class="jprofile-logout" data-logout>${ctx.icon('logout',16)}Cerrar sesión</button>
         <button type="button" class="btn" data-profile-enable hidden>Activar edición</button>
         <button type="submit" class="btn primary">Guardar perfil</button></footer></form>`;
@@ -113,18 +118,42 @@
     logout.onclick = () => ctx.signOut(logout);
     dialog.querySelector('[data-account]').textContent = user?.email || 'Cuenta privada';
 
+    const absences=window.JProfileAbsences.bind(form.querySelector('#jprofile-absences'),ctx,()=>{feedback();controls();});
+    const tabs=[...dialog.querySelectorAll('[data-profile-tab]')];
+    function selectTab(name,focus=false) {
+      for (const tab of tabs) {
+        const active=tab.dataset.profileTab===name;
+        tab.tabIndex=active?0:-1;
+        tab.setAttribute('aria-selected',String(active));
+        form.querySelector('#'+tab.getAttribute('aria-controls')).hidden=!active;
+        if (active && focus) tab.focus();
+      }
+    }
+    for (const tab of tabs) {
+      tab.onclick=()=>selectTab(tab.dataset.profileTab);
+      tab.onkeydown=event=>{
+        if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+        event.preventDefault();
+        const next=event.key==='Home'?tabs[0]:event.key==='End'?tabs[1]:tabs.find(t=>t!==tab);
+        selectTab(next.dataset.profileTab,true);
+      };
+    }
+
+    function identityChanged() {
+      try {
+        const values=identity.read();
+        return values.givenNames!==before.givenNames || values.familyNames!==before.familyNames || photo!==(before.photo || '');
+      } catch { return true; }
+    }
+
     function controls() {
       const allowed = ctx.canEdit();
       for (const field of [form.elements.givenNames,form.elements.familyNames]) field.readOnly=!allowed;
       change.hidden=!allowed; remove.hidden=!allowed || !photo;
       dialog.querySelector('.jprofile-pick').hidden=!allowed;
       enable.hidden=allowed; submit.hidden=!allowed;
-      let unchanged=false;
-      try {
-        const values=identity.read();
-        unchanged=values.givenNames===before.givenNames && values.familyNames===before.familyNames && photo===(before.photo || '');
-      } catch { /* Permitir que el formulario explique cómo corregir los campos. */ }
-      submit.disabled = !allowed || saving || !!conversion || unchanged;
+      absences.setEditable(allowed);
+      submit.disabled = !allowed || saving || !!conversion || (!identityChanged() && !absences.changed());
     }
     function draw() {
       change.textContent = photo ? 'Cambiar foto' : 'Añadir foto';
@@ -166,8 +195,26 @@
         if (conversion === process) { conversion=null; draw(); }
       }
     };
-    dialog.querySelectorAll('[data-profile-close]').forEach(button=>button.onclick=()=>{if (!saving) dialog.close();});
-    dialog.addEventListener('cancel',e=>{if (saving) e.preventDefault();});
+    const confirm=form.querySelector('[data-profile-confirm]'), closeButton=form.querySelector('[data-profile-close]');
+    const keep=form.querySelector('[data-profile-keep]');
+    function confirmClose(warn) {
+      confirm.hidden=!warn;
+      for (const panel of form.querySelectorAll('header,.jprofile-tabs,.jprofile-body,footer')) panel.inert=warn;
+      (warn?keep:closeButton).focus();
+    }
+    function close() {
+      if (saving) return;
+      if (absences.changed() || identityChanged() || conversion) confirmClose(true);
+      else dialog.close();
+    }
+    closeButton.onclick=close;
+    keep.onclick=()=>confirmClose(false);
+    form.querySelector('[data-profile-discard]').onclick=()=>dialog.close();
+    dialog.addEventListener('cancel',event=>{
+      event.preventDefault();
+      if (!confirm.hidden) confirmClose(false);
+      else close();
+    });
     dialog.addEventListener('close',()=>{
       document.removeEventListener('workhub:editmodechange',controls);
       cancelConversion(); dialog.remove(); currentDialog=null;
@@ -175,10 +222,20 @@
     }, {once:true});
     form.onsubmit = async event => {
       event.preventDefault();
-      if (submit.disabled || saving || conversion) return;
+      if (submit.disabled || saving || conversion || !confirm.hidden || !ctx.canEdit()) return;
       try {
-        const changes = {...identity.read(),photo};
-        const apply = state=>model.saveProfile(state,before,changes);
+        let changes;
+        if (identityChanged()) {
+          try {changes={...identity.read(),photo};}
+          catch (err) {selectTab('account');throw err;}
+        }
+        const apply = state=>{
+          if (changes) model.saveProfile(state,before,changes);
+          if (absences.changed()) {
+            try {absences.apply(state);}
+            catch (err) {selectTab('absences');throw err;}
+          }
+        };
         apply({...ctx.state});
         saving=true; form.inert=true; submit.textContent='Guardando…'; controls(); feedback();
         if (await ctx.mutate(apply)) {dialog.close();ctx.toast('Perfil actualizado.');}

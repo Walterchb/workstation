@@ -83,7 +83,6 @@
     const model = window.JModel;
     const sheet = window.JSheetModel;
     const draft = sheet.createDraft(ctx.state,ctx.date);
-    const vacations = window.JSheetVacations.create(ctx.state,ctx.date,()=>{ feedback(); refreshSummary(); });
     const baseline = JSON.stringify(draft.baseline);
     const savedIds = new Set(draft.baseline.map(row=>row.id));
     const requested = options.taskId ? draft.rows.findIndex(row=>row.id===options.taskId) : -1;
@@ -124,7 +123,7 @@
     const dateLabel = model.formatDate(ctx.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
     dialog.innerHTML = `
       <div class="jsheet-layout">
-        <header class="jsheet-head"><div><h2 id="jsheet-title">Editar actividades</h2><p>${esc(dateLabel)} <span class="jsheet-vacation-badge" data-day-vacation hidden>Vacaciones</span></p></div>
+        <header class="jsheet-head"><div><h2 id="jsheet-title">Editar actividades</h2><p>${esc(dateLabel)}</p></div>
           <div class="jsheet-head-actions"><div class="jsheet-modes" role="group" aria-label="Vista de la hoja">
           <button type="button" data-act="mode-plan">Planificar</button><button type="button" data-act="mode-full">Registro completo</button></div>
           <button class="icon-btn" type="button" data-act="cancel" aria-label="Cerrar edición">${icon('x',19)}</button></div></header>
@@ -138,7 +137,7 @@
             <button type="button" data-act="undo" title="Deshacer (${commandKey} + Z)" disabled>${icon('undo')}Deshacer</button>
             <button type="button" data-act="redo" title="Rehacer (${commandKey} + Mayús + Z)" disabled>${icon('redo')}Rehacer</button></div>
           <div class="jsheet-tool-group jsheet-clock-tools">${action('add-segment','Añadir tramo','plus')}<button type="button" data-act="timer"></button></div>
-          <div class="jsheet-tool-group">${action('details','Detalle de fila','layers')}${action('reuse','Reutilizar','list')}${action('vacations','Vacaciones','calendar')}</div>
+          <div class="jsheet-tool-group">${action('details','Detalle de fila','layers')}${action('reuse','Reutilizar','list')}</div>
           <div class="jsheet-tool-group"><button type="button" data-fit-rows aria-pressed="false" title="Ajustar la altura para leer todo el texto">${icon('rows-expand')}Ampliar filas</button></div>
         </div>
         <div class="jsheet-extra" hidden></div>
@@ -192,8 +191,7 @@
     const confirm = $('.jsheet-confirm');
     const menu = $('.jsheet-menu');
     const btn = name => $('[data-act="' + name + '"]');
-    const rowsDirty = () => JSON.stringify(draft.rows.filter(row=>savedIds.has(row.id) || !sheet.isUnused(draft,row))) !== baseline;
-    const dirty = () => vacations.changed() || rowsDirty();
+    const dirty = () => JSON.stringify(draft.rows.filter(row=>savedIds.has(row.id) || !sheet.isUnused(draft,row))) !== baseline;
     const selectedRow = () => draft.rows[selected];
     const sharingSession = window.JShareFields?.createSession();
     const rowSizing = window.JSheetRowSizing.bind(dialog, index => draft.rows[index]?.id);
@@ -428,7 +426,6 @@
     }
 
     function refreshSummary() {
-      $('[data-day-vacation]').hidden = !vacations.includesDay();
       const named = draft.rows.filter(row=>row.title.trim());
       const spaces = named.filter(row=>row.kind === 'space').length;
       const count = named.length - spaces;
@@ -454,7 +451,6 @@
       btn('up').disabled = selected < 1;
       btn('down').disabled = !row || selected >= draft.rows.length - 1;
       for (const key of ['remove','add-segment','details','insert-before','insert-after']) btn(key).disabled = !row;
-      btn('vacations').setAttribute('aria-expanded',String(panel === 'vacations'));
       btn('reuse').setAttribute('aria-expanded',String(panel === 'reuse'));
       btn('details').setAttribute('aria-expanded',String(panel === 'details'));
       $('.jsheet-menu summary').title = row ? 'Acciones para la fila ' + (selected + 1) : 'Opciones de fila';
@@ -645,7 +641,6 @@
     function drawPanel() {
       extra.hidden = !panel;
       if (!panel) { extra.replaceChildren(); return; }
-      if (panel === 'vacations') { vacations.render(extra); return; }
       if (panel === 'details') {
         const row = selectedRow();
         if (!row) { panel = ''; drawPanel(); return; }
@@ -932,16 +927,7 @@
       if (busy || pending) return;
       if (!dirty()) { dialog.close(); return; }
       feedback();
-      const updateRows = rowsDirty();
-      function apply(state) {
-        try { vacations.apply(state); }
-        catch (error) {
-          panel='vacations';drawPanel();refreshControls();
-          (extra.querySelector('input:invalid') || extra.querySelector('[data-vacation-date]'))?.focus();
-          throw error;
-        }
-        if (updateRows) sheet.applyDay(state,draft);
-      }
+      const apply = state=>sheet.applyDay(state,draft);
       try {
         apply({...ctx.state,tasks:[...ctx.state.tasks]});
       } catch (err) {
@@ -960,10 +946,9 @@
       dialog.setAttribute('aria-busy','true');
       btn('save').textContent='Guardando…';
       try {
-        if (updateRows) await window.JShareFields?.verifyRelease(draft.baseline,draft.rows,'activity',sharingSession);
+        await window.JShareFields?.verifyRelease(draft.baseline,draft.rows,'activity',sharingSession);
         if (!await ctx.mutate(apply)) {
-          feedback(updateRows ? 'No se pudo confirmar el guardado. Tus cambios siguen en la hoja. Recargar la página descartará este borrador. Puedes usar «Opciones de fila → Copiar hoja» para conservar las filas en Excel.' :
-            'No se pudo guardar el período de vacaciones. Tus fechas siguen en la hoja para que puedas intentarlo otra vez.',true);
+          feedback('No se pudo confirmar el guardado. Tus cambios siguen en la hoja. Recargar la página descartará este borrador. Puedes usar «Opciones de fila → Copiar hoja» para conservar las filas en Excel.',true);
           return;
         }
         dialog.close();
@@ -1134,16 +1119,13 @@
         const rowIndex=Number(button.closest('[data-index]').dataset.index);
         clearSelection(); focusCell(rowIndex); selectBand('row'); return;
       }
-      if (key === 'details' || key === 'reuse' || key === 'vacations' || key === 'hide-extra') {
-        const previousPanel=panel;
+      if (key === 'details' || key === 'reuse' || key === 'hide-extra') {
         panel = key === 'hide-extra' || panel === key ? '' : key;
         reuseRequest++;
         if (panel === 'reuse') { reuseIds.clear(); void loadReuseSources(); }
         else { teamView = null; reuseTeams = []; drawPanel(); }
         refreshControls();
-        if (panel==='vacations') (extra.querySelector('[data-vacation-date]') || extra.querySelector('[data-vacation-add]')).focus();
-        else if (key==='hide-extra' && previousPanel==='vacations') btn('vacations').focus();
-        else if (key==='hide-extra') focusCell(selected);
+        if (key==='hide-extra') focusCell(selected);
         return;
       }
       if (key === 'reuse-day') {
@@ -1316,10 +1298,6 @@
       const key=event.key, command=event.ctrlKey || event.metaKey;
       const removeShortcut=command && !event.altKey && (key==='-' || key==='Subtract' || event.code==='NumpadSubtract');
       if (pending && removeShortcut) { event.preventDefault(); return; }
-      if (event.target.closest('.jsheet-vacations')) {
-        if (command && key.toLowerCase()==='s') { event.preventDefault(); save(); }
-        return;
-      }
       if (event.isComposing || event.keyCode===229) {
         // An IME can start with a Process key while the selected cell is read-only.
         const field = event.target.closest('textarea[data-col]');

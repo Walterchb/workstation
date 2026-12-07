@@ -43,6 +43,12 @@ function rig(options={}) {
     if(url.startsWith(env.SUPABASE_URL)) {
       assert.equal(init.headers.Authorization,'Bearer session');
       if(url.endsWith('/auth/v1/user')) {log.auth++;return Response.json({id:member,role:'authenticated'});}
+      if(url.endsWith('/rpc/workance_absences') && options.absences) {
+        const args=JSON.parse(init.body); log.rpc.push(args);
+        assert.equal(args.p_team_id,teamId);
+        if(options.absenceStatus) return new Response('privado',{status:options.absenceStatus});
+        return Response.json({teamId,from:args.p_from,to:args.p_to,absences:options.absences});
+      }
       assert.ok(url.endsWith('/rpc/workance_space'),'Resuelve las consultas en el espacio activo');
       const sent=JSON.parse(init.body); log.rpc.push(sent); assert.equal(sent.p_args.teamId,teamId);
       if(rpcStatus!==200) return new Response('private-err',{status:rpcStatus});
@@ -151,4 +157,46 @@ test('el cálculo de dedicación envía filtros al servidor y evita paginar los 
   assert.equal(res.status,200);
   assert.deepEqual(app.log.rpc.map(r=>r.p_action),['meta','metrics']);
   assert.deepEqual(app.log.rpc[1].p_args,{teamId,from:day,to:today,memberId:A,goalId:g,status:'Culminado'});
+});
+
+for (const [label,handler] of [['modular',createHandler],['editor de Supabase',dashboardHandler]]) {
+  test(label+' consulta la licencia del integrante con su JWT, por solapamiento, conservando el trabajo de ese día',async()=>{
+    const absence=(id,kind)=>({userId:id,from:'2026-11-28',to:'2026-12-05',kind,detail:'dato que no viaja'});
+    const app=rig({handler,absences:[absence(B,'leave'),absence(A,'vacation'),absence(foreign,'vacation')],
+      answer(body,round) {
+        assert.ok(!JSON.stringify(body).includes('dato que no viaja'));
+        const call=(type)=>({type:'function_call',name:'consultar_equipo',call_id:'c'+round,arguments:JSON.stringify(query({type,author:B,from:day,to:day}))});
+        if(round===1) return call('availability');
+        const result=JSON.parse(body.input.at(-1).output);
+        if(round===2) {
+          assert.equal(result.total,1);assert.deepEqual(result.periodos,[{integrante:'Leonor',integranteId:B,tipo:'Licencia',desde:'2026-11-28',hasta:'2026-12-05'}]);
+          return call('task');
+        }
+        assert.equal(result.taskMinutes,30);assert.equal(result.total,1);
+        return {type:'message',content:[{type:'output_text',text:'Leonor tenía licencia y registró 30 minutos.'}]};
+      }});
+    const res=await app.run({message:'¿Qué estuvo registrado el '+day+' para Leonor?',team:{teamId,memberId:B,period:{from:'2026-11-01',to:'2026-11-02'}}});
+    assert.equal(res.status,200);
+    assert.deepEqual(app.log.rpc[1],{p_team_id:teamId,p_user_id:B,p_from:day,p_to:day});
+  });
+}
+test('una consulta de ausencias no amplía el integrante seleccionado ni interpreta perder permisos como disponibilidad',async()=>{
+  const call=(author)=>({type:'function_call',name:'consultar_equipo',call_id:'a',arguments:JSON.stringify(query({type:'availability',author,from:day,to:day}))});
+  const wrong=rig({absences:[],answer(body,n){if(n===1)return call(A);assert.match(JSON.parse(body.input.at(-1).output).error,/integrante/);}});
+  assert.equal((await wrong.run({message:'¿Quién está de vacaciones?',team:{teamId,memberId:B}})).status,200);
+  assert.equal(wrong.log.rpc.length,1);
+  const revoked=rig({absences:[],absenceStatus:403,answer(){return call('@me');}});
+  assert.equal((await revoked.run({message:'¿Qué ausencias figuran el '+day+'?'})).status,403);
+  assert.equal(revoked.log.ai.length,1);
+});
+
+test('preparar el día de un integrante incorpora de entrada el medio día del perfil que solapa la fecha solicitada',async()=>{
+  const tomorrow='2026-12-03';
+  const app=rig({absences:[{userId:B,from:tomorrow,to:tomorrow,kind:'half',slot:'pm'}],answer(body) {
+    const evidence=body.input.find(item=>typeof item.content==='string' && item.content.startsWith('Disponibilidad de perfiles del equipo'));
+    assert.ok(evidence);assert.match(evidence.content,/Medio día libre/);assert.match(evidence.content,/tarde/i);
+    assert.match(evidence.content,/Leonor/);
+  }});
+  assert.equal((await app.run({message:'¿Qué debería hacer mañana?',team:{teamId,memberId:B}})).status,200);
+  assert.deepEqual(app.log.rpc.find(call=>call.p_team_id),{p_team_id:teamId,p_user_id:B,p_from:tomorrow,p_to:tomorrow});
 });

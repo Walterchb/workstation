@@ -82,37 +82,58 @@
     return { version: 1, goals: [], tasks: [] };
   }
 
+  function absenceLabel(period) {
+    if (period.kind === 'half') return 'Medio día libre · ' + (period.slot === 'pm' ? 'tarde' : 'mañana');
+    return period.kind === 'leave' ? 'Licencia' : 'Vacaciones';
+  }
+
   function validateVacations(periods) {
-    requireValue(Array.isArray(periods), 'Revisa los períodos de vacaciones.');
+    requireValue(Array.isArray(periods), 'Revisa los períodos de ausencia.');
     const ids = new Set();
     for (const period of periods) {
-      validateIdentity(period, ids, 'período de vacaciones');
-      requireValue(isDate(period.from) && isDate(period.to), 'Selecciona fechas válidas para las vacaciones.');
-      requireValue(period.from <= period.to, 'El fin de las vacaciones debe ser igual o posterior al inicio.');
+      validateIdentity(period, ids, 'período de ausencia');
+      requireValue(period.kind === undefined || ['vacation','leave','half'].includes(period.kind), 'Selecciona un tipo de ausencia válido.');
+      requireValue(isDate(period.from) && isDate(period.to), 'Selecciona fechas válidas para el período.');
+      requireValue(period.from <= period.to, 'El fin del período debe ser igual o posterior al inicio.');
+      if (period.kind === 'half') {
+        requireValue(period.from === period.to && ['am','pm'].includes(period.slot), 'Elige un solo día y su franja para el medio día libre.');
+      } else {
+        requireValue(period.slot === undefined, 'La franja de mañana o tarde corresponde a un medio día libre.');
+      }
     }
-    const sorted = periods.slice().sort((a,b) => a.from.localeCompare(b.from));
+    // Las franjas de dos medios días pueden ser contiguas en una misma fecha civil.
+    const start = period => period.from + (period.kind === 'half' && period.slot === 'pm' ? '1' : '0');
+    const end = period => period.to + (period.kind === 'half' && period.slot === 'am' ? '0' : '1');
+    const sorted = periods.slice().sort((a,b) => start(a).localeCompare(start(b)));
     for (let i = 1; i < sorted.length; i++) {
-      requireValue(sorted[i-1].to < sorted[i].from, 'Ya hay un período de vacaciones que incluye alguna de estas fechas.');
+      requireValue(end(sorted[i-1]) < start(sorted[i]), 'Otro período ya incluye esa fecha o franja.');
     }
     return sorted;
   }
 
-  function vacationAt(state, date) {
+  function absencesAt(state,date) {
+    return (state.vacations || []).filter(period => period.from <= date && date <= period.to);
+  }
+
+  function vacationAt(state,date) {
     return state.vacations?.find(period => period.from <= date && date <= period.to) || null;
   }
 
-  // La hoja modifica su propio borrador. Al guardar, conserva las vacaciones ajenas a ese cambio.
+  // Merge por ID para conservar períodos editados desde otro dispositivo.
   function applyVacationChanges(state, baseline, proposed) {
     const asMap = periods => new Map(periods.map(period => [period.id, period]));
     const original = asMap(baseline), draft = asMap(validateVacations(proposed)), current = asMap(state.vacations || []);
-    const same = (a,b) => a?.from === b?.from && a?.to === b?.to;
+    const same = (a,b) => a?.from === b?.from && a?.to === b?.to && (a?.kind ?? 'vacation') === (b?.kind ?? 'vacation') && a?.slot === b?.slot;
     let changed = false;
     for (const key of new Set([...original.keys(), ...draft.keys()])) {
       const before = original.get(key), next = draft.get(key), live = current.get(key);
       if (same(before,next) || same(live,next)) continue;
-      requireValue(same(live,before), 'El período de vacaciones cambió desde que abriste la hoja. Vuelve a abrirla para revisar las fechas.');
-      if (next) current.set(key, {...live, ...next});
-      else current.delete(key);
+      requireValue(same(live,before), 'El período cambió desde que abriste el perfil. Vuelve a abrirlo para revisar las fechas.');
+      if (next) {
+        const period = {...live,...next};
+        if (period.kind !== 'half') delete period.slot;
+        current.set(key,period);
+      } else current.delete(key);
       changed = true;
     }
     if (changed) {
@@ -551,7 +572,7 @@
 
   globalThis.JModel = {
     id, today, timeNow, isDate, shiftDate, formatDate, minutes, duration, empty, task, setMeeting, validate, reusableActivities, reuseActivities,
-    vacationAt, applyVacationChanges,
+    vacationAt, absencesAt, absenceLabel, applyVacationChanges,
     activityTitleKey, goalActivityRecords, renameGoalActivity, goalNameKey, checkGoalName, teamGoalMatch, useTeamGoal, linkedActivities, hasTeamActivityLink, linkTeamActivity, removeTeamActivityLink,
     profileLimits, validProfilePhoto, profileIdentity, hasProfileIdentity, saveProfile, noteLanes, noteLimits,
     categoryList, categoryOptions, defaultCategory, categoryForNewTask, saveCategory, setCategoryArchived,

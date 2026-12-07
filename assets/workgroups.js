@@ -198,7 +198,7 @@
     let fields;
     if (row.kind==='activity') {
       const author=team.members.find(member=>member.id===row.authorId)?.name || row.authorName || 'Sin registrar';
-      fields=window.JActivityDetail.render(d,{goal,author,team:team.name});
+      fields=window.JActivityDetail.render(d,{goal,author,team:team.name,mentionCard:{team:team.id,owner:row.authorId}});
     } else {
       const assignee=team.members.find(m=>m.id===row.assigneeId);
       const mover=team.members.find(m=>m.id===row.lastMovedBy);

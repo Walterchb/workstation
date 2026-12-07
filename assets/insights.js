@@ -48,6 +48,23 @@
     return rangeFor(filters.period, anchor);
   }
 
+  function absenceSection(periods, range, team = false) {
+    const entries=(periods || []).filter(p=>p.from<=range.to && p.to>=range.from).map(p=>({
+      from:p.from<range.from ? range.from : p.from,
+      to:p.to>range.to ? range.to : p.to,
+      name:team ? p.name : '',label:model().absenceLabel(p)
+    }));
+    if (!entries.length) return null;
+    entries.sort((a,b)=>a.from.localeCompare(b.from) || a.name.localeCompare(b.name,'es') ||
+      a.label.localeCompare(b.label,'es') || a.to.localeCompare(b.to));
+    return {kind:'absences',title:'Ausencias del período',columns:team ? ['Integrante','Período','Ausencia'] : ['Período','Ausencia'],
+      widths:team ? [.34,.36,.30] : [.5,.5],rows:entries.map(entry=>{
+        const start=shortDate(entry.from,true);
+        const dates=entry.from===entry.to ? start : start+' al '+shortDate(entry.to,true);
+        return [...(team ? [entry.name] : []),dates,entry.label];
+      })};
+  }
+
   function summarize(state, range) {
     const inRange = date => date >= range.from && date <= range.to;
     const entries = state.tasks.filter(t => inRange(t.date)).sort((a, b) => a.date.localeCompare(b.date));
@@ -90,7 +107,7 @@
     const goals = [...byGoal.values()].sort(ranked);
     const categories = [...byCategory.values()].sort(ranked);
     const evidence = tasks.filter(t => t.comment.trim()).reverse();
-    return { range, entries, tasks, spaces, total, spaceMinutes, activityMinutes:total-spaceMinutes,
+    return { range, entries, tasks, spaces, total, spaceMinutes, activityMinutes:total-spaceMinutes, absenceSection:absenceSection(state.vacations,range),
       planned, fulfilled, unplanned, unplannedMinutes, achieved, goals, categories, goalsById, byDay, evidence };
   }
 
@@ -239,7 +256,7 @@
     const pct = s.planned ? `${Math.round(100 * s.fulfilled / s.planned)}%` : '—';
     el.innerHTML = `<div class="ji-page"><header class="ji-head"><div><h1>Análisis</h1><p>Tiempo invertido, avances y resultados por período.</p></div><div class="ji-actions"><button class="btn ghost" data-csv>${ctx.icon('download', 16)} Exportar CSV</button><button class="btn primary" data-print>${ctx.icon('file-text', 16)} Informe gerencial</button></div></header>
       ${rangeControls(ctx, range)}<div class="ji-kpis${s.achieved.length ? '' : ' compact'}">${metric('Tiempo registrado', formatTime(s.total), s.spaces.length ? `${formatTime(s.activityMinutes)} de actividades · ${formatTime(s.spaceMinutes)} de espacios` : 'Suma de tramos cerrados', 'clock', 'teal', ctx)}${metric('Cumplimiento del plan', pct, s.planned ? `${s.fulfilled} de ${s.planned} planificadas cumplidas` : 'Sin actividades planificadas', 'check-circle', 'blue', ctx)}${metric('Trabajo imprevisto', formatTime(s.unplannedMinutes), label(s.unplanned, 'actividad imprevista', 'actividades imprevistas'), 'layers', 'amber', ctx)}${s.achieved.length ? metric('Objetivos alcanzados', String(s.achieved.length), 'Con resultado fechado en el período', 'flag', 'violet', ctx) : ''}</div>
-      <div class="ji-charts">${filters.period === 'day' ? dayChart(s) : chart(s)}${composition(s)}</div>
+      ${s.absenceSection ? reportSection(s.absenceSection,true) : ''}<div class="ji-charts">${filters.period === 'day' ? dayChart(s) : chart(s)}${composition(s)}</div>
       <section class="panel ji-panel" data-distribution><header class="ji-panel-head ji-distribution-head"><div><h2 data-distribution-title>Tiempo por ${filters.grouping === 'categories' ? 'categoría' : 'objetivo general'}</h2><p>Participación sobre el tiempo registrado en actividades</p></div><div class="ji-switch" role="group" aria-label="Agrupar el tiempo por">${[['goals','Por objetivo general'],['categories','Por categoría']].map(([id, text]) => `<button type="button" data-grouping="${id}" aria-pressed="${filters.grouping === id}" aria-controls="ji-distribution-table">${text}</button>`).join('')}</div></header><div id="ji-distribution-table">${distributionTable(s, filters.grouping, true)}</div></section>
       <div class="ji-bottom"><section class="panel ji-panel"><header class="ji-panel-head"><div><h2>Comentarios de las actividades</h2><p>Detalle y estado de ejecución en el período</p></div></header>${s.evidence.length ? evidenceList(s, s.evidence, true) : empty('Los comentarios de tus actividades aparecerán aquí.')}</section>${s.achieved.length ? `<section class="panel ji-panel"><header class="ji-panel-head"><div><h2>Resultados alcanzados</h2><p>Resultados que confirmaste en tus objetivos generales</p></div></header>${achievedList(s.achieved)}</section>` : ''}</div></div>`;
     bindRange(el,ctx,range);
@@ -359,12 +376,18 @@
       widths:[.40,.18,.22,.20],rows:s.byPerson.map(p=>[p.name,String(p.activities),formatTime(p.minutes),String(p.updates)])});
     if (s.notes.length) sections.push({title:'Notas con revisión en el período',columns:['Revisión prevista','Nota','Autor','Responsable'],
       widths:[.2,.38,.21,.21],rows:s.notes.map(n=>[shortDate(n.date,true),n.title,n.author,n.responsible||'—'])});
+    const availability=absenceSection(s.absences,range,true);
+    if (availability) {
+      if (s.goalName && !s.memberName) availability.subtitle='Integrantes con aportes o notas vinculados al objetivo en el período.';
+      sections.push(availability);
+    }
+    const availabilityNote=s.absencesUnavailable ? ' No se pudo consultar la disponibilidad de los integrantes para este período.' : '';
     const rangeLabel=period==='day' ? longDate(range.from) : shortDate(range.from,true)+' al '+shortDate(range.to,true);
     const audience=[s.name,s.memberName,s.goalName].filter(Boolean).join(' · ');
     const suffix=audience.normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9_-]+/g,'_').slice(0,100);
     return {period,from:range.from,to:range.to,title:reportTitles[period]+' del equipo',periodLabel:audience+' · '+rangeLabel,
       author:null,takeaway:!sections.length?'Sin registros compartidos para los filtros y el período seleccionados.':'',
-      metrics:teamMetrics(s),sections,footnote:'Las horas-persona suman los tramos cerrados de las actividades de cada integrante. '+(s.spaces?'Los espacios se contabilizan aparte. ':'Los espacios personales se consultan en Mi trabajo. ')+'«Hecho» corresponde a la casilla de la actividad.',
+      metrics:teamMetrics(s),sections,footnote:'Las horas-persona suman los tramos cerrados de las actividades de cada integrante. '+(s.spaces?'Los espacios se contabilizan aparte. ':'Los espacios personales se consultan en Mi trabajo. ')+'«Hecho» corresponde a la casilla de la actividad.'+availabilityNote,
       abbreviatedComments:history.abbreviated,filename:'Informe_equipo_'+suffix+'_'+range.from+(range.to===range.from?'':'_'+range.to)+'.pdf'};
   }
 
@@ -378,6 +401,7 @@
     }).join('')}</ol>`).join('');
     host.innerHTML='<div class="ji-kpis compact">'+summaryCards+'</div>'+
       (report.takeaway ? empty(report.takeaway) : '')+
+      (s.absencesUnavailable ? '<p role="status">No se pudieron consultar las ausencias del período.</p>' : '')+
       (histories ? '<section class="panel ji-panel"><header class="ji-panel-head"><h2>Evolución de los aportes</h2></header>'+histories+'</section>' : '')+
       '<div class="ji-team-tables">'+report.sections.filter(section=>section.kind!=='comments').map(section=>reportSection(section,true)).join('')+'</div>';
     for(const link of host.querySelectorAll('[data-team-source]')) link.onclick=()=>window.JWorkgroups.openRecord(ctx,team.id,link.dataset.teamSource);
@@ -423,8 +447,22 @@
       async function readTeam(preferCache=false) {
         const team=await window.JCollab.readView(teamId,'analysis',range,{preferCache});
         if (!current()) throw new Error('Cambió el espacio activo.');
-        if (snapshot?.team===team) return snapshot;
-        snapshot={team,summary:window.JTeamInsights.summarize(team,range,scope)};
+        let absences=[],absencesUnavailable=false;
+        if (!scope.memberId || team.members.some(member=>member.id===scope.memberId && member.active!==false)) {
+          try {
+            const data=await window.JStore.teamAbsences(teamId,range.from,range.to,scope.memberId || null);
+            absences=data.absences;
+          } catch (error) {
+            if (error.code==='ACCESS' || error.code==='AUTH' || [401,403].includes(error.status)) throw error;
+            absencesUnavailable=true;
+          }
+        }
+        if (!current()) throw new Error('Cambió el espacio activo.');
+        const signature=JSON.stringify([absences,absencesUnavailable]);
+        if (snapshot?.team===team && snapshot.signature===signature) return snapshot;
+        const summary=window.JTeamInsights.summarize({...team,absences},range,scope);
+        summary.absencesUnavailable=absencesUnavailable;
+        snapshot={team,summary,signature};
         return snapshot;
       }
       let shown=null;
@@ -433,8 +471,8 @@
         try {
           const {team,summary}=await readTeam(true);
           if (!current()) return;
-          if (shown===team) return;
-          shown=team;
+          if (shown===summary) return;
+          shown=summary;
           scopeControls(scopeHost,team,ctx);
           teamDashboard(body,team,range,ctx,summary);
           button.disabled=false;
@@ -661,8 +699,9 @@
           (daily ? '' : shortDate(t.date,s.range.from.slice(0,4)!==s.range.to.slice(0,4))+'\n')+stages[executionStage(t)].single,t.priority])});
     }
 
+    if (s.absenceSection) sections.push(s.absenceSection);
     let takeaway = '';
-    if (!s.tasks.length && !milestones.length) takeaway = s.spaces.length
+    if (!s.tasks.length && !milestones.length && !s.absenceSection) takeaway = s.spaces.length
       ? 'En este período se registraron únicamente espacios sin objetivo.' : 'No se registraron actividades ni resultados en el período.';
     const footnote = 'Las horas corresponden a tramos cerrados. El cumplimiento del plan se calcula con la casilla «Hecho».';
     return {period,from:s.range.from,to:s.range.to,title:reportTitles[period],periodLabel:dateText,author,takeaway,metrics,sections,footnote,abbreviatedComments:!!history?.abbreviated,
@@ -679,7 +718,7 @@
     };
     const title=esc(section.title), subtitle=section.subtitle ? `<p>${esc(section.subtitle)}</p>` : '';
     const heading=dashboard ? `<header class="ji-panel-head"><div><h2>${title}</h2>${subtitle}</div></header>` : `<h3>${title}</h3>${subtitle}`;
-    return `<section class="${dashboard ? 'panel ji-panel' : 'ji-paper-section'}">${heading}
+    return `<section class="${dashboard ? 'panel ji-panel' : 'ji-paper-section'}"${section.kind==='absences'?' data-report-absences':''}>${heading}
       <div class="${dashboard ? 'ji-table-scroll' : 'ji-paper-scroll'}"><table${dashboard ? ' class="ji-table"' : ''}><colgroup>${section.widths.map(w => `<col style="width:${Math.round(w*100)}%">`).join('')}</colgroup>
       <thead><tr>${section.columns.map(c => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead>
       <tbody>${section.rows.map(rowHTML).join('')}</tbody></table></div></section>`;

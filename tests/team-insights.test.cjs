@@ -97,3 +97,31 @@ test('Una selección sin datos compartidos no formula conclusiones ni reporta en
   assert.match(report.takeaway,/Sin registros compartidos/);
   assert.equal(report.metrics[0].value,'0 min');
 });
+
+test('Las ausencias de los integrantes vigentes conservan sus nombres, su alcance y las horas reales',()=>{
+  const team=fixture();
+  const c='sin-actividad';
+  team.members=[...team.members,{id:c,name:'Carlos'}];
+  const absences=[
+    {userId:a,from:'2026-11-01',to:'2026-11-24',kind:'vacation'},
+    {userId:b,from:'2026-11-25',to:'2026-11-25',kind:'half',slot:'pm'},
+    {userId:c,from:'2026-11-29',to:'2026-12-02',kind:'leave'},
+    {userId:u,from:'2026-11-23',to:'2026-11-26',kind:'leave',name:'Exintegrante'},
+    {userId:'externo',from:'2026-11-24',to:'2026-11-24',kind:'leave',name:'Persona externa'}
+  ];
+  const original=JInsights.makeTeamReport(team,{},week,'week');
+  for (const full of [false,true]) {
+    const make=scope=>JInsights.makeTeamReport({...team,absences},scope,week,'week',full);
+    const report=make({});
+    assert.deepEqual(report.metrics,original.metrics);
+    assert.deepEqual(report.sections.at(-1).rows,[
+      ['Ana','23 nov 2026 al 24 nov 2026','Vacaciones'],
+      ['Blanca','25 nov 2026','Medio día libre · tarde'],
+      ['Carlos','29 nov 2026','Licencia']
+    ]);
+    assert.deepEqual(make({memberId:b}).sections.at(-1).rows,[report.sections.at(-1).rows[1]]);
+    assert.deepEqual(make({goalId}).sections.at(-1).rows.map(c=>c[0]),['Ana','Blanca']);
+    assert.deepEqual(make({memberId:c,goalId}).sections.at(-1).rows.map(c=>c[0]),['Carlos']);
+    assert.equal(make({memberId:c}).takeaway,'');
+  }
+});

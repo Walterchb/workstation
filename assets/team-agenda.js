@@ -80,7 +80,7 @@
       return '<button type="button" class="wta-slot'+(entry.segment.end?'':' wta-open')+'" data-jd-detail data-id="'+esc(task.id)+'" data-place="grid" data-segment="'+entry.index+
         '" data-start-minute="'+entry.start+'" data-end-minute="'+entry.end+'" style="'+style+'" aria-label="'+esc(label)+'" title="'+esc(label)+'">'+
         '<strong>'+esc(task.title)+'</strong><small>'+esc(range+sequence)+'</small>'+
-        (task.context?'<span class="wta-context">'+window.JMentions.render(task,'context')+'</span>':'')+'</button>';
+        (task.context?'<span class="wta-context">'+window.JMentions.render(task,'context',{inButton:true})+'</span>':'')+'</button>';
     }
     const body = entries.length ? '<div class="wta-day-grid" style="grid-template-rows:'+rows+'"><div class="wta-clock">'+tickLabels+'</div>'+
       members.map(member=>'<div class="wta-day-member" style="--wta-lanes:'+member.lanes+'" role="group" aria-label="'+esc(member.name)+'" data-member-id="'+esc(member.id)+'">'+

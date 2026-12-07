@@ -112,12 +112,15 @@
     }
     if (!response.ok) {
       const status = response.status;
-      const teams = /\/(workance_teams|workance_space|workance_calendar_space|workance_unlink|workance_member_directory|workance_team_people|workance_area_shares)$/.test(path);
+      const teams = /\/(workance_teams|workance_space|workance_calendar_space|workance_unlink|workance_member_directory|workance_team_people|workance_absences|workance_area_shares)$/.test(path);
       if (path.endsWith("/functions/v1/workance-invite") && status !== 401) {
         const error = failure(status === 404 && !data?.code ? "INVITE_SETUP" : String(data?.code || "INVITE_DELIVERY"),
           String(data?.message || (status === 404 ? "Despliega la función workance-invite en Supabase." : "No se pudo confirmar el envío de la invitación.")).slice(0,350), status);
         if (typeof data?.invitationId === "string") error.invitationId = data.invitationId;
         throw error;
+      }
+      if (path.endsWith("/workance_absences") && data?.code === "PGRST202") {
+        throw failure("TEAMS_SETUP","Instala supabase/team-absences.sql en el proyecto para consultar las ausencias compartidas.",status);
       }
       if (teams && data?.code === "PGRST202" && !path.endsWith("/workance_teams")) {
         throw failure("TEAMS_SETUP", "Instala la actualización de espacios en Supabase. Consulta docs/espacios.html.", status);
@@ -286,8 +289,21 @@
     : scopedRequest(
     ["unlinkPreview","unlink"].includes(action) ? "workance_unlink" : "workance_space",action,args,
     ["catalog","goal-names","meta","revision","agenda","notes","analysis","goals","record","threads","chat","search","reminders","updates","unlinkPreview"].includes(action));
+  async function teamAbsences(teamId,from,to,userId=null) {
+    const owner=activeOwner(), currentUser=user;
+    if (!owner) throw failure("AUTH",authMessage);
+    const data=await rpc("workance_absences",{p_team_id:teamId,p_from:from,p_to:to,p_user_id:userId},owner);
+    if (activeOwner()!==owner || user!==currentUser) throw failure("AUTH",authMessage);
+    if (data?.teamId!==teamId || data.from!==from || data.to!==to || !Array.isArray(data.absences) ||
+        (userId && data.absences.some(period=>period.userId!==userId))) {
+      throw failure("DATA","No se pudo verificar la disponibilidad del equipo.");
+    }
+    return data;
+  }
+
   const teamPeopleRequest=(action,args)=>scopedRequest("workance_team_people",action,args,true);
   const chatMentionRequest=(action,args)=>scopedRequest("workance_chat_mentions",action,args,true);
+  const mentionArea=(teamId,ownerId,kind,id)=>scopedRequest("workance_mention_area","get",{teamId,ownerId,kind,id},true);
   const teamAreaRequest=(action,args)=>scopedRequest("workance_area_shares",action,args,["list","mine","mention-catalog","area-names"].includes(action));
   const calendarSpaceRequest=(action,args)=>scopedRequest("workance_calendar_space",action,args,
     ["range","search","event","detail","categories"].includes(action));
@@ -768,6 +784,6 @@
     boot: exclusive(boot), signIn: exclusive(signIn), signOut: exclusive(signOut), save: exclusive(save), completeProfile: exclusive(completeProfile), askChat, syncChatBudget, suggestActivityTitles,
     activateInvitation: exclusive(activateInvitation), cancelInvitation,
     requestPasswordReset: exclusive(requestPasswordReset), updateRecoveredPassword: exclusive(updateRecoveredPassword), cancelPasswordRecovery,
-    activeOwner, teamsRequest, chatMentionRequest, spaceRequest, calendarSpaceRequest, teamAreaRequest, teamPeopleRequest, sendTeamInvitation, refreshAgenda
+    activeOwner, teamsRequest, mentionArea, chatMentionRequest, spaceRequest, calendarSpaceRequest, teamAreaRequest, teamPeopleRequest, teamAbsences, sendTeamInvitation, refreshAgenda
   });
 })();

@@ -40,14 +40,20 @@
   }
 
   // Los offsets corresponden al texto original. Un @ escrito a mano puede coincidir con un nombre real.
-  function render(task, field) {
+  function render(task, field, card) {
     const text = task[field] || '', esc = window.JUI.esc;
     let html = '', end = 0;
     for (const ref of forField(task,field)) {
       if (ref.start < end) continue;
       const hint = esc(badgeText(ref));
+      let attributes='';
+      if (card) {
+        const owner=card.owner || task.workspaceAuthorId || '', team=card.team || '';
+        attributes=(card.inButton?'':' tabindex="0"')+' title="" data-mention-ref="'+esc(ref.id)+'"'+
+          (owner?' data-mention-owner="'+esc(owner)+'"':'')+(team?' data-mention-team="'+esc(team)+'"':'');
+      }
       html += esc(text.slice(end,ref.start))+'<mark class="jmention-tag" data-mention-kind="'+ref.kind+
-        '" aria-description="'+hint+'">'+esc(text.slice(ref.start,ref.end))+'</mark>';
+        '" aria-description="'+hint+'"'+attributes+'>'+esc(text.slice(ref.start,ref.end))+'</mark>';
       end = ref.end;
     }
     return html+esc(text.slice(end));

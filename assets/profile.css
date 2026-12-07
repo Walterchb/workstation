@@ -29,3 +29,25 @@
 .jprofile-field input:read-only {border-color:transparent;background:#f4f6f7}
 .jprofile-logout {display:inline-flex;align-items:center;gap:6px;margin-right:auto;border:0;padding:8px 0;background:transparent;color:var(--muted);font:inherit;font-size:.85rem}
 .jprofile-logout:is(:hover,:focus-visible) {color:#87372c;text-decoration:underline}
+
+.jprofile-tabs {display:flex;gap:16px;padding:0 20px;border-bottom:1px solid var(--line)}
+.jprofile-tabs button {border:0;border-bottom:2px solid transparent;padding:10px 0;background:transparent;color:var(--muted);font:inherit;font-size:.86rem;cursor:pointer}
+.jprofile-tabs button[aria-selected=true] {border-color:var(--teal-deep);color:var(--navy);font-weight:700}
+.jprofile-account-pane:not([hidden]) {display:grid;gap:17px}
+.jprofile-absence-head {display:flex;align-items:start;justify-content:space-between;gap:12px}
+.jprofile-absence-head p,.jprofile-absence-empty {color:var(--muted);font-size:.8rem;line-height:1.5;margin:0}
+.jprofile-absence-head .btn {flex:none;min-height:32px;gap:3px;padding:5px 8px;font-size:.79rem}
+.jprofile-absence-empty {margin-top:18px}
+.jprofile-absence-list {list-style:none;padding:0;margin:12px 0 0}
+.jprofile-absence-list li {border-top:1px solid var(--line);padding:12px 0}
+.jprofile-absence-row {display:flex;align-items:center;justify-content:space-between;gap:6px}
+.jprofile-absence-row div,.jprofile-absence-form label {display:grid;gap:4px}
+.jprofile-absence-row strong {font-size:.86rem;color:var(--navy)}
+.jprofile-absence-row span,.jprofile-absence-form label {font-size:.77rem;color:var(--muted)}
+.jprofile-absence-form {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 10px;align-items:end}
+.jprofile-absence-form label:first-child {grid-column:1/-1}
+.jprofile-absence-form select,.jprofile-absence-form input {width:100%;min-width:0;min-height:34px;padding:5px 7px;background:#fff;border:1px solid var(--line);border-radius:4px;color:var(--ink);font:inherit;font-size:.83rem}
+.jprofile-absence-remove {background:none;border:0;padding:3px 0;justify-self:start;color:#93392e;font:inherit;font-size:.78rem;cursor:pointer}
+.jprofile-confirm:not([hidden]) {display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;padding:12px 18px;border-top:1px solid #eac8c3;background:#fff3ef}
+.jprofile-confirm p {width:100%;margin:0 0 3px;color:#6f362e;font-size:.82rem}
+.jprofile-confirm [data-profile-discard] {background:#992f27;border-color:#7c201c;color:#fff}

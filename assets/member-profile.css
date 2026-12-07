@@ -79,3 +79,14 @@
 .wm-read-head input {border:1px solid var(--line); border-radius:4px; min-height:32px; background:white; color:var(--ink); font:inherit; padding:3px 6px}
 .wm-reading .btn {min-height:30px; margin-top:6px}
 .wm-reading [data-day-records]:not(:empty) {margin-top:6px}
+.wm-absences {padding:14px 0;border-bottom:1px solid var(--line)}
+.wm-absences [data-absence-list] {margin-top:8px;font-size:.8rem;color:var(--muted)}
+.wm-absences ul {list-style:none;padding:0;margin:0}
+.wm-absences li {display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 12px;padding:4px 0}
+.wm-absences li strong {color:var(--ink)}
+.wm-absences li small {color:var(--teal-deep);font-weight:650}
+.wm-absences .wm-retry {border:0;background:transparent;color:var(--teal-deep);font:inherit;text-decoration:underline;cursor:pointer}
+.wm-day[data-absence],.wm-legend .wm-absence-key {
+  background-image:repeating-linear-gradient(135deg,transparent,transparent 3px,#66568c99 3px,#66568c99 5px);
+  border-color:#786a94;
+}

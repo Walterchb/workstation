@@ -38,7 +38,7 @@
     const personName=new Map(people.map(p=>[p.id,p.name]));
     const goalName=new Map(team.goals.map(g=>[g.id,g.title]));
     const byGoal=new Map(), byPerson=new Map(), groups=new Map();
-    const seenRecords=new Set(), seenUpdates=new Set(), notes=[];
+    const seenRecords=new Set(), seenUpdates=new Set(), notes=[], noteMembers=new Set();
     let activityMinutes=0, spaceMinutes=0, activities=0, spaces=0, checked=0, updates=0;
     const inRange=date=>date && date>=range.from && date<=range.to;
     const includePerson=id=>!scope.memberId || scope.memberId===id;
@@ -83,6 +83,8 @@
         }
       }
       if (record.kind==='note' && inRange(data.reviewDate) && (includePerson(record.authorId) || scope.memberId===record.assigneeId)) {
+        noteMembers.add(record.authorId);
+        if (record.assigneeId) noteMembers.add(record.assigneeId);
         notes.push({date:data.reviewDate,title:data.title,sourceId:record.id,author:record.authorName || personName.get(record.authorId) || 'Integrante',
           goal:goalName.get(record.goalId) || '',responsible:personName.get(record.assigneeId) || ''});
       }
@@ -106,7 +108,11 @@
     for (const group of threads) group.entries.sort(chron);
     threads.sort((a,b)=>chron(b.entries.at(-1),a.entries.at(-1)));
     notes.sort((a,b)=>cmp(a.date,b.date)||cmp(a.title,b.title));
-    return {teamId:team.id,name:team.name,range,memberName:scope.memberId ? personName.get(scope.memberId) || 'Integrante seleccionado' : '',
+    const currentMembers=new Map(team.members.filter(person=>person.active!==false).map(person=>[person.id,person.name]));
+    const absences=(team.absences || []).filter(p=>currentMembers.has(p.userId) && includePerson(p.userId) &&
+      (!scope.goalId || scope.memberId || byPerson.has(p.userId) || noteMembers.has(p.userId)))
+      .map(p=>({...p,name:currentMembers.get(p.userId) || p.name || 'Integrante'}));
+    return {teamId:team.id,name:team.name,range,absences,memberName:scope.memberId ? personName.get(scope.memberId) || 'Integrante seleccionado' : '',
       goalName:scope.goalId ? goalName.get(scope.goalId) || 'Objetivo seleccionado' : '',
       activities,spaces,checked,updates,activityMinutes,spaceMinutes,threads,notes,
       byGoal:[...byGoal.values()].sort((a,b)=>b.minutes-a.minutes||cmp(a.title,b.title)),

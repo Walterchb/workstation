@@ -154,3 +154,31 @@ test('Se fusionan cambios independientes y las vacaciones quedan intactas si hay
   assert.deepEqual(state.vacations,[mar,extended]);
   assert.equal(model.applyVacationChanges(state,previous,previous),false);
 });
+
+test('Ausencias admite vacaciones heredadas, licencias y medios días complementarios con sus franjas',()=>{
+  const state=agenda();
+  const legacy={id:'legacy',from:'2027-01-30',to:'2027-02-03'};
+  const leave={id:'permiso',kind:'leave',from:'2027-02-04',to:'2027-02-05'};
+  const am={id:'a',kind:'half',slot:'am',from:'2027-02-06',to:'2027-02-06'}, pm={...am,id:'p',slot:'pm'};
+  model.applyVacationChanges(state,[],[pm,legacy,leave,am]);
+  assert.deepEqual(state.vacations,[legacy,leave,am,pm]);
+  assert.deepEqual(state.vacations.map(model.absenceLabel),['Vacaciones','Licencia','Medio día libre · mañana','Medio día libre · tarde']);
+  assert.deepEqual(model.absencesAt(state,am.from),[am,pm]);
+  assert.deepEqual(model.absencesAt(state,'2027-02-07'),[]);
+  for (const extra of [{...am,id:'dos'}, {...leave,id:'día-completo',from:am.from,to:am.to}, {...am,slot:'x'}, {...am,to:'2027-02-07'}, {...leave,kind:'otro'}]) {
+    const others=[legacy,leave,am,pm].filter(period=>period.id!==extra.id);
+    assert.throws(()=>model.validate({...state,vacations:[...others,extra]}));
+  }
+});
+
+test('Un cambio de tipo o franja se guarda y se detecta un conflicto aunque no cambien las fechas',()=>{
+  const from='2027-03-01', original={id:'libre',kind:'half',slot:'pm',from,to:from},state=agenda();
+  model.applyVacationChanges(state,[],[original]);
+  const changed={...original,slot:'am'};
+  model.applyVacationChanges(state,[original],[changed]);
+  assert.deepEqual(state.vacations,[changed]);
+  assert.throws(()=>model.applyVacationChanges(state,[original],[]),/cambió/);
+  const leave={id:'libre',kind:'leave',from,to:from};
+  model.applyVacationChanges(state,[changed],[leave]);
+  assert.deepEqual(state.vacations,[leave]);
+});

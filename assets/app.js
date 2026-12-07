@@ -148,9 +148,10 @@
       await store.save(copy);
       const shared = doc => [doc.tasks,doc.notes || []].map(rows => rows.filter(row => row.share?.teamId));
       const renamed = state.profile?.name !== copy.profile?.name;
-      const changedTeam = renamed || JSON.stringify(shared(state)) !== JSON.stringify(shared(copy));
+      const availabilityChanged = JSON.stringify(state.vacations || []) !== JSON.stringify(copy.vacations || []);
+      const changedTeam = renamed || availabilityChanged || JSON.stringify(shared(state)) !== JSON.stringify(shared(copy));
       state=copy;
-      if (changedTeam) window.JCollab.agendaChanged(renamed?'profile':'agenda');
+      if (changedTeam) window.JCollab.agendaChanged(renamed || availabilityChanged ? 'profile' : 'agenda');
       render();
       return true;
     } catch(error) {
@@ -861,6 +862,7 @@
   });
   window.addEventListener('workance:calendar-markers',()=>{if(state && (hasTeam() || view==='calendar')){renderCalendar();updateDateTools();updateStatus();}});
   window.addEventListener('workance:space-data-changed',()=>{if(state && hasTeam())refreshBell(true);});
+  window.JMentionCard?.bind(()=>state && getContext());
   mobileEdit.connect(render);
   boot();
 })();
