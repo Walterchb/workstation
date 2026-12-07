@@ -10,11 +10,11 @@ begin
 end $$;
 
 insert into auth.users(id,email,email_confirmed_at) select ('aa100000-0000-4000-8000-00000000000'||n)::uuid,
-    'areas-'||n||'@workance.invalid',now() from generate_series(1,4) n;
+    'areas-'||n||'@workance.invalid',now() from generate_series(1,5) n;
 
 insert into workance_private.teams(id,name) values('aa200000-0000-4000-8000-000000000001','Uno'),('aa200000-0000-4000-8000-000000000002','Dos');
 insert into workance_private.members(team_id,user_id,role) select ('aa200000-0000-4000-8000-00000000000'||t)::uuid,
-    ('aa100000-0000-4000-8000-00000000000'||u)::uuid,role from (values(1,1,'member'),(1,2,'admin'),(2,1,'member'),(2,3,'admin')) m(t,u,role);
+    ('aa100000-0000-4000-8000-00000000000'||u)::uuid,role from (values(1,1,'member'),(1,2,'admin'),(2,1,'member'),(2,3,'admin'),(1,5,'member'),(2,5,'member')) m(t,u,role);
 -- La prueba usa una única transacción reversible. Simula otro ciclo de revisión del equipo.
 create function pg_temp.reset_revision(team uuid) returns bigint language plpgsql security definer set search_path='' as $$
 declare value bigint;
@@ -25,6 +25,7 @@ do $area$
 declare
     a text:='aa100000-0000-4000-8000-000000000001'; b text:='aa100000-0000-4000-8000-000000000002';
     c text:='aa100000-0000-4000-8000-000000000003'; stranger text:='aa100000-0000-4000-8000-000000000004';
+    both_teams text:='aa100000-0000-4000-8000-000000000005';
     team1 text:='aa200000-0000-4000-8000-000000000001'; team2 text:='aa200000-0000-4000-8000-000000000002';
     req jsonb:='{"areaId":"tes"}'; doc jsonb; preview jsonb; args jsonb; val jsonb; second jsonb; prev_rev bigint;
 begin
@@ -46,6 +47,7 @@ begin
     val:=public.workance_area_shares('save',args);
     perform pg_temp.check_area(val->'teamIds'=jsonb_build_array(team1,team2) and public.workance_area_shares('save',args)=val,'varios equipos y reintento');
     perform pg_temp.check_area(public.jornada_leer()->'document'=doc,'compartir conserva el documento personal');
+    perform pg_temp.check_area(public.workance_area_shares('mention-catalog','{}')->'areas'='[]','el autor no duplica sus entradas personales');
 
     perform set_config('request.jwt.claim.sub',b,true);
     val:=public.workance_area_shares('list',jsonb_build_object('teamId',team1));
@@ -54,6 +56,12 @@ begin
         and jsonb_array_length(val#>'{areas,0,people}')=1 and jsonb_array_length(val#>'{areas,0,subareas}')=1
         and val::text !~* 'privad|archivada|secreto','aislamiento de campos, personas y áreas');
     perform pg_temp.expect_area_error('list',jsonb_build_object('teamId',team2),'42501');
+    val:=public.workance_area_shares('mention-catalog','{}');
+    perform pg_temp.check_area(val->>'userId'=b and jsonb_array_length(val->'areas')=1 and val#>>'{areas,0,ownerId}'=a
+        and val#>'{areas,0,teamNames}'='["Uno"]' and val#>'{areas,0,area}'='{"id":"tes","name":"Tesorería","scope":"external"}'
+        and val#>'{areas,0,subareas}'='[{"id":"s","name":"Mercados","areaId":"tes"}]'
+        and val#>'{areas,0,people}'='[{"id":"p","name":"Contacto uno","areaId":"tes","subareaId":"s","role":"Analista"}]',
+        'el editor recibe identificadores y nombres activos, sin correos, notas ni hijos archivados o sin compartir');
     perform pg_temp.expect_area_error('save',args||jsonb_build_object('ownerId',a,'teamIds',jsonb_build_array(team1)),'PT404');
     second:='{"version":1,"goals":[],"tasks":[],"team":{"areas":[{"id":"tes","name":"Mi propia área","archived":false}],"people":[]}}';
     perform public.jornada_guardar(0,gen_random_uuid(),second);
@@ -61,11 +69,17 @@ begin
     perform public.workance_area_shares('save',req||jsonb_build_object('expectedTeamIds',preview->'teamIds','stamp',preview->'stamp','teamIds',jsonb_build_array(team1)));
     val:=public.workance_area_shares('list',jsonb_build_object('teamId',team1));
     perform pg_temp.check_area(jsonb_array_length(val->'areas')=2 and val#>>'{areas,0,ownerId}'=b,'IDs locales repetidos tienen propietarios independientes');
+    perform set_config('request.jwt.claim.sub',both_teams,true);
+    val:=public.workance_area_shares('mention-catalog','{}');
+    perform pg_temp.check_area(jsonb_array_length(val->'areas')=2 and val#>>'{areas,0,ownerId}'=b and val#>>'{areas,1,ownerId}'=a
+        and val#>'{areas,1,teamNames}'='["Dos","Uno"]','dos vías al mismo directorio se consolidan, dos autores con el mismo ID siguen separados');
 
     perform set_config('request.jwt.claim.sub',c,true);
     perform pg_temp.check_area(public.workance_area_shares('list',jsonb_build_object('teamId',team2))#>>'{areas,0,ownerId}'=a,'equipo alternativo autorizado');
     perform set_config('request.jwt.claim.sub',stranger,true);
     perform pg_temp.expect_area_error('list',jsonb_build_object('teamId',team1),'42501');
+    perform pg_temp.check_area(public.workance_area_shares('mention-catalog',jsonb_build_object('teamId',team1,'ownerId',a))->'areas'='[]',
+        'no se puede consultar el catálogo de otro usuario ni forzar el equipo');
 
     perform set_config('request.jwt.claim.sub',a,true);
     preview:=public.workance_area_shares('mine',req);
@@ -81,6 +95,7 @@ begin
     perform set_config('request.jwt.claim.sub',b,true);
     val:=public.workance_area_shares('list',jsonb_build_object('teamId',team1));
     perform pg_temp.check_area(jsonb_array_length(val->'areas')=1 and val#>>'{areas,0,ownerId}'=b,'descompartir retira solo el área del autor');
+    perform pg_temp.check_area(public.workance_area_shares('mention-catalog','{}')->'areas'='[]','el editor deja de ofrecer el área retirada');
     perform set_config('request.jwt.claim.sub',c,true);
     val:=public.workance_area_shares('list',jsonb_build_object('teamId',team2));
     perform pg_temp.check_area(val#>>'{areas,0,people,0,detail}'='Correo actualizado','el otro equipo ve cambios del directorio original');
@@ -95,10 +110,18 @@ begin
     perform public.workance_area_shares('save',req||jsonb_build_object('expectedTeamIds','[]'::jsonb,'stamp',preview->'stamp','teamIds',jsonb_build_array(team2)));
 end $area$;
 reset role;
+delete from workance_private.members where team_id='aa200000-0000-4000-8000-000000000002' and user_id='aa100000-0000-4000-8000-000000000005';
+set local role authenticated;
+select set_config('request.jwt.claim.sub','aa100000-0000-4000-8000-000000000005',true);
+select pg_temp.check_area(jsonb_array_length(public.workance_area_shares('mention-catalog','{}')->'areas')=1
+    and public.workance_area_shares('mention-catalog','{}')#>>'{areas,0,area,name}'='Mi propia área',
+    'al perder la membresía deja de recibir el directorio de ese equipo y conserva el de su otro equipo');
+reset role;
 delete from workance_private.members where team_id='aa200000-0000-4000-8000-000000000002' and user_id='aa100000-0000-4000-8000-000000000001';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','aa100000-0000-4000-8000-000000000003',true);
 select pg_temp.check_area(public.workance_area_shares('list','{"teamId":"aa200000-0000-4000-8000-000000000002"}')->'areas'='[]','retirar a quien comparte revoca sus áreas');
+select pg_temp.check_area(public.workance_area_shares('mention-catalog','{}')->'areas'='[]','la baja del autor retira sus menciones');
 select set_config('request.jwt.claim.sub','aa100000-0000-4000-8000-000000000001',true);
 select pg_temp.expect_area_error('list','{"teamId":"aa200000-0000-4000-8000-000000000002"}','42501');
 select pg_temp.check_area(public.jornada_leer()->'document'#>>'{team,areas,0,name}'='Tesorería','se conserva el directorio del exmiembro');

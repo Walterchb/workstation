@@ -33,3 +33,56 @@ test('reutilizar distingue homónimos y conserva solamente las menciones del tex
   assert.equal(JModel.reuseActivities(state,day,next,selected),0);
   assert.doesNotThrow(()=>JModel.validate(state));
 });
+
+require('../assets/sheet-model.js');
+
+function projection(id,threadId,goalId,date,patch = {}) {
+  return {id,threadId,goalId,sourceId:'personal-'+id,authorId:'walter',authorName:'Walter',kind:'activity',linked:true,
+    data:JModel.task({title:'Conciliar posiciones',date,comment:'Entregué el extracto',context:'En revisión',
+      done:true,status:'Culminado',segments:[{start:'09:00',end:'09:30'},{start:'13:00',end:'14:00'}]}),...patch};
+}
+
+test('la selección de equipo conserva hilos homónimos y reúne los tramos e historial de cada hilo', () => {
+  const team = {id:'tesoreria',records:[
+    projection('anterior','control','g1','2026-12-01'),
+    projection('reciente','control','g1','2026-12-03'),
+    projection('otro','contrato','g2','2026-12-02'),
+    projection('propio','tercero','g3','2026-12-04',{authorId:'ana'}),
+    projection('retirado','pasado','g2','2026-12-03',{linked:false}),
+    projection('nota','nota','g2','2026-12-03',{kind:'note'}),
+  ]};
+  const selected = JSheetModel.reusableTeamRecords(team,'ana',[]);
+  assert.deepEqual(selected.map(x=>[x.activity.id,x.activity.segments.length,x.reason]),[['reciente',2,''],['otro',2,'']]);
+  const otherTeam = JModel.task({share:{teamId:'legal',threadId:'control'}});
+  const continued = JModel.task({share:{teamId:team.id,threadId:'contrato'}});
+  assert.deepEqual(JSheetModel.reusableTeamRecords(team,'ana',[otherTeam,continued]).map(x=>!!x.reason),[false,true]);
+  team.records.push(projection('raiz','control','g1','2026-12-03',{authorId:'ana'}));
+  const rootRow=JModel.task({id:'personal-raiz',share:{teamId:team.id}});
+  assert.equal(!!JSheetModel.reusableTeamRecords(team,'ana',[rootRow])[0].reason,true);
+});
+
+test('continuar crea una fila nueva validable, asigna solo vínculos de objetivo explícitos y no hereda el avance del compañero', () => {
+  const state = JModel.empty(), team = 'tesoreria', date='2026-12-04';
+  const record = projection('publicado','hilo','objetivo-equipo','2026-12-03');
+  record.data.meeting = true; record.data.priority = 'Alta'; record.data.origin='Imprevista';
+  record.data.category='Categoría ajena';
+  state.goals.push({id:'personal',title:'Mismo título',color:'#abcdef',status:'En curso',description:'',result:'',achievedOn:''});
+  const original = JSON.stringify(record);
+  const fresh = JSheetModel.continueTeamRecord(state,date,team,record);
+  assert.notEqual(fresh.id,record.sourceId);
+  assert.deepEqual([fresh.title,fresh.goalId,fresh.date,fresh.meeting,fresh.priority,fresh.category],
+    [record.data.title,'',date,true,'Alta',JModel.defaultCategory(state)]);
+  assert.deepEqual([fresh.context,fresh.comment,fresh.segments,fresh.done,fresh.status,fresh.origin,fresh.mentions],
+    ['','',[],false,'Pendiente','Planificada',undefined]);
+  assert.deepEqual(fresh.share,{teamId:team,threadId:'hilo',goalId:'objetivo-equipo'});
+  assert.deepEqual(state.tasks,[]);
+  state.tasks.push(fresh);
+  assert.doesNotThrow(()=>JModel.validate(state));
+  state.goals[0].workspaceLinks={[team]:record.goalId};
+  assert.equal(JSheetModel.continueTeamRecord(state,date,team,record).goalId,'personal');
+  state.goals.push({...state.goals[0],id:'tambien'});
+  assert.equal(JSheetModel.continueTeamRecord(state,date,team,record).goalId,'');
+  assert.equal(JSON.stringify(record),original);
+  const noGoal = JSheetModel.continueTeamRecord(state,date,team,{...record,threadId:null,goalId:null});
+  assert.deepEqual(noGoal.share,{teamId:team,threadId:record.id});
+});

@@ -66,7 +66,7 @@ test('trim, reutilizar, renombrar y retirar texto mantienen las referencias de c
   assert.ok(!Object.hasOwn(cleanTask({...from,kind:'space'}),'mentions'));
 });
 
-test('el desplegable escribe texto y conserva la identidad seleccionada aunque haya dos personas con igual nombre', () => {
+function picker() {
   class Fake extends EventTarget {
     constructor(){ super(); this.dataset={}; this.style={}; this.attrs=new Map();this.children=[];this.hidden=true;this.isConnected=true;this.maxLength=-1;this.scrollHeight=80; }
     setAttribute(k,v){this.attrs.set(k,v);}
@@ -84,6 +84,11 @@ test('el desplegable escribe texto y conserva la identidad seleccionada aunque h
   global.window=new EventTarget();
   global.innerHeight=900;
   window.JUI=ui;
+  return {dialog,node,emit};
+}
+
+test('el desplegable escribe texto y conserva la identidad seleccionada aunque haya dos personas con igual nombre', () => {
+  const {dialog,node,emit}=picker();
   const people=[
     {id:'p1',kind:'person',name:'Ana',areaName:'Legal',areaId:'a1'},
     {id:'p2',kind:'person',name:'Ana',areaName:'Riesgos',areaId:'a2',subareaId:'sub2',subareaName:'Crédito'}
@@ -110,6 +115,63 @@ test('el desplegable escribe texto y conserva la identidad seleccionada aunque h
   emit('keydown',{key:'Enter'});
   assert.deepEqual(refs[1],{field:'comment',kind:'subarea',id:'sub3',label:'Crédito',start:10,end:18,areaId:'a3',areaName:'Consultoría'});
   menu.destroy();
+});
+
+test('el editor combina el directorio propio y las áreas compartidas por membresía y descarta respuestas obsoletas', async () => {
+  const {dialog,node,emit}=picker();
+  require('../assets/team-model');
+  window.JTeamModel=globalThis.JTeamModel;
+  require('../assets/shared-areas');
+  const local={team:{areas:[{id:'a',name:'Legal'}],people:[]}};
+  let user='colega';
+  const pending=[];
+  window.JStore={activeOwner:()=>user,teamAreaRequest(action,args) {
+    assert.equal(action,'mention-catalog');assert.deepEqual(args,{});
+    return new Promise((resolve,reject)=>pending.push({resolve,reject}));
+  }};
+  const source={ownerId:'walter',ownerName:'Walter',teamNames:['Finanzas','Riesgos'],
+    area:{id:'a',name:'Legal'},subareas:[{id:'s',areaId:'a',name:'Contratos'}],
+    people:[{id:'p',areaId:'a',subareaId:'s',name:'Ana',role:'Abogada'}]};
+  const catalog={userId:user,areas:[source,{...source,ownerId:user}]};
+  const ids=()=>dialog.children[0].children.map(row=>row.dataset.mentionId);
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  const type=value=>{
+    emit('beforeinput');node.setRangeText(value,node.selectionStart,node.selectionEnd);emit('input');
+  };
+  let refs=[];
+  node.value='';node.selectionStart=node.selectionEnd=0;
+  const menu=bind(dialog,{field:n=>n===node?'comment':null,state:()=>local,read:()=>refs,write:(_,v)=>{refs=v;}});
+  try {
+    assert.equal(pending.length,0);
+    type('@');
+    assert.deepEqual(ids(),['a']);
+    type('A');type('n');
+    assert.equal(pending.length,1);
+    pending.shift().resolve(catalog);await tick();
+    const key=id=>JSON.stringify(['walter',id]);
+    assert.deepEqual(ids(),[key('p'),key('s'),key('a')]);
+    assert.match(dialog.children[0].children[0].children[1].children[1].textContent,/Contratos.*Finanzas, Riesgos.*Walter/);
+    emit('keydown',{key:'Enter'});
+    assert.deepEqual(refs,[{field:'comment',kind:'person',id:key('p'),label:'Ana',start:0,end:4,
+      areaId:key('a'),areaName:'Legal',subareaId:key('s'),subareaName:'Contratos'}]);
+    assert.match(globalThis.JMentions.render({comment:node.value,mentions:refs},'comment'),/>@Ana<\/mark>/);
+    type('@');
+    window.dispatchEvent(new Event('workance:teams-changed'));
+    assert.equal(pending.length,2);
+    pending.pop().resolve({userId:user,areas:[]});await tick();
+    pending.pop().resolve(catalog);await tick();
+    assert.deepEqual(ids(),['a']);
+    emit('keydown',{key:'Escape'});
+    type(' ');type('@');
+    pending.shift().reject(new Error('Sin red'));await tick();
+    assert.deepEqual(ids(),['a']);
+    emit('keydown',{key:'Escape'});
+    type(' ');type('@');
+    user='otra-cuenta';
+    pending.shift().resolve(catalog);await tick();
+    assert.equal(dialog.children[0].hidden,true);
+    assert.equal(local.team.areas.length,1);
+  } finally {menu.destroy();}
 });
 
 test('los distintivos colorean sólo los rangos enlazados y escapan contenido, atributos y texto sin enlazar', () => {

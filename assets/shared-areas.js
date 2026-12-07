@@ -19,6 +19,24 @@
     return directory;
   }
 
+  async function mentionEntries(owner) {
+    const store=window.JStore;
+    if (!owner || owner!==store.activeOwner()) return [];
+    const catalog=await store.teamAreaRequest('mention-catalog',{});
+    if (owner!==store.activeOwner()) return [];
+    if (catalog?.userId!==owner || !Array.isArray(catalog.areas)) throw new Error('No se pudieron consultar las áreas compartidas.');
+    const entries=[];
+    for (const source of catalog.areas) {
+      if (source.ownerId===owner) continue;
+      // La misma referencia conserva su identidad aunque el área llegue por otro equipo.
+      const team=project([source]);
+      for (const entry of window.JTeamModel.entries({team})) {
+        entries.push({...entry,ownerName:source.ownerName,teamNames:source.teamNames});
+      }
+    }
+    return entries;
+  }
+
   async function refresh(view) {
     const {ctx,host}=view;
     const pending=++view.sequence;
@@ -139,5 +157,5 @@
     dialog.addEventListener('close',()=>{dialog.remove();if(trigger?.isConnected)trigger.focus({preventScroll:true});},{once:true});
     document.body.append(dialog);dialog.showModal();form.querySelector('[data-cancel]').focus();void load();
   }
-  window.JSharedAreas=Object.freeze({render,open,leave});
+  window.JSharedAreas=Object.freeze({render,open,leave,mentionEntries});
 })();

@@ -73,6 +73,33 @@ declare
     current_teams uuid[]; expected uuid[]; desired uuid[];
 begin
     if actor is null then raise exception using errcode='42501',message='Inicia sesión para consultar áreas.'; end if;
+    if p_action='mention-catalog' then
+        -- Una misma área puede llegar por varios equipos. Proyectar una sola vez y
+        -- devolver sólo los campos necesarios para identificar una mención en Personal.
+        with sources as (
+            select s.owner_id,s.area_id,min(m.display_label) as owner_name,
+                array_agg(distinct t.name order by t.name) as team_names
+            from workance_private.members me
+            join workance_private.area_shares s on s.team_id=me.team_id and s.owner_id<>actor
+            join workance_private.teams t on t.id=s.team_id
+            join workance_private.members m on (m.team_id,m.user_id)=(s.team_id,s.owner_id)
+            where me.user_id=actor
+            group by s.owner_id,s.area_id
+        ), visible as materialized (
+            select s.*,workance_private.area_projection(a.document->'team',s.area_id) as item
+            from sources s join jornada_private.agendas a on a.user_id=s.owner_id
+        )
+        select jsonb_build_object('userId',actor,'areas',coalesce(jsonb_agg(jsonb_build_object(
+            'ownerId',v.owner_id,'ownerName',coalesce(v.owner_name,'Integrante'),'teamNames',v.team_names,
+            'area',workance_private.pick(v.item->'area',array['id','name','scope']),
+            'subareas',(select coalesce(jsonb_agg(workance_private.pick(s,array['id','name','areaId']) order by s->>'id'),'[]')
+                from jsonb_array_elements(v.item->'subareas') s),
+            'people',(select coalesce(jsonb_agg(workance_private.pick(p,array['id','name','areaId','subareaId','role']) order by p->>'id'),'[]')
+                from jsonb_array_elements(v.item->'people') p)
+        ) order by v.item#>>'{area,name}',v.owner_id,v.area_id),'[]'::jsonb)) into result
+        from visible v where v.item is not null;
+        return result;
+    end if;
     if p_action='list' then
         tid:=(p_args->>'teamId')::uuid;
         -- Una sola lectura verifica la membresía y obtiene las proyecciones autorizadas.

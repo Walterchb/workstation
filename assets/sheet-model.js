@@ -18,6 +18,42 @@
     return { date, baseline, rows: clone(baseline), defaultCategory:model.defaultCategory(state) };
   }
 
+  // Only a team projection identifies the shared objective and the continuing thread.
+  function reusableTeamRecords(team, ownerId, rows) {
+    const occupied = new Set(rows.filter(row => row.share?.teamId === team.id).map(row => row.share.threadId));
+    const ownSources = new Set(rows.map(row => row.id));
+    const latest = new Map();
+    for (const record of team.records) {
+      if (record.kind !== 'activity' || record.linked === false || record.data.kind === 'space') continue;
+      const thread = record.threadId || record.id;
+      if (record.authorId === ownerId) {
+        if (ownSources.has(record.sourceId)) occupied.add(thread);
+        continue;
+      }
+      if (!record.data.title?.trim()) continue;
+      const lastStart = (record.data.segments || []).reduce((last,part) => part.start > last ? part.start : last, '');
+      const order = [record.data.date,lastStart,record.updatedAt || '',record.id].join('|');
+      if (!latest.has(thread) || order > latest.get(thread).order) latest.set(thread,{record,order,thread});
+    }
+    return [...latest.values()].sort((a,b) => b.order.localeCompare(a.order)).map(({record,thread}) => ({
+      record,
+      activity:{...record.data,id:record.id,goalId:record.goalId || '',segments:record.data.segments || []},
+      reason:occupied.has(thread) ? 'Ya continúas esta actividad en esta jornada' : ''
+    }));
+  }
+
+  function continueTeamRecord(state, date, teamId, record) {
+    const source = record.data;
+    const share = {teamId,threadId:record.threadId || record.id};
+    const linked = record.goalId ? state.goals.filter(goal => goal.workspaceLinks?.[teamId] === record.goalId) : [];
+    if (record.goalId) share.goalId = record.goalId;
+    const task = model.task({date,title:source.title,share,goalId:linked.length === 1 ? linked[0].id : '',
+      category:model.categoryForNewTask(state,source.category),
+      priority:model.priorities.includes(source.priority) ? source.priority : 'Media'},state);
+    model.setMeeting(task,source.meeting);
+    return task;
+  }
+
   // A snapshot shares unchanged rows with the previous one. Typing into one long
   // comment should not keep a second copy of every other comment in the day.
   function createHistory(rows) {
@@ -337,5 +373,5 @@
     state.tasks = tasks;
   }
 
-  globalThis.JSheetModel = {createDraft, createHistory, newRow, insertRow, moveRow, normalizeTime, parseTSV, clearCells, paste, pasteTextColumn, readPlan, insertPlan, isUnused, applyDay};
+  globalThis.JSheetModel = {reusableTeamRecords, continueTeamRecord, createDraft, createHistory, newRow, insertRow, moveRow, normalizeTime, parseTSV, clearCells, paste, pasteTextColumn, readPlan, insertPlan, isUnused, applyDay};
 })();

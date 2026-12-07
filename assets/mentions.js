@@ -154,7 +154,7 @@
     const normalized = fold(query), terms = normalized.split(' ').filter(Boolean);
     return entries.filter(entry => {
       const scope = entry.scope === 'external' ? 'externa' : 'interna';
-      const haystack = fold([entry.name,entry.areaName,entry.subareaName,entry.role,scope].filter(Boolean).join(' '));
+      const haystack = fold([entry.name,entry.areaName,entry.subareaName,entry.role,scope,entry.ownerName,...(entry.teamNames || [])].filter(Boolean).join(' '));
       return !entry.archived && terms.every(term => haystack.includes(term));
     }).sort((a,b) => Number(fold(b.name).startsWith(normalized)) - Number(fold(a.name).startsWith(normalized)) ||
       a.name.localeCompare(b.name,'es') || (a.areaName || '').localeCompare(b.areaName || '','es') ||
@@ -294,7 +294,9 @@
     list.setAttribute('aria-label','Personas, áreas y subáreas');
     list.hidden = true;
     dialog.append(list);
-    let fieldNode = null, choices = [], selected = 0, applying = false;
+    let fieldNode = null, choices = [], selected = 0, applying = false, lookup = null;
+    const owner = window.JStore?.activeOwner?.();
+    const personal = () => owner && owner === window.JStore?.activeOwner?.() && !window.JSpaces?.current()?.id;
     const before = new WeakMap(), previous = new WeakMap();
 
     const colors = textHighlighter(dialog,() => { if (fieldNode) position(); });
@@ -312,8 +314,10 @@
         fieldNode.removeAttribute('aria-controls');
       }
       fieldNode = null;
+      lookup = null;
       choices = [];
       list.hidden = true;
+      list.textContent = '';
     }
 
     function position() {
@@ -349,16 +353,36 @@
       }
     }
 
+    function loadShared(node,start) {
+      const request = {start,status:'loading',entries:[],time:Date.now()};
+      lookup = request;
+      window.JSharedAreas.mentionEntries(owner).then(entries => {
+        request.entries = entries;
+        request.status = 'ready';
+      },() => { request.status = 'error'; }).then(() => {
+        if (lookup !== request || fieldNode !== node) return;
+        if (!node.isConnected || !personal()) { close(); return; }
+        request.time = Date.now();
+        show(node);
+      });
+    }
+
     function show(node) {
-      close();
-      if (!opts.field(node) || node.readOnly || node.disabled) return;
+      if (!opts.field(node) || node.readOnly || node.disabled) { close(); return; }
       const t = token(node.value,node.selectionStart,node.selectionEnd);
-      if (!t) return;
+      if (!t) { close(); return; }
       const refs = opts.read(node) || [];
-      if (refs.some(ref => ref.field === opts.field(node) && ref.start === t.start && validRef(node.value,ref))) return;
-      const entries = window.JTeamModel.entries(opts.state());
+      if (refs.some(ref => ref.field === opts.field(node) && ref.start === t.start && validRef(node.value,ref))) { close(); return; }
+      if (fieldNode && fieldNode !== node) close();
+      const activeChoice = lookup?.query === t.query ? lookup.highlighted : null;
+      if (personal() && window.JSharedAreas?.mentionEntries && window.navigator?.onLine !== false) {
+        if (!lookup || lookup.start !== t.start || (lookup.status !== 'loading' && Date.now()-lookup.time > 30000)) loadShared(node,t.start);
+        lookup.query = t.query;
+        lookup.highlighted = activeChoice;
+      } else lookup = null;
+      const entries = window.JTeamModel.entries(opts.state()).concat(lookup?.entries || []);
       choices = matches(entries,t.query);
-      if (!choices.length && /[\s.,:;!?]/u.test(t.query)) return;
+      if (!choices.length && lookup?.status !== 'loading' && /[\s.,:;!?]/u.test(t.query)) { close(); return; }
       fieldNode = node;
       list.hidden = false;
       node.setAttribute('aria-autocomplete','list');
@@ -367,7 +391,9 @@
         const empty = document.createElement('div');
         empty.setAttribute('role','option');
         empty.setAttribute('aria-disabled','true');
-        empty.textContent = entries.length ? 'Sin coincidencias en Equipo.' : 'Agrega un área, una subárea o una persona en Equipo para mencionarla.';
+        empty.textContent = lookup?.status === 'loading' ? 'Buscando en las áreas compartidas…' :
+          lookup?.status === 'error' || (personal() && window.navigator?.onLine === false) ? 'Sin coincidencias personales. Las áreas compartidas no están disponibles.' :
+          entries.length ? 'Sin coincidencias en tus áreas.' : 'Aún no hay áreas o personas disponibles para mencionar.';
         list.replaceChildren(empty);
         position();
         return;
@@ -390,23 +416,28 @@
         type.textContent = entry.kind === 'area' ? (entry.scope === 'external' ? 'Área externa' : 'Área interna') : entry.kind === 'subarea' ? 'Subárea' : 'Persona';
         copy.className = 'jmention-choice';
         copy.append(name);
-        if (entry.kind !== 'area' && entry.areaName) {
+        if ((entry.kind !== 'area' && entry.areaName) || entry.teamNames?.length) {
           const area = document.createElement('small');
           const nameWithScope = entry.scope === 'external' ? entry.areaName+' (externa)' : entry.areaName;
-          const path = [nameWithScope,entry.kind === 'person' && entry.subareaName].filter(Boolean).join(' / ');
-          area.textContent = [entry.role,path].filter(Boolean).join(' · ');
+          const path = [entry.kind !== 'area' && nameWithScope,entry.kind === 'person' && entry.subareaName].filter(Boolean).join(' / ');
+          area.textContent = [entry.role,path,entry.teamNames?.join(', '),entry.ownerName].filter(Boolean).join(' · ');
           copy.append(area);
         }
         row.append(glyph,copy,type);
         return row;
       }));
-      highlight(0);
+      const index = activeChoice ? choices.findIndex(item => item.kind === activeChoice.kind && item.id === activeChoice.id) : -1;
+      highlight(Math.max(index,0));
       position();
     }
 
     function choose(index) {
       const node = fieldNode, entry = choices[index];
       if (!node || !entry) return;
+      if (entry.teamNames && (!personal() || window.navigator?.onLine === false || !lookup || Date.now()-lookup.time > 30000)) {
+        revalidate();
+        return;
+      }
       const field = opts.field(node), t = token(node.value,node.selectionStart,node.selectionEnd);
       close();
       if (!field || !t) return;
@@ -454,8 +485,11 @@
     dialog.addEventListener('keydown',e => {
       if (!fieldNode || e.target!==fieldNode || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (!choices.length && e.key !== 'Escape') { if (e.key === 'Enter' || e.key === 'Tab') close(); return; }
-      if (e.key === 'ArrowDown') highlight(Math.min(choices.length-1,selected+1));
-      else if (e.key === 'ArrowUp') highlight(Math.max(0,selected-1));
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        highlight(Math.min(choices.length-1,Math.max(0,selected+step)));
+        if (lookup) lookup.highlighted = choices[selected];
+      }
       else if (e.key === 'Enter' || e.key === 'Tab') choose(selected);
       else if (e.key === 'Escape') close();
       else return;
@@ -477,9 +511,18 @@
     },true);
     window.visualViewport?.addEventListener('resize',position);
     window.visualViewport?.addEventListener('scroll',position);
+    function revalidate() {
+      lookup = null;
+      if (fieldNode) show(fieldNode);
+    }
+    const updates = ['workance:teams-changed','workance:space-data-changed','online','offline'];
+    for (const event of updates) window.addEventListener(event,revalidate);
+    window.addEventListener('workance:space-changed',close);
     function destroy() {
       close();
       colors.destroy();
+      for (const event of updates) window.removeEventListener(event,revalidate);
+      window.removeEventListener('workance:space-changed',close);
       window.visualViewport?.removeEventListener('resize',position);
       window.visualViewport?.removeEventListener('scroll',position);
     }
