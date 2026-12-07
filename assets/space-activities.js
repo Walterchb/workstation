@@ -92,20 +92,37 @@
     const threads=new Map();
     for (const row of records) {
       const key=row.threadId || row.id;
-      if (!threads.has(key)) threads.set(key,{creatorId:null,contributorIds:[],linkedIds:[],linkable:false});
+      if (!threads.has(key)) threads.set(key,{key,origin:row,creatorId:null,contributorIds:[],linkedIds:[],linkable:false});
       const thread=threads.get(key);
-      if (row.id===key) thread.creatorId=row.authorId;
+      if (row.id===key) {
+        thread.creatorId=row.authorId;
+        thread.origin=row;
+      } else if (thread.origin.id!==key && row.data.date<thread.origin.data.date) thread.origin=row;
       if (row.authorId && !thread.contributorIds.includes(row.authorId)) thread.contributorIds.push(row.authorId);
       if (row.linked!==false) thread.linkable=true;
     }
     return threads;
   }
 
-  function memberRoles(memberId,thread) {
+  function activitySharing(info,key,viewerId) {
+    const group=info.groups.get(key);
+    if (!group) return null;
+    const threads=group.keys.map(id=>info.threads.get(id));
+    const creators=new Set(), contributors=new Set(), linked=new Set();
+    for (const thread of threads) {
+      if (thread.creatorId) creators.add(thread.creatorId);
+      for (const id of thread.contributorIds) contributors.add(id);
+      for (const id of thread.linkedIds) linked.add(id);
+    }
+    const available=threads.filter(thread=>thread.linkable && !thread.linkedIds.includes(viewerId));
+    return {title:group.title,threads,creators,contributors,linked,available};
+  }
+
+  function memberRoles(memberId,sharing) {
     const roles=[];
-    if (thread.creatorId===memberId) roles.push('Creó la actividad');
-    else if (thread.contributorIds.includes(memberId)) roles.push('Registró avances');
-    if (thread.linkedIds.includes(memberId)) roles.push('En su espacio personal');
+    if (sharing.threads.length===1 && sharing.creators.has(memberId)) roles.push('Creó la actividad');
+    else if (sharing.contributors.has(memberId) || sharing.creators.has(memberId)) roles.push('Registró avances');
+    if (sharing.linked.has(memberId)) roles.push('En su espacio personal');
     return roles;
   }
 
@@ -121,14 +138,14 @@
   }
 
   function showAudience(view,info,key,trigger) {
-    const thread=info.threads.get(key);
-    if (!thread || !info.pane.isConnected || !active(view.ctx)) return;
+    const sharing=activitySharing(info,key,view.ctx.user?.id);
+    if (!sharing || !info.pane.isConnected || !active(view.ctx)) return;
     const box=document.createElement('dialog');
     box.className='wsa-audience';box.setAttribute('aria-label','Compartido con '+view.teamName);
-    box.innerHTML='<header><div><h2>Compartido con '+esc(view.teamName)+'</h2><p>'+esc(info.names.get(key))+'</p></div>'+
+    box.innerHTML='<header><div><h2>Compartido con '+esc(view.teamName)+'</h2><p>'+esc(sharing.title)+'</p></div>'+
       '<button type="button" class="icon-btn" data-audience-close aria-label="Cerrar">'+view.ctx.icon('x',17)+'</button></header>'+
       '<ul>'+info.people.filter(person=>person.active!==false).map(person=>{
-        const roles=memberRoles(person.id,thread);
+        const roles=memberRoles(person.id,sharing);
         return '<li>'+avatar(view,person)+'<div><strong>'+esc(person.name)+'</strong><small>'+esc(roles.join(' · ') || 'Puede ver la actividad')+'</small></div></li>';
       }).join('')+'</ul>';
     box.querySelector('[data-audience-close]').onclick=()=>box.close();
@@ -138,33 +155,35 @@
 
   function updateActivityLinks(view,info) {
     for (const button of info.pane.querySelectorAll('button[data-use-team-activity]')) {
-      const key=button.dataset.useTeamActivity, thread=info.threads.get(key);
-      if (!thread) continue;
-      const mine=info.confirmed && thread.linkedIds.includes(view.ctx.user?.id);
-      button.disabled=Boolean(mine || !thread.linkable || !info.confirmed || view.pendingThread);
+      const sharing=activitySharing(info,button.dataset.useTeamActivity,view.ctx.user?.id);
+      if (!sharing) continue;
+      const mine=info.confirmed && sharing.linked.has(view.ctx.user?.id);
+      const canLink=sharing.available.length>0;
+      button.disabled=Boolean(!canLink || !info.confirmed || view.pendingThread);
       button.textContent=!info.confirmed ? (info.unavailable?'Sin verificar':'Consultando…') :
-        mine ? 'En mi Personal' : !thread.linkable ? 'Histórico' : 'Vincular a Personal';
-      button.classList.toggle('is-linked',Boolean(mine));
-      button.title=mine ? 'Ya tienes esta actividad en tu espacio personal' :
-        !thread.linkable ? 'La actividad de origen se desvinculó del equipo' : 'Añadir la actividad a tus objetivos personales';
+        mine ? (canLink?'En mi Personal · vincular otro':'En mi Personal') : canLink?'Vincular a Personal':'Histórico';
+      button.classList.toggle('is-linked',mine);
+      button.title=!info.confirmed ? button.textContent : canLink ? 'Vincular un registro de esta actividad con tu espacio personal' :
+        mine ? 'Ya tienes esta actividad en tu espacio personal' : 'La actividad de origen se desvinculó del equipo';
     }
   }
 
   function drawSharing(view,info) {
     const peopleById=new Map(info.people.map(person=>[person.id,person]));
     const members=info.people.filter(person=>person.active!==false);
-    for (const cell of info.pane.querySelectorAll('[data-share-thread]')) {
-      const key=cell.dataset.shareThread, thread=info.threads.get(key);
-      if (!thread) continue;
-      const author=peopleById.get(thread.creatorId);
+    for (const cell of info.pane.querySelectorAll('[data-share-activity]')) {
+      const key=cell.dataset.shareActivity, sharing=activitySharing(info,key,view.ctx.user?.id);
+      if (!sharing) continue;
+      const author=sharing.threads.length===1 && peopleById.get(sharing.threads[0].creatorId);
       const byline=cell.closest('summary').querySelector('[data-thread-author]');
       if (author) byline.textContent='Creada por '+author.name+(author.active===false?' · Exintegrante':'');
       else {
-        const names=thread.contributorIds.map(id=>peopleById.get(id)?.name).filter(Boolean);
-        byline.textContent=names.length ? 'Registrado por '+names.join(', ') : '';
+        const names=[...sharing.contributors].map(id=>peopleById.get(id)?.name).filter(Boolean);
+        byline.textContent=names.length ? 'Avances de '+names.slice(0,2).join(names.length>2?', ':' y ')+(names.length>2?' y '+(names.length-2)+' más':'') : '';
+        byline.title=names.join(', ');
       }
       const facesById=new Map();
-      for (const id of [thread.creatorId,...thread.contributorIds,view.ctx.user?.id]) {
+      for (const id of [...sharing.creators,...sharing.contributors,view.ctx.user?.id]) {
         const person=peopleById.get(id);
         if (person && person.active!==false) facesById.set(id,person);
         if (facesById.size===3) break;
@@ -173,7 +192,7 @@
         if (facesById.size===3) break;
         facesById.set(person.id,person);
       }
-      const faces=[...facesById.values()].map(person=>avatar(view,person,memberRoles(person.id,thread).join(' · '))).join('');
+      const faces=[...facesById.values()].map(person=>avatar(view,person,memberRoles(person.id,sharing).join(' · '))).join('');
       const more=members.length>3 ? '<button type="button" class="wsa-person-more" data-team-share-more="'+esc(key)+
         '" aria-label="'+esc('Ver los '+members.length+' integrantes con acceso')+'">+'+(members.length-3)+'</button>' : '';
       cell.innerHTML='<span class="wsa-share-faces" aria-label="'+esc('Visible para '+view.teamName)+'">'+faces+more+'</span>'+
@@ -231,11 +250,40 @@
     }
   }
 
-  function attachSharing(view,pane,result,goalId,rows) {
+  function chooseOrigin(view,info,sharing,trigger) {
+    const box=document.createElement('dialog');
+    box.className='wsa-audience wsa-origins';
+    box.setAttribute('aria-label','Elegir registro para vincular');
+    const options=sharing.available.slice().sort((a,b)=>b.origin.data.date.localeCompare(a.origin.data.date) || a.key.localeCompare(b.key));
+    box.innerHTML='<header><div><h2>¿Qué registro quieres vincular?</h2><p>'+esc(sharing.title)+'</p></div>'+
+      '<button type="button" class="icon-btn" data-cancel aria-label="Cerrar">'+view.ctx.icon('x',17)+'</button></header><ul>'+
+      options.map(({key,origin})=>{
+        const data=origin.data;
+        const label=[daysLabel(data.date),origin.authorName,clock(data)].filter(Boolean).join(' · ');
+        return '<li><button type="button" data-origin="'+esc(key)+'"><strong>'+esc(label)+'</strong>'+
+          (data.context || data.comment ? '<small>'+esc(data.context || data.comment)+'</small>' : '')+'</button></li>';
+      }).join('')+'</ul>';
+    box.onclick=event=>{
+      const choice=event.target.closest('button');
+      if (choice) box.close(choice.dataset.origin || '');
+    };
+    const result=new Promise(resolve=>box.addEventListener('close',()=>{
+      box.remove();if(trigger.isConnected)trigger.focus({preventScroll:true});
+      resolve(box.returnValue || null);
+    },{once:true}));
+    info.pane.append(box);box.showModal();
+    return result;
+  }
+
+  function attachSharing(view,pane,result,goalId,rows,activities) {
     const people=new Map(result.members.map(member=>[member.id,member]));
     for (const row of rows) if (!people.has(row.authorId)) people.set(row.authorId,{id:row.authorId,name:row.authorName,active:false});
-    const info={pane,goalId,people:[...people.values()],threads:threadInfo(rows),
-      names:new Map(rows.map(row=>[row.threadId || row.id,row.data.title])),confirmed:false};
+    const groups=new Map();
+    for (const [key,group] of activities) {
+      const keys=new Set(group.records.map(({record})=>record.workspaceThread || record.id));
+      groups.set(key,{title:group.title,keys:[...keys]});
+    }
+    const info={pane,goalId,groups,people:[...people.values()],threads:threadInfo(rows),confirmed:false};
     view.panels.set(goalId,info);
     drawSharing(view,info);
     pane.onclick=async event=>{
@@ -249,7 +297,12 @@
       } else if (button.hasAttribute('data-use-team-activity')) {
         event.preventDefault();
         if (button.disabled || view.pendingThread) return;
-        const key=button.dataset.useTeamActivity;
+        const sharing=activitySharing(info,button.dataset.useTeamActivity,view.ctx.user.id);
+        if (!info.confirmed || !sharing?.available.length) return;
+        const key=sharing.available.length===1 ? sharing.available[0].key : await chooseOrigin(view,info,sharing,button);
+        if (!key || objectives!==view || view.pendingThread || !pane.isConnected || !active(view.ctx)) return;
+        const thread=info.threads.get(key);
+        if (!thread?.linkable || thread.linkedIds.includes(view.ctx.user.id)) return;
         view.pendingThread=key;updateActivityLinks(view,info);
         try {
           const saved=await view.ctx.useTeamActivity(goalId,key);
@@ -351,12 +404,12 @@
             if (objectives!==view || !active(ctx) || !details.isConnected) return;
             const goalId=details.dataset.wsaGoal, goal=team.goals.find(item=>item.id===goalId);
             const rows=result.records.filter(row=>row.kind==='activity' && row.data.kind!=='space' && row.goalId===goalId);
-            const tasks=rows.map(row=>({...row.data,id:row.id,goalId,segments:row.data.segments || [],workspaceAuthor:row.authorName || 'Integrante',workspaceThread:row.threadId || row.id}));
-            window.JInsights.renderSharedGoalHistory(pane,goal,tasks,{...view.ctx,teamSharing:true});
+            const tasks=rows.map(window.JInsights.sharedGoalTask);
+            const activities=window.JInsights.renderSharedGoalHistory(pane,goal,tasks,{...view.ctx,teamSharing:true});
             for (const row of pane.querySelectorAll('[data-activity-history]')) {
               if (reopen.get(goalId)?.has(row.dataset.activityHistory)) row.open=true;
             }
-            if (rows.length) attachSharing(view,pane,result,goalId,rows);
+            if (rows.length) attachSharing(view,pane,result,goalId,rows,activities);
             const unlink=view.ctx.teamCatalogPreview ? null : window.JTeamUnlink;
             if (unlink?.canGoal(view.ctx,id,goalId,result.records)) {
               const button=document.createElement('button');

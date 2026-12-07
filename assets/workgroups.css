@@ -15,6 +15,9 @@
 .wg-filters .jcat-field {font-size:.78rem;color:var(--muted);min-width:min(190px,100%);max-width:100%}
 .wg-filters select,.wg-move select {text-overflow:ellipsis;min-width:0}
 .wg-filters select {font-size:.83rem;min-height:35px}
+.wg-goal-activity { border-bottom:1px solid var(--line); }
+.wg-goal-activity > summary { padding:10px 4px; cursor:pointer; font-size:.87rem; overflow-wrap:anywhere; }
+.wg-goal-activity > summary small { margin-inline-start:8px; color:var(--muted); white-space:nowrap; }
 .wg-records {display:grid;min-width:0}
 .wg-record {width:100%;display:flex;align-items:center;gap:12px;border:0;border-bottom:1px solid var(--line);padding:12px 16px;text-align:start;background:var(--paper,#fff);color:var(--ink)}
 .wg-record:last-child,.wg-people li:last-child {border-bottom:0}

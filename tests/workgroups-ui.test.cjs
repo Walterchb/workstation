@@ -2,7 +2,7 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 global.window=global;
-require('../assets/ui');require('../assets/model');require('../assets/team-model');require('../assets/mentions');require('../assets/team-agenda');require('../assets/activity-detail');require('../assets/member-profile');require('../assets/workgroups');
+require('../assets/ui');require('../assets/model');require('../assets/team-model');require('../assets/mentions');require('../assets/team-agenda');require('../assets/activity-detail');require('../assets/member-profile');require('../assets/insights');require('../assets/workgroups');
 
 const noop=()=>{};
 global.document={addEventListener:noop,removeEventListener:noop};
@@ -195,4 +195,17 @@ test('el detalle vuelve a comprobar el permiso para desvincular antes de la acci
     assert.deepEqual(calls.at(-1),[kind,a.team.id,id]);
   }
   assert.equal(calls.length,2);
+});
+
+test('la ficha del objetivo reúne los registros compartidos y conserva los enlaces de cada jornada y las notas',async t=>{
+  const a=mount(),current=mockDialogs(t),[first,note]=a.team.records;
+  a.team.records.push({...first,id:'otro',authorName:'Segunda persona',data:{...first.data,title:'  REGISTRAR   <AVANCE> ',date:'2026-12-03'}});
+  note.goalId=first.goalId;
+  assert.equal(await JWorkgroups.openGoal(a.ctx,a.team.id,first.goalId),true);
+  const box=current(),html=box.querySelector('.wg-body').querySelector('.wg-focus').innerHTML;
+  assert.equal((html.match(/class="wg-goal-activity"/g)||[]).length,1);
+  assert.match(html,/2 registros/);
+  for (const id of [first.id,'otro',note.id]) assert.ok(html.includes('data-wg-action="record" value="'+id+'"'));
+  assert.match(html,/Segunda persona/);
+  box.close();
 });

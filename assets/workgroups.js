@@ -38,6 +38,30 @@
         '<small>'+esc(meta.join(' · '))+'</small></span>'+(data.status?'<span class="wg-status">'+esc(data.status)+'</span>':'')+icon('chevron-right',15)+'</button>';
     }).join('')+'</div>';
   }
+  function goalRecords(goal,rows) {
+    const related=rows.filter(row=>row.goalId===goal.id);
+    if (!related.length) return empty('El equipo todavía no ha vinculado aportes a este objetivo.');
+    const tasks=[],other=[];
+    for (const row of related) {
+      if (row.kind==='activity' && row.data.kind!=='space') tasks.push(window.JInsights.sharedGoalTask(row));
+      else other.push(row);
+    }
+    const groups=window.JInsights.sharedGoalActivities(goal,tasks);
+    const history=[...groups.values()].sort((a,b)=>compare(a.title,b.title)).map(group=>{
+      const records=group.records.map(item=>item.record).sort((a,b)=>b.date.localeCompare(a.date) ||
+        (b.segments[0]?.start || '').localeCompare(a.segments[0]?.start || '') || compare(a.workspaceAuthor,b.workspaceAuthor));
+      return '<details class="wg-goal-activity"><summary><strong>'+esc(group.title)+'</strong><small>'+
+        group.records.length+(group.records.length===1?' registro':' registros')+'</small></summary><div class="wg-records">'+
+        records.map(record=>{
+          const times=record.segments.map(s=>s.start+(s.end?'–'+s.end:'')).join(' · ') || 'Sin horario';
+          const label=[day(record.date),record.workspaceAuthor,times].filter(Boolean).join(' · ');
+          return '<button type="button" class="wg-record" data-wg-action="record" value="'+esc(record.id)+'"><span class="wg-record-copy"><strong>'+
+            esc(label)+'</strong>'+(record.context?'<small>'+esc(record.context)+'</small>':'')+'</span>'+
+            (record.status?'<span class="wg-status">'+esc(record.status)+'</span>':'')+icon('chevron-right',15)+'</button>';
+        }).join('')+'</div></details>';
+    }).join('');
+    return history+(other.length?activities(other):'');
+  }
   function inviteUrl() {
     const url = new URL(location.href);
     url.search=''; url.hash='equipos'; return url.href;
@@ -231,8 +255,7 @@
         lastTeam=team;lastEntry=entry;thread.inert=false;
         box.dataset.wgKind=isGoal?'goal':entry.kind;
         box.querySelector('h2').textContent=isGoal?entry.title:title(entry);
-        let markup=isGoal?'<p class="wg-sub">'+esc(team.name)+'</p>'+((team.records.some(r=>r.goalId===id))?
-          activities(team.records.filter(r=>r.goalId===id)):empty('El equipo todavía no ha vinculado aportes a este objetivo.')):detail(team,entry);
+        let markup=isGoal?'<p class="wg-sub">'+esc(team.name)+'</p>'+goalRecords(entry,team.records):detail(team,entry);
         const unlink=window.JTeamUnlink;
         const retireLabel=isGoal?unlink?.retireGoalLabel?.(ctx,team,id):
           (unlink?.canRetireRecord?.(ctx,team,entry)?'Retirar actividad del equipo':'');

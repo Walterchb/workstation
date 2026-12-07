@@ -813,7 +813,7 @@
     return {label:states.size === 1 ? states.values().next().value : 'Por confirmar', day};
   }
 
-  function goalDirectory(state, byThread = false) {
+  function goalDirectory(state, titleForTask = task => task.title) {
     const catalog = model().categoryList(state);
     const byId = new Map(catalog.map(c => [c.id, c]));
     const byName = new Map(catalog.map(c => [c.title, c]));
@@ -835,17 +835,10 @@
       entry.tasks.push(task);
       entry.minutes += minutes;
       if (minutes) entry.days.add(task.date);
-      const key = (byThread && task.workspaceThread) || model().activityTitleKey(task.title);
-      if (!entry.activities.has(key)) entry.activities.set(key, {key, title:task.title.trim(), records:[], minutes:0, unscheduled:0, next:'', latest:''});
+      const title = titleForTask(task).trim();
+      const key = model().activityTitleKey(title);
+      if (!entry.activities.has(key)) entry.activities.set(key, {key, title, records:[], minutes:0, unscheduled:0, next:'', latest:''});
       const activity = entry.activities.get(key);
-      if (byThread && task.workspaceThread) {
-        const stamp = [task.date,segments[0]?.start || '',task.id].join('|');
-        if (!activity.first || stamp < activity.first.stamp) activity.first = {stamp,date:task.date,context:task.context || ''};
-        if (!activity.lastTitle || stamp > activity.lastTitle) {
-          activity.lastTitle = stamp;
-          activity.title = task.title.trim();
-        }
-      }
       const started = segments.filter(s => task.date + ' ' + s.start <= cutoff).at(-1);
       // Un avance o cierre anotado hoy ya es vigente aunque todavía no llegue su primer tramo.
       const reportedToday = task.date === today && (task.status === 'En proceso' || task.status === 'Culminado');
@@ -881,6 +874,24 @@
     }
     const groups = [...catalog, mixed, unassigned].filter(group => used.has(group));
     return {entries, groups};
+  }
+
+  function sharedGoalDirectory(goal,tasks) {
+    const records = new Map();
+    const latestByThread = new Map();
+    for (const task of tasks) {
+      if (task.goalId !== goal.id || task.kind === 'space' || records.has(task.id)) continue;
+      records.set(task.id,task);
+      const thread = task.workspaceThread || task.id;
+      const lastStart = task.segments.reduce((latest,s) => s.start > latest ? s.start : latest, '');
+      const stamp = [task.date,lastStart,task.id].join('|');
+      if (!latestByThread.has(thread) || stamp > latestByThread.get(thread).stamp) {
+        latestByThread.set(thread,{stamp,title:task.title});
+      }
+    }
+    // Un cambio de título acompaña sólo al hilo identificado, sin vincular homónimos por su nombre anterior.
+    return goalDirectory({goals:[goal],categories:[],tasks:[...records.values()]},
+      task => latestByThread.get(task.workspaceThread || task.id).title);
   }
 
   function categoryKey(group) {
@@ -990,11 +1001,6 @@
     const dateHeading = groups.every(g=>g.latest) ? 'Último registro' :
       groups.every(g=>!g.latest) ? 'Próxima fecha' : 'Fecha';
     const shared = Boolean(ctx.teamSharing);
-    const titleCounts = new Map();
-    if (shared) for (const group of groups) {
-      const title = model().activityTitleKey(group.title);
-      titleCounts.set(title,(titleCounts.get(title) || 0)+1);
-    }
     const list = groups.map(group => {
       const opened = active?.has(group.key);
       const date = (group.latest || group.next).slice(0,10);
@@ -1002,14 +1008,11 @@
       const time = group.unscheduled === group.records.length ? 'Sin horario' : esc(formatTime(group.minutes));
       const statusLabel = status === 'Programada' ? 'Solo hay registros futuros' : 'Estado según Actividades del día';
       const dateLabel = group.latest ? 'Último registro' : 'Próxima fecha';
-      const duplicate = shared && group.first && titleCounts.get(model().activityTitleKey(group.title)) > 1;
-      const origin = duplicate ? [shortDate(group.first.date,true),group.first.context].filter(Boolean).join(' · ') : '';
-      const name = shared ? '<span class="ji-team-title"><strong>'+esc(group.title)+'</strong><small data-thread-author></small>'+
-        (origin ? '<small class="ji-team-origin" title="'+esc(origin)+'">'+esc(origin)+'</small>' : '')+'</span>' : '<strong>'+esc(group.title)+'</strong>';
+      const name = shared ? '<span class="ji-team-title"><strong>'+esc(group.title)+'</strong><small data-thread-author></small></span>' : '<strong>'+esc(group.title)+'</strong>';
       return `<details class="ji-activity-group" data-activity-history="${esc(group.key)}"${opened ? ' open' : ''}>
         <summary><span class="ji-activity-name">${ctx.icon('chevron-right',15)}${name}</span>
         <span class="ji-activity-status" data-status="${esc(status)}" title="${statusLabel}"><span class="jd-sr">${statusLabel}. </span>${esc(status)}</span>
-        ${shared ? '<span class="ji-team-share" data-share-thread="'+esc(group.key)+'" aria-label="Compartido con el equipo"></span>' : ''}
+        ${shared ? '<span class="ji-team-share" data-share-activity="'+esc(group.key)+'" aria-label="Compartido con el equipo"></span>' : ''}
         <span class="ji-activity-stat ji-stat-count"><span class="ji-stat-label jd-sr">Registros</span><span>${group.records.length}</span></span>
         <span class="ji-activity-stat ji-stat-time"><span class="ji-stat-label jd-sr">Dedicación</span><span>${time}</span></span>
         <span class="ji-activity-stat ji-stat-date"><span class="ji-stat-label${dateHeading==='Fecha'?'':' jd-sr'}">${dateLabel}</span><time datetime="${esc(date)}">${esc(shortDate(date,true))}</time></span></summary>
@@ -1426,13 +1429,22 @@
 
   window.JInsights = {
     openCitedDetail,
+    sharedGoalTask(row) {
+      return {...row.data,id:row.id,goalId:row.goalId,segments:row.data.segments || [],
+        workspaceAuthor:row.authorName || 'Integrante',workspaceThread:row.threadId || row.id};
+    },
+    sharedGoalActivities(goal,tasks) {
+      return sharedGoalDirectory(goal,tasks).entries.get(goal.id).activities;
+    },
     renderSharedGoalHistory(host,goal,tasks,ctx) {
-      const directory=goalDirectory({goals:[goal],categories:[],tasks},true);
+      const directory=sharedGoalDirectory(goal,tasks);
       const expanded=new Map();
       const readOnly={...ctx,canEdit:()=>false,openSharedRecord:recordId=>
         window.JWorkgroups.openRecord(ctx,ctx.space.id,recordId)};
-      host.innerHTML=activityBrowser(directory.entries.get(goal.id),readOnly,false,expanded);
+      const entry=directory.entries.get(goal.id);
+      host.innerHTML=activityBrowser(entry,readOnly,false,expanded);
       bindActivityBrowsers(host,directory,readOnly,expanded);
+      return entry.activities;
     },
     chatPeriod: getRange,
     prefetchAnalysis(ctx) {

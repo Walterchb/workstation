@@ -527,18 +527,33 @@ test('Equipo usa el historial de Personal y abre el registro de su autor en modo
   assert.deepEqual(calls,[['equipo','tarde']]);
 });
 
-test('El equipo separa actividades homónimas por hilo y conserva sus continuaciones, fechas y contextos de origen',()=>{
+test('Equipo agrupa como Personal por nombre dentro del objetivo, con estado, tiempos y registros originales',()=>{
   const view=screen(fixture(),{teamSharing:true}), target=goal('mesa');
   const base={goalId:'mesa',title:'Revisión',workspaceAuthor:'DÍAZ, ANA',segments:[],status:'Pendiente'};
+  const original={...base,id:'uno',workspaceThread:'origen-a',date:'2023-02-06',context:'Inicio',status:'En proceso',
+    segments:[{start:'09:00',end:'09:15'},{start:'11:00',end:'11:30'}]};
+  const second={...base,id:'dos',title:' REVISIÓN ',workspaceThread:'origen-b',date:'2023-02-07',
+    status:'Culminado',segments:[{start:'12:00',end:'12:20'}],workspaceAuthor:'PÉREZ, SOL',comment:'Entregado'};
+  view.showShared(target,[original,second,{...base,id:'tres',date:'2023-02-08'},original,
+    {...original,goalId:'otro',id:'otro'},{...original,kind:'space',id:'almuerzo'}]);
+  assert.match(view.html,/1 actividad · 3 registros/);
+  assert.match(view.html,/1 h 5 min/);
+  assert.match(view.html,/data-status="Culminado"/);
+  assert.deepEqual([...view.html.matchAll(/data-share-activity="([^"]+)"/g)].map(hit=>hit[1]),['revisión']);
+  const timeline=view.timeline('mesa','revisión');
+  assert.deepEqual([...timeline.matchAll(/data-history-record="([^"]+)"/g)].map(hit=>hit[1]),['uno','dos']);
+  assert.match(timeline,/Inicio/);assert.match(timeline,/Entregado/);assert.match(timeline,/PÉREZ, SOL/);
+});
+
+test('un cambio de nombre sigue al hilo real sin arrastrar otra actividad que retuvo el título anterior',()=>{
+  const view=screen(fixture(),{teamSharing:true}), target=goal('mesa');
+  const base={goalId:'mesa',segments:[],status:'Pendiente',date:'2023-02-06',title:'Borrador'};
   view.showShared(target,[
-    {...base,id:'uno',workspaceThread:'hilo-a',date:'2023-02-07',context:'Revisar emisiones'},
-    {...base,id:'dos',workspaceThread:'hilo-b',date:'2023-02-03',context:'Informe de riesgos'},
-    {...base,id:'tres',workspaceAuthor:'PÉREZ, SOL',workspaceThread:'hilo-a',date:'2023-02-08',context:'Comentarios recibidos'}
+    {...base,id:'independiente'},{...base,id:'nuevo',workspaceThread:'a',date:'2023-02-07',title:'Entrega'},
+    {...base,id:'anterior',workspaceThread:'a'},{...base,id:'continuación',title:'ENTREGA'}
   ]);
-  assert.match(view.html,/2 actividades · 3 registros/);
-  assert.deepEqual([...view.html.matchAll(/data-share-thread="([^"]+)"/g)].map(hit=>hit[1]).sort(),['hilo-a','hilo-b']);
-  assert.match(view.html,/class="ji-share-heading">Compartido/);
-  assert.match(view.html,/ji-team-origin[^>]*>[^<]*Revisar emisiones/);
-  assert.match(view.html,/ji-team-origin[^>]*>[^<]*Informe de riesgos/);
-  assert.doesNotMatch(view.html,/ji-team-origin[^>]*>[^<]*Comentarios recibidos/);
+  assert.match(view.html,/2 actividades · 4 registros/);
+  const rows=[...view.html.matchAll(/data-activity-history="([^"]+)"([\s\S]*?)<\/summary>/g)];
+  assert.match(rows.find(row=>row[1]==='entrega')[2],/Registros<\/span><span>3<\/span>/);
+  assert.match(rows.find(row=>row[1]==='borrador')[2],/Registros<\/span><span>1<\/span>/);
 });
