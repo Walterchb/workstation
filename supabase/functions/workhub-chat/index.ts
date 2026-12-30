@@ -469,13 +469,28 @@ function chatFailure(error:unknown, signal:AbortSignal) {
   return failure;
 }
 
-function liveResponse(events:AsyncGenerator<ChatEvent>, signal:AbortSignal, stop:()=>void, cleanup:()=>void, usageFields:()=>object) {
+function responseMode(request:Request, choice?:string) {
+  const formats=(request.headers.get('accept') || '').toLowerCase().split(',')
+    .filter(item=>!/;\s*q=0(?:\.0*)?(?:\s*;|\s*$)/.test(item))
+    .map(item=>item.split(';')[0].trim());
+  if(formats.includes('text/event-stream')) return 'sse';
+  // La web anterior con selector ya acepta JSON si el navegador interrumpe NDJSON.
+  if(choice && request.headers.has('origin')) return 'json';
+  return formats.includes('application/x-ndjson')?'ndjson':'json';
+}
+
+function liveResponse(events:AsyncGenerator<ChatEvent>, signal:AbortSignal, stop:()=>void, cleanup:()=>void, usageFields:()=>object, sse:boolean) {
   const encoder=new TextEncoder();
   let finished=false;
+  let heartbeat:ReturnType<typeof setInterval> | undefined;
   let destination:ReadableStreamDefaultController<Uint8Array>;
-  const send=(value:object)=>destination.enqueue(encoder.encode(JSON.stringify(value)+'\n'));
+  const send=(value:object)=>{
+    const line=JSON.stringify(value);
+    destination.enqueue(encoder.encode(sse?'data: '+line+'\n\n':line+'\n'));
+  };
   function finish() {
     finished=true;
+    clearInterval(heartbeat);
     signal.removeEventListener('abort',onAbort);
     cleanup();
   }
@@ -491,7 +506,16 @@ function liveResponse(events:AsyncGenerator<ChatEvent>, signal:AbortSignal, stop
     start(stream) {
       destination=stream;
       signal.addEventListener('abort',onAbort,{once:true});
-      if(signal.aborted) onAbort();
+      if(signal.aborted) return onAbort();
+      if(sse) {
+        // Los cortes observados empiezan tras unos cinco segundos sin datos.
+        // Los comentarios SSE no se muestran ni generan llamadas al modelo.
+        const ping=encoder.encode(': keep-alive\n\n');
+        stream.enqueue(ping.slice());
+        heartbeat=setInterval(()=>{
+          if(!finished && (stream.desiredSize || 0)>0) stream.enqueue(ping.slice());
+        },2000);
+      }
     },
     async pull() {
       try {
@@ -502,6 +526,7 @@ function liveResponse(events:AsyncGenerator<ChatEvent>, signal:AbortSignal, stop
         if(next.value.type==='done') {
           finish();
           destination.close();
+            console.info('workhub-chat',sse?'sse':'ndjson','done');
           await events.return(undefined);
         }
       } catch(error) {
@@ -513,12 +538,15 @@ function liveResponse(events:AsyncGenerator<ChatEvent>, signal:AbortSignal, stop
       }
     },
     async cancel() {
+      if(finished) return;
+      console.info('workhub-chat',sse?'sse':'ndjson','cancelled');
       finish();
       stop();
       await events.return(undefined);
     }
   });
-  return new Response(body,{headers:{...cors,'Content-Type':'application/x-ndjson; charset=utf-8',
+  const format=sse?'text/event-stream':'application/x-ndjson';
+  return new Response(body,{headers:{...cors,'Content-Type':format+'; charset=utf-8',
     'Cache-Control':'no-store, no-transform','X-Accel-Buffering':'no'}});
 }
 
@@ -1093,12 +1121,16 @@ export function createHandler(options:{env?:GetEnv,fetch?:typeof fetch,now?:()=>
         }
         throw providerError();
       }
-      live=(request.headers.get('accept') || '').split(',').some(item=>
-        item.trim().toLowerCase().split(';')[0]==='application/x-ndjson' && !/;\s*q=0(?:\.0*)?(?:\s*;|\s*$)/i.test(item));
+      const transport=responseMode(request,choice);
+      live=transport!=='json';
       const events=answerEvents();
-      if(live) return liveResponse(events,signal,stop,cleanup,usageFields);
+      if(live) return liveResponse(events,signal,stop,cleanup,usageFields,transport==='sse');
       for await (const event of events) {
-        if(event.type==='done') return json({answer:event.answer,sources:event.sources,...(event.sharedContext?{sharedContext:true}:{}),...(event.usage?{usage:event.usage}:{})});
+        if(event.type==='done') {
+          const response=json({answer:event.answer,sources:event.sources,...(event.sharedContext?{sharedContext:true}:{}),...(event.usage?{usage:event.usage}:{})});
+          console.info('workhub-chat','json','done');
+          return response;
+        }
       }
       throw providerError();
     } catch(error) {

@@ -39,6 +39,31 @@ function channel() {
 }
 const readEvent=async reader=>JSON.parse(decoder.decode((await reader.read()).value));
 
+test('SSE mantiene la conexión mientras el modelo tarda en enviar la primera palabra',async()=>{
+  const provider=channel();
+  const {handler,calls}=harness((_body,round)=>round===1?Response.json(completion([call])):provider.res);
+  const res=await handler(request({Origin:'https://workance.example',Accept:'text/event-stream, application/json'}));
+  const reader=res.body.getReader();
+  const read=async()=>decoder.decode((await reader.read()).value);
+  try {
+    assert.match(await read(),/^:/);
+    assert.match(await read(),/searching/);
+    const signal=AbortSignal.timeout(4500);
+    signal.addEventListener('abort',()=>reader.cancel(),{once:true});
+    assert.match(await read(),/^:/);
+    provider.emit(item(0,'final_answer'));
+    provider.emit(delta(0,'Confirmado'));
+    provider.emit({type:'response.completed',response:completion([message('Confirmado')])});
+    assert.match(await read(),/writing/);
+    assert.match(await read(),/"type":"delta"/);
+    assert.match(await read(),/"type":"done"/);
+    assert.ok((await reader.read()).done);
+    assert.equal(calls.length,2);
+  } finally {
+    await reader.cancel();
+  }
+});
+
 test('el texto se recibe antes del fin, conserva caracteres cortados y entrega las citas definitivas',async()=>{
   const provider=channel();
   const {handler,calls}=harness((body,round)=>{

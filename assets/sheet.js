@@ -278,6 +278,7 @@
     function finishEdit(cancel=false) {
       if (!editing) return;
       const {cell,original,segments,originalMentions,historyMark} = editing;
+      if (!cancel) mentions.flushText(cell);
       editing=null; dialog.dataset.cellMode='navigate';
       cell.classList.remove('jsheet-editing');
       if (cell.tagName === 'TEXTAREA') cell.readOnly = true;

@@ -19,6 +19,7 @@
   let busy = false;
   let renewal = null;
   let chatRequest = null;
+  let bufferedChatOwner = null;
 
   function failure(code, message, status = 0) {
     return Object.assign(new Error(message), { code, status });
@@ -60,6 +61,7 @@
 
   function forgetSession() {
     chatRequest?.abort();
+    bufferedChatOwner = null;
     session = null;
     user = null;
     revision = null;
@@ -560,6 +562,7 @@
   }
 
   const streamType = "application/x-ndjson";
+  const eventStreamType = "text/event-stream";
   const maxChatBytes = 1024 * 1024;
   const invalidReply = () => failure("CHAT_PROVIDER", "El chat devolvió una respuesta incompleta.");
 
@@ -604,24 +607,35 @@
     return withMetering({answer:data.answer, sources:data.sources,...(data.sharedContext===true?{sharedContext:true}:{})}, data);
   }
 
-  async function readChatStream(chunks, onUpdate, checkSession) {
+  async function readChatStream(chunks, onUpdate, checkSession, sse) {
     let buffer = "";
+    // El texto provisional es opcional. Un problema al dibujarlo no debe
+    // interrumpir la lectura del resultado final, sus fuentes y el consumo.
+    function preview(update) {
+      try { onUpdate?.(update); }
+      catch { onUpdate = undefined; }
+    }
     function consume(line) {
       checkSession();
       if (!line.trim()) return;
+      if (sse) {
+        if (line.startsWith(":") || /^(?:event|id|retry):/.test(line)) return;
+        if (!line.startsWith("data:")) throw invalidReply();
+        line = line.slice(5).trim();
+      }
       let event;
       try { event = JSON.parse(line); } catch { throw invalidReply(); }
       switch (event?.type) {
         case "status":
           if (!["searching","writing"].includes(event.stage)) throw invalidReply();
-          onUpdate?.({type:"status",stage:event.stage});
+          preview({type:"status",stage:event.stage});
           break;
         case "delta":
           if (typeof event.text !== "string") throw invalidReply();
-          onUpdate?.({type:"delta",text:event.text});
+          preview({type:"delta",text:event.text});
           break;
         case "reset":
-          onUpdate?.({type:"reset"});
+          preview({type:"reset"});
           break;
         case "done":
           return chatAnswer(event);
@@ -655,6 +669,13 @@
     chatRequest = controller;
     const attemptId = operationId();
     let timedOut = false, dispatched = false, started = false;
+    const callback = typeof onUpdate === "function" ? onUpdate : undefined;
+    // Si el transporte en vivo se corta, la siguiente consulta del usuario
+    // pide una entrega completa. Nunca se repite una petición por un corte.
+    const useStream = !!callback && bufferedChatOwner !== owner;
+    const accept = useStream ? (payload.model ? eventStreamType + ", application/json" : streamType) :
+      callback ? "application/json" : undefined;
+    let readingStream = false;
     const timeout = setTimeout(() => { timedOut = true; cancel(); }, 150000);
     signal?.addEventListener("abort", cancel, {once:true});
     if (signal?.aborted) cancel();
@@ -685,19 +706,19 @@
       for (let attempt = 0; attempt < 2; attempt++) {
         checkSession();
         const token = session.access_token;
-        const callback = typeof onUpdate === "function" ? onUpdate : undefined;
         if (!started) {
           // Conserva el intento aunque se cierre la pestaña mientras responde el modelo.
           started = true;
           updateLedger("beginAttempt");
         }
         dispatched = true;
-        const response = await sendRequest("/functions/v1/workhub-chat", payload, token, controller.signal, "POST", callback ? streamType : undefined);
+        const response = await sendRequest("/functions/v1/workhub-chat", payload, token, controller.signal, "POST", accept);
         checkSession();
         const chunks = chatChunks(response, controller.signal);
         const mediaType = response.headers?.get?.("Content-Type")?.split(";")[0].trim().toLowerCase();
-        if (response.ok && mediaType === streamType) {
-          const answer = await readChatStream(chunks, callback, checkSession);
+        if (response.ok && (mediaType === streamType || mediaType === eventStreamType)) {
+          readingStream = true;
+          const answer = await readChatStream(chunks, callback, checkSession, mediaType === eventStreamType);
           checkSession();
           measure(answer,"success",true);
           return answer;
@@ -719,11 +740,19 @@
         if (token === session.access_token) await refreshSession();
       }
     } catch (error) {
-      const uncertain = !error.code || ["CHAT_PROVIDER","CHAT_NETWORK","CHAT_TIMEOUT","CHAT_ABORTED"].includes(error.code);
+      const recognized = typeof error?.code === "string" && error.code.startsWith("CHAT_");
+      const uncertain = !recognized || ["CHAT_PROVIDER","CHAT_NETWORK","CHAT_TIMEOUT","CHAT_ABORTED"].includes(error.code);
       measure(error,"error",dispatched && (uncertain || controller.signal.aborted));
       checkSession();
-      if (error.code === "AUTH") throw failure("CHAT_AUTH", chatErrors.CHAT_AUTH);
-      if (typeof error.code === "string" && error.code.startsWith("CHAT_")) throw error;
+      if (error?.code === "AUTH") throw failure("CHAT_AUTH", chatErrors.CHAT_AUTH);
+      if (useStream && dispatched && (!recognized || error.code === "CHAT_NETWORK" || (readingStream && error.code === "CHAT_PROVIDER" && !error.status))) {
+        bufferedChatOwner = owner;
+        if (!recognized || error.code === "CHAT_NETWORK") {
+          const reason = readingStream ? "La respuesta se cortó antes de completarse." : "No se pudo abrir la conexión en vivo.";
+          throw failure("CHAT_NETWORK", reason + " Al reintentar, recibirás la respuesta completa de una vez.");
+        }
+      }
+      if (recognized) throw error;
       throw failure("CHAT_NETWORK", chatErrors.CHAT_NETWORK);
     } finally {
       clearTimeout(timeout);

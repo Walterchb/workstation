@@ -230,6 +230,8 @@
     }
 
     function readActivity() {
+      mentionMenu.flushText(fields.context);
+      mentionMenu.flushText(fields.comment);
       const updated = window.JMentions.trimTask({...activity, title:fields.title.value.trim(), context:fields.context.value,
         date:fields.date.value, priority:fields.priority.value, category:fields.category.value,
         origin:fields.origin.value, kind:fields.kind.value, goalId:fields.kind.value === 'space' ? '' : fields.goalId.value, status:fields.status.value,

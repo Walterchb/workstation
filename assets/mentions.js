@@ -291,21 +291,26 @@
     return {paint:paintRanges,prune,destroy};
   }
 
-  // Algunos teclados sustituyen (c) aunque la autocorrección esté desactivada.
-  // Recupera solo el atajo recién escrito, antes de recalcular las menciones.
-  function preserveLiteralC(event, previousText, selection) {
-    if (!previousText || event.isComposing || !['insertReplacementText','insertText','insertCompositionText'].includes(event.inputType)) return;
-    if (event.inputType === 'insertText' && selection && selection.start !== selection.end) return;
-    const node = event.target, text = node.value, caret = node.selectionStart;
-    const at = text.lastIndexOf('©',caret-1);
-    if (at < 0 || caret <= at || !/^[\s.,;:!?]*$/.test(text.slice(at+1,caret))) return;
-    const literal = previousText.slice(at).match(/^\([cC]\)?/)?.[0];
-    if (!literal || previousText.slice(0,at) !== text.slice(0,at)) return;
-    const tail = previousText.slice(at+literal.length);
-    if (text.slice(at+1) !== tail && text.slice(caret) !== tail) return;
-    // En el borde exacto, «preserve» puede dejar el texto restaurado seleccionado.
-    const moveToEnd = caret === at+1 && caret === node.selectionEnd;
-    node.setRangeText(literal.slice(0,2)+')',at,at+1,moveToEnd ? 'end' : 'preserve');
+  // Compara el contenido, no el cursor: una extensión puede situarlo al final
+  // de toda la celda, incluso si sustituyó (c) en mitad de la primera línea.
+  function literalChange(previous, text) {
+    if (!previous || previous === text || !text.includes('©')) return;
+    let at = 0;
+    while (at < text.length && previous[at] === text[at]) at++;
+    if (text[at] !== '©') return;
+    const typed = previous.slice(at,at+3).match(/^\([cC]\)?/)?.[0];
+    if (!typed) return;
+    const tail = previous.slice(at+typed.length);
+    const end = text[at+1] === '\ufe0f' ? at+2 : at+1;
+    const rest = text.slice(end);
+    if (!rest.endsWith(tail) || !/^[\s.,;:!?]*$/.test(rest.slice(0,rest.length-tail.length))) return;
+    return {at,end,literal:typed.slice(0,2)+')'};
+  }
+
+  function restoreLiteral(node, change) {
+    const {at,end,literal} = change;
+    const moveToEnd = node.selectionStart === end && node.selectionEnd === end;
+    node.setRangeText(literal,at,end,moveToEnd ? 'end' : 'preserve');
   }
 
   function bind(dialog, opts) {
@@ -321,11 +326,84 @@
     const owner = window.JStore?.activeOwner?.();
     const personal = () => owner && owner === window.JStore?.activeOwner?.() && !window.JSpaces?.current()?.id;
     const before = new WeakMap(), previous = new WeakMap();
+    // Algunos correctores borran el atajo con varios retrocesos y recién
+    // después insertan el símbolo. Mantener la última escritura por casilla.
+    const recentLiteral = new WeakMap();
+    const textField = node => node.tagName === 'TEXTAREA' &&
+      (node.getAttribute?.('autocorrect') === 'off' || opts.field(node));
+
+    // Completar el literal dentro del editor evita que el cierre nativo dispare
+    // el atajo del corrector. La hoja sigue recibiendo una edición de texto.
+    function closeLiteral(event) {
+      const node = event.target;
+      if (!event.cancelable || event.defaultPrevented || event.isComposing ||
+          !textField(node) || node.readOnly || node.disabled) return false;
+      const pos = node.selectionStart;
+      if (pos !== node.selectionEnd || pos < 2 || !/^\([cC]$/.test(node.value.slice(pos-2,pos))) return false;
+      if (node.maxLength >= 0 && node.value.length >= node.maxLength) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      before.set(node,{text:node.value,start:pos,end:pos});
+      node.setRangeText(')',pos,pos,'end');
+      node.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:')'}));
+      return true;
+    }
+
+    function protectLiteral(node,event,was,selection) {
+      const type = event.inputType || '';
+      const recent = recentLiteral.get(node);
+      const fresh = recent && Date.now() - recent.time < 1500;
+      const end = node.selectionStart;
+      const selected = selection && selection.start !== selection.end;
+      // Algunos expansores borran «(c» antes de que llegue el cierre o los
+      // tres caracteres tras escribirlo y pegan el símbolo en el mismo punto.
+      if (fresh && type === 'deleteContentBackward' && !selected && was?.length === node.value.length+1 &&
+          end === recent.end-recent.erased-1 && was === node.value.slice(0,end)+was[end]+node.value.slice(end)) {
+        recent.erased++;
+      }
+      const automaticPaste = type === 'insertFromPaste' && !selected && fresh &&
+        /^\([cC]\)?$/.test(recent.text.slice(recent.end-recent.erased,recent.end)) &&
+        was === recent.text.slice(0,recent.end-recent.erased)+recent.text.slice(recent.end);
+      if (!automaticPaste && /^(?:insertFrom|history|deleteByCut|deleteByDrag)/.test(type)) {
+        recentLiteral.delete(node);
+        return;
+      }
+      const explicit = type === 'insertText' && selected;
+      const change = (fresh && literalChange(recent.text,node.value)) ||
+        (!explicit && (literalChange(was,node.value) || literalChange(previous.get(node),node.value)));
+      if (change) {
+        restoreLiteral(node,change);
+        recentLiteral.delete(node);
+        return true;
+      }
+      const justTyped = was && node.value.length === was.length+1 &&
+        /\([cC]\)?$/.test(node.value.slice(Math.max(0,end-3),end));
+      if (justTyped) {
+        recentLiteral.set(node,{text:node.value,time:Date.now(),end,erased:0});
+      } else if (type.startsWith('delete') && !fresh && /\([cC]\)?/.test(was)) {
+        recentLiteral.set(node,{text:was,time:Date.now(),end,erased:0});
+      }
+    }
+
+    // Los cambios directos de valor pueden no producir un evento input.
+    // Notificar la corrección al borrador y los rangos antes de guardar.
+    function flushText(node) {
+      if (!textField(node) || !previous.has(node) || previous.get(node) === node.value) return;
+      if (protectLiteral(node,{},previous.get(node))) {
+        before.delete(node);
+        node.dispatchEvent(new Event('input',{bubbles:true}));
+      }
+    }
 
     const colors = textHighlighter(dialog,() => { if (fieldNode) position(); });
 
     function refresh(node) {
       if (node.tagName !== 'TEXTAREA') return;
+      if (node.readOnly) {
+        before.delete(node);
+        recentLiteral.delete(node);
+        previous.set(node,node.value);
+      }
       const field = opts.field(node);
       const task = field && {[field]:node.value, mentions:opts.read(node)};
       colors.paint(node,task ? forField(task,field) : [],() => render(task,field));
@@ -490,28 +568,46 @@
       finally { applying = false; }
     }
 
-    dialog.addEventListener('focusin',e => { if (opts.field(e.target)) previous.set(e.target,e.target.value); });
+    dialog.addEventListener('focusin',e => {
+      const node=e.target;
+      if (textField(node) || opts.field(node)) {
+        flushText(node);
+        previous.set(node,node.value);
+      }
+    });
+    dialog.addEventListener('change',e => flushText(e.target),true);
     dialog.addEventListener('beforeinput',e => {
       const node = e.target;
-      if (opts.field(node)) before.set(node,{text:node.value,start:node.selectionStart,end:node.selectionEnd});
+      if (e.inputType === 'insertText' && e.data === ')' && closeLiteral(e)) return;
+      if (textField(node) || opts.field(node)) {
+        if (!e.isComposing) flushText(node);
+        before.set(node,{text:node.value,start:node.selectionStart,end:node.selectionEnd});
+      }
     },true);
     dialog.addEventListener('input',e => {
       if (applying) return;
       const node = e.target, field = opts.field(node);
-      if (!field) { close(); return; }
+      if (!field && !textField(node)) { close(); return; }
       const saved = before.get(node);
       before.delete(node);
       const was = saved?.text ?? previous.get(node);
-      preserveLiteralC(e,was,saved);
-      const refs = opts.read(node) || [];
-      if (was !== undefined && refs.some(ref => ref.field===field)) opts.write(node,rebase(refs,field,was,node.value,saved));
+      const restored = protectLiteral(node,e,was,saved);
       previous.set(node,node.value);
+      if (!field) { close(); return; }
+      const refs = opts.read(node) || [];
+      if (was !== undefined && refs.some(ref => ref.field===field)) {
+        opts.write(node,rebase(refs,field,was,node.value,restored ? undefined : saved));
+      }
       refresh(node);
       if (!e.isComposing) show(node);
       else close();
     },true);
-    dialog.addEventListener('compositionend',e => { if (opts.field(e.target)) show(e.target); });
+    dialog.addEventListener('compositionend',e => {
+      flushText(e.target);
+      if (opts.field(e.target)) show(e.target);
+    });
     dialog.addEventListener('keydown',e => {
+      if (e.key === ')' && !e.metaKey && !e.ctrlKey && !e.altKey && closeLiteral(e)) return;
       if (!fieldNode || e.target!==fieldNode || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (!choices.length && e.key !== 'Escape') { if (e.key === 'Enter' || e.key === 'Tab') close(); return; }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -526,9 +622,13 @@
       e.stopImmediatePropagation();
     },true);
     dialog.addEventListener('keyup',e => {
+      if (!e.isComposing) flushText(e.target);
       if (e.target === fieldNode && ['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) show(e.target);
     });
-    dialog.addEventListener('focusout',e => { if (e.target === fieldNode) close(); });
+    dialog.addEventListener('focusout',e => {
+      flushText(e.target);
+      if (e.target === fieldNode) close();
+    });
     dialog.addEventListener('pointerdown',e => { if (!list.contains(e.target)) close(); });
     list.addEventListener('mousedown',e => e.preventDefault());
     list.addEventListener('click',e => {
@@ -556,7 +656,7 @@
       window.visualViewport?.removeEventListener('scroll',position);
     }
     dialog.addEventListener('close',destroy,{once:true});
-    return {close,refresh,prune:colors.prune,destroy};
+    return {close,refresh,flushText,prune:colors.prune,destroy};
   }
 
   globalThis.JMentions = Object.freeze({bind,textHighlighter,render,cleanTask,forField,trimTask,copy,rebase,token,matches});

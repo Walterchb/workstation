@@ -39,11 +39,46 @@ function harness(handler,provider) {
     }
     throw Error('unexpected RPC');
   }});
-  return {rounds,reads,run:(body,stream=false)=>fn(new Request(service.SUPABASE_URL+'/functions/v1/workhub-chat',{method:'POST',
-    headers:{Authorization:'Bearer caller','Content-Type':'application/json',Accept:stream?'application/x-ndjson':'application/json'},body:JSON.stringify(body)}))};
+  return {rounds,reads,run:(body,stream=false,headers={})=>fn(new Request(service.SUPABASE_URL+'/functions/v1/workhub-chat',{method:'POST',
+    headers:{Authorization:'Bearer caller','Content-Type':'application/json',Accept:stream?'application/x-ndjson':'application/json',...headers},body:JSON.stringify(body)}))};
 }
 
 for(const [version,handler] of [['modular',modular],['instalación',standalone]]) {
+  test(version+' entrega una respuesta completa al navegador anterior con selector y admite SSE al actualizar',async()=>{
+    for (const model of ['gpt-6.2-sol','gpt-6.3-astra','gpt-6.2-astra-pro']) {
+      const headers={Origin:'https://workance.example'};
+      for(const sse of [false,true]) {
+        const app=harness(handler,(_,n)=>n===1?call():finish('Entrega [1]'));
+        const res=await app.run({message:'Busca el padrón',model,viewContext:{}},true,
+          sse?{...headers,Accept:'text/event-stream, application/json'}:headers);
+        assert.equal(res.status,200);
+        assert.equal(res.headers.get('access-control-allow-origin'),'*');
+        assert.equal(res.headers.get('content-type').split(';')[0],sse?'text/event-stream':'application/json');
+        let answer;
+        if(sse) {
+          const events=(await res.text()).split('\n\n');
+          assert.match(events.shift(),/^:/);
+          const data=events.filter(line=>line.startsWith('data: ')).map(line=>JSON.parse(line.slice(6)));
+          assert.deepEqual(data.map(row=>row.type),['status','done']);
+          answer=data.at(-1);
+        } else answer=await res.json();
+        assert.equal(answer.answer,'Entrega [1]');
+        assert.equal(answer.sources.length,1);
+        assert.equal(answer.usage.rounds,2);
+        assert.equal(app.rounds.length,2);
+        assert.equal(!!app.rounds[1].stream,sse);
+      }
+    }
+  });
+  test(version+' transmite por SSE un rechazo explícito sin confundirlo con una caída de red',async()=>{
+    const app=harness(handler,()=>Response.json({error:{code:'model_not_found'}},{status:403}));
+    const res=await app.run({message:'Hola',model:'gpt-6.3-astra'},true,
+      {Origin:'https://workance.example',Accept:'text/event-stream, application/json'});
+    const data=(await res.text()).split('\n\n').filter(line=>line.startsWith('data: '));
+    assert.equal(data.length,1);
+    assert.equal(JSON.parse(data[0].slice(6)).code,'CHAT_MODEL');
+    assert.equal(app.rounds.length,1);
+  });
   for(const [choice,model,reasoning,total] of [
     ['gpt-6.2-sol','gpt-6.2-sol',{effort:'medium'},0.00562],
     ['gpt-6.3-astra','gpt-6.3-astra',{effort:'high'},0.02248],

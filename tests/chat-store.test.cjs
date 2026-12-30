@@ -349,3 +349,61 @@ test('El navegador conserva la marca de contexto compartido en respuestas JSON y
     {headers:{'Content-Type':'application/x-ndjson'}});
   assert.deepEqual(snapshot(await store.askChat(payload,undefined,()=>{})),data);
 });
+
+test('SSE conserva los caracteres fragmentados y la respuesta final aunque falle la previsualización',async()=>{
+  const {store,api}=workSession();
+  await store.signIn('sofia','ejemplo');
+  const update={type:'delta',text:'¡Revisión! 📅'};
+  const final={type:'done',...answer,usage:{rounds:2,complete:true,costUsd:0.05}};
+  const bytes=new TextEncoder().encode(': keep-alive\r\n\r\ndata: '+JSON.stringify(update)+'\r\n\r\n: keep-alive\n\ndata: '+JSON.stringify(final)+'\n\n');
+  const stream=new ReadableStream({start(controller){
+    for(const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+    controller.close();
+  }});
+  api.chat=()=>new Response(stream,{headers:{'Content-Type':'text/event-stream; charset=utf-8'}});
+  const received=[];
+  const result=await store.askChat({...payload,model:'gpt-6.3-astra'},null,event=>{
+    received.push(snapshot(event));
+    throw Error('No se pudo dibujar el texto temporal');
+  });
+  assert.deepEqual(received,[update]);
+  assert.equal(api.requests.at(-1).options.headers.Accept,'text/event-stream, application/json');
+  assert.deepEqual(snapshot(result),{...answer,usage:final.usage});
+  assert.equal(api.metering.length,1);
+  assert.equal(api.metering[0].at(-1),'success');
+});
+
+test('un corte antes de la primera palabra permite reintento manual en JSON con la misma pregunta y modelo',async()=>{
+  for(const drop of ['sin cierre','desconexión al leer','fallo al iniciar']) {
+    const {store,api}=workSession();
+    await store.signIn('maria','ejemplo');
+    const question={...payload,model:'gpt-6.2-astra-pro'};
+    const initial=api.requests.length;
+    api.chat=()=>{
+      if(drop==='fallo al iniciar') throw new TypeError('Failed to fetch');
+      const stream=new ReadableStream({
+        start(controller){
+          controller.enqueue(new TextEncoder().encode(': keep-alive\n\ndata: {"type":"status","stage":"searching"}\n\n'));
+        },
+        pull(controller){
+          if(drop==='sin cierre') controller.close();
+          else controller.error(new TypeError('network error'));
+        }
+      });
+      return new Response(stream,{headers:{'Content-Type':'text/event-stream'}});
+    };
+    await assert.rejects(store.askChat(question,null,()=>{}),{code:'CHAT_NETWORK',message:/completa de una vez/});
+    assert.equal(api.requests.length,initial+1);
+    assert.deepEqual(api.metering.map(r=>r[0]),['unknown']);
+    api.chat=()=>Response.json(answer);
+    const result=await store.askChat(question,null,()=>{});
+    assert.equal(api.requests.length,initial+2);
+    assert.equal(api.requests.at(-1).options.headers.Accept,'application/json');
+    assert.deepEqual(api.requests.at(-1).body,question);
+    assert.deepEqual(snapshot(result),answer);
+    await store.signOut();
+    await store.signIn('sofia','ejemplo');
+    await store.askChat(question,null,()=>{});
+    assert.match(api.requests.at(-1).options.headers.Accept,/text\/event-stream/);
+  }
+});
