@@ -1,6 +1,8 @@
-@font-face{font-family:Manrope;src:url("./fonts/manrope.ttf") format("truetype");font-style:normal;font-weight:200 800;font-display:swap}
+/* Manrope dibuja (c) como ©. El canvas del informe solo lee los ajustes de la fuente. */
+@font-face{font-family:Manrope;src:url("./fonts/manrope.ttf") format("truetype");font-style:normal;font-weight:200 800;font-display:swap;font-feature-settings:"liga" 0}
 :root{
   color-scheme:light;
+  font-variant-ligatures:no-common-ligatures;
   --navy:#0b2c40;--teal:#007a70;--teal-deep:#00655f;--blue:#155cbb;--muted:#566b79;
   --line:#dce5eb;--bg:#f4f7f9;--ink:#172f40;--paper:#fff;--sidebar-w:230px;
   --sidebar-surface:linear-gradient(165deg,#23272e 0%,#1c2027 55%,#171b21 100%);

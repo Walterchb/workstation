@@ -21,7 +21,7 @@
     const [, ...files] = await fontLoading;
     doc.registerFontkit(globalThis.fontkit);
     return Promise.all(files.map((bytes,i)=>doc.embedFont(bytes,{
-      subset:true,customName:['Manrope-Regular','Manrope-Semibold','Manrope-Bold'][i]
+      subset:true,features:{liga:false},customName:['Manrope-Regular','Manrope-Semibold','Manrope-Bold'][i]
     })));
   }
   function ink(value) {

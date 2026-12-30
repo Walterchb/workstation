@@ -13,9 +13,6 @@ function editor(field, initial, refs=[]) {
   };
   const runtime = {
     Event,
-    InputEvent:class extends Event {
-      constructor(type,options) { super(type,options);this.inputType=options.inputType;this.data=options.data; }
-    },
     window: {addEventListener() {}, CSS:{highlights:new Map()}, Highlight:Set},
     document: {createElement:()=>({dataset:{},setAttribute() {},addEventListener() {}})}
   };
@@ -51,26 +48,19 @@ function editor(field, initial, refs=[]) {
     }};
 }
 
-test('intercepta únicamente el cierre de (c) o (C) y respeta la selección y los campos de lectura',()=>{
-  for(const type of ['keydown','beforeinput']) {
-    for(const field of ['comment','context']) {
-      const e=editor(field,'Nota (c con texto');
+test('el paréntesis de cierre se escribe por la vía nativa, sin duplicarlo ni interrumpir Deshacer',()=>{
+  for(const field of ['comment','context']) {
+    for(const letter of ['c','C']) {
+      const e=editor(field,`Nota (${letter} con texto`);
       e.node.selectionStart=e.node.selectionEnd=7;
-      assert.equal(e.close(type),true);
-      assert.equal(e.node.value,'Nota (c) con texto');
+      assert.equal(e.close('keydown'),false);
+      assert.equal(e.close('beforeinput'),false);
+      assert.equal(e.node.value,`Nota (${letter} con texto`);
+      e.edit('insertText',`Nota (${letter}) con texto`,8);
+      assert.equal(e.node.value,`Nota (${letter}) con texto`);
       assert.equal(e.node.selectionStart,8);
-      assert.equal(e.close(type),false);
-      const other=editor(field,'(b');
-      assert.equal(other.close(type),false);
-      const ro=editor(field,'(C');
-      ro.node.readOnly=true;
-      assert.equal(ro.close(type),false);
-      ro.node.readOnly=false;
-      assert.equal(ro.close(type),true);
-      assert.equal(ro.node.value,'(C)');
-      const selected=editor(field,'(c más');
-      selected.node.selectionStart=2;
-      assert.equal(selected.close(type),false);
+      e.edit('historyUndo',`Nota (${letter} con texto`,7);
+      assert.equal(e.node.value,`Nota (${letter} con texto`);
     }
   }
 });

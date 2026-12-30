@@ -332,23 +332,6 @@
     const textField = node => node.tagName === 'TEXTAREA' &&
       (node.getAttribute?.('autocorrect') === 'off' || opts.field(node));
 
-    // Completar el literal dentro del editor evita que el cierre nativo dispare
-    // el atajo del corrector. La hoja sigue recibiendo una edición de texto.
-    function closeLiteral(event) {
-      const node = event.target;
-      if (!event.cancelable || event.defaultPrevented || event.isComposing ||
-          !textField(node) || node.readOnly || node.disabled) return false;
-      const pos = node.selectionStart;
-      if (pos !== node.selectionEnd || pos < 2 || !/^\([cC]$/.test(node.value.slice(pos-2,pos))) return false;
-      if (node.maxLength >= 0 && node.value.length >= node.maxLength) return false;
-      event.preventDefault();
-      event.stopPropagation();
-      before.set(node,{text:node.value,start:pos,end:pos});
-      node.setRangeText(')',pos,pos,'end');
-      node.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:')'}));
-      return true;
-    }
-
     function protectLiteral(node,event,was,selection) {
       const type = event.inputType || '';
       const recent = recentLiteral.get(node);
@@ -578,7 +561,6 @@
     dialog.addEventListener('change',e => flushText(e.target),true);
     dialog.addEventListener('beforeinput',e => {
       const node = e.target;
-      if (e.inputType === 'insertText' && e.data === ')' && closeLiteral(e)) return;
       if (textField(node) || opts.field(node)) {
         if (!e.isComposing) flushText(node);
         before.set(node,{text:node.value,start:node.selectionStart,end:node.selectionEnd});
@@ -607,7 +589,6 @@
       if (opts.field(e.target)) show(e.target);
     });
     dialog.addEventListener('keydown',e => {
-      if (e.key === ')' && !e.metaKey && !e.ctrlKey && !e.altKey && closeLiteral(e)) return;
       if (!fieldNode || e.target!==fieldNode || e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (!choices.length && e.key !== 'Escape') { if (e.key === 'Enter' || e.key === 'Tab') close(); return; }
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
