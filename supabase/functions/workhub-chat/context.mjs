@@ -483,7 +483,7 @@ export function queryWorkspace(document,query={},scope='all',today='') {
 }
 
 // Reutiliza las proyecciones y el ámbito de consultar para la lectura transversal de planificación.
-export function* planningRows(document, {scope='all',selection,from,to,today,includeCurrent=false}) {
+export function* planningRows(document, {scope='all',selection,from,to,today,includeCurrent=false,includeMentions=false}) {
   const allowed=scopeTypes.get(scope);
   if (!allowed) throw new Error('El ámbito de consulta no es válido.');
   if (selection?.kind==='calendar' && selection.mode==='partial') return;
@@ -507,7 +507,8 @@ export function* planningRows(document, {scope='all',selection,from,to,today,inc
     }
   }
   if (allowed.includes('task') || allowed.includes('space')) {
-    yield* collect(doc.tasks,item=>item.kind==='space'?'space':'task',item=>({...taskRecord(item,goals),goalId:str(item.goalId)}));
+    const team=includeMentions ? teamIndex(doc.team) : undefined;
+    yield* collect(doc.tasks,item=>item.kind==='space'?'space':'task',item=>({...taskRecord(item,goals,team),goalId:str(item.goalId)}));
   }
   if (allowed.includes('event')) yield* collect(doc.events,()=>'event',item=>eventRecord(item,calendars,categories));
   if (allowed.includes('goal')) yield* collect(doc.goals,()=>'goal',goalRecord);

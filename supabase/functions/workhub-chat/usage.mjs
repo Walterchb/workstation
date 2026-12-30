@@ -1,9 +1,15 @@
 // Standard USD per million text tokens. Sources and long-context threshold:
+// https://developers.openai.com/api/docs/models/gpt-6.3-astra
+// https://developers.openai.com/api/docs/models/gpt-6.2-astra
 // https://developers.openai.com/api/docs/models/gpt-6.2-sol
 // https://developers.openai.com/api/docs/models/gpt-4.1-mini
 // https://developers.openai.com/api/docs/models/gpt-5-mini
 // https://developers.openai.com/api/docs/models/gpt-5.4-mini
+// Both Astra models use the same standard rates. Pro usage is already in the token receipt.
+const astraRates = {input:8,cached:0.40,output:40,write30m:10,write12h:20,longContext:true};
 const standardRates = new Map([
+  ['gpt-6.3-astra', astraRates],
+  ['gpt-6.2-astra', astraRates],
   ['gpt-6.2-sol', { input: 2, cached: 0.10, output: 10, write30m: 2.50, write12h: 5, longContext: true }],
   ['gpt-4.1-mini', { input: 0.40, cached: 0.10, output: 1.60 }],
   ['gpt-5-mini', { input: 0.25, cached: 0.025, output: 2 }],

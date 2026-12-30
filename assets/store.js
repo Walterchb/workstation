@@ -534,7 +534,8 @@
     CHAT_KEY_MISSING: "La función workhub-chat no encuentra OPENAI_API_KEY. En Supabase, abre Edge Functions → Secrets y comprueba que guardaste el secreto con ese nombre en este proyecto.",
     CHAT_KEY_INVALID: "OpenAI rechazó la clave de la API. Comprueba que sigue activa y actualiza su valor en Supabase → Edge Functions → Secrets → OPENAI_API_KEY.",
     CHAT_KEY_PERMISSION: "OpenAI denegó el acceso al chat. Revisa los permisos del proyecto y de la clave de la API para usar Responses.",
-    CHAT_MODEL: "El modelo configurado para el chat no está disponible para este proyecto de OpenAI. Revisa su acceso o elige un modelo habilitado en el secreto OPENAI_MODEL de Supabase.",
+    CHAT_MODEL: "Este modelo no está disponible para el proyecto de OpenAI. Elige otro modelo y vuelve a enviar la consulta.",
+    CHAT_OUTPUT_LIMIT: "La respuesta superó el límite del modelo. Prueba con una pregunta o un período más específicos.",
     CHAT_ACCESS: "Tu cuenta no tiene permiso para consultar estos registros.",
     CHAT_LIMIT: "Hay demasiadas consultas en este momento. Espera un momento y vuelve a intentar.",
     CHAT_QUOTA: "El proyecto de la API de OpenAI agotó su cuota. Revisa su saldo y sus límites de uso.",
@@ -547,7 +548,11 @@
 
   function chatFailure(response, data) {
     const status = response.status;
-    if (Object.hasOwn(chatErrors, data?.code)) return withMetering(failure(data.code, chatErrors[data.code], status), data);
+    if (Object.hasOwn(chatErrors, data?.code)) {
+      const modelError = ["CHAT_MODEL","CHAT_OUTPUT_LIMIT"].includes(data.code);
+      const detail = modelError && typeof data.message === "string" && data.message.trim();
+      return withMetering(failure(data.code, detail || chatErrors[data.code], status), data);
+    }
     if (status === 404) return withMetering(failure("CHAT_NOT_CONFIGURED", "La función workhub-chat todavía no está desplegada en este proyecto de Supabase.", status), data);
     const fallback = {400:"CHAT_INPUT", 401:"CHAT_AUTH", 403:"CHAT_ACCESS", 413:"CHAT_INPUT", 429:"CHAT_LIMIT", 504:"CHAT_TIMEOUT"};
     const code = fallback[status] || "CHAT_PROVIDER";
@@ -650,7 +655,7 @@
     chatRequest = controller;
     const attemptId = operationId();
     let timedOut = false, dispatched = false, started = false;
-    const timeout = setTimeout(() => { timedOut = true; cancel(); }, 100000);
+    const timeout = setTimeout(() => { timedOut = true; cancel(); }, 150000);
     signal?.addEventListener("abort", cancel, {once:true});
     if (signal?.aborted) cancel();
     function checkSession() {

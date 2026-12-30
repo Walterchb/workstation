@@ -60,7 +60,8 @@
     }
     if (col === 6) return '<output data-duration tabindex="-1" ' + attrs + '>' + hourCount(durationValue(row.segments)) + '</output>';
     const hint = col === 1 ? (row.kind === 'space' ? 'Ej. Almuerzo' : 'Escribe una actividad') : col === 2 ? 'Añade contexto' : '';
-    return '<textarea readonly rows="2" spellcheck="true" ' + attrs + (hint ? ' placeholder="' + hint + '"' : '') + '></textarea>';
+    const correction = col === 1 ? 'spellcheck="true"' : 'autocorrect="off" spellcheck="false"';
+    return '<textarea readonly rows="2" ' + correction + ' ' + attrs + (hint ? ' placeholder="' + hint + '"' : '') + '></textarea>';
   }
 
   function rowMarkup(row, index, selected) {

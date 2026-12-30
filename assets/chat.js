@@ -5,16 +5,99 @@
     ['all', 'Todo Workance'], ['tasks', 'Actividades y espacios'], ['notes', 'Notas'],
     ['calendar', 'Calendario'], ['goals', 'Objetivos']
   ]);
+  const models = new Map([
+    ['gpt-6.2-sol', {label:'GPT-6.2 Sol', hint:'Consultas diarias con menor consumo.'}],
+    ['gpt-6.3-astra', {label:'GPT-6.3 Astra', hint:'Análisis complejo con mayor consumo.'}],
+    ['gpt-6.2-astra-pro', {label:'GPT-6.2 Astra Pro', hint:'Modo Pro. Puede usar más tiempo y créditos.'}]
+  ]);
+  const defaultModel = 'gpt-6.2-sol';
+  let model = defaultModel;
+  const modelKey = id => 'workance:chat-model:1:'+id;
+
+  function loadModel(id) {
+    if (!id) return defaultModel;
+    try {
+      const saved = localStorage.getItem(modelKey(id));
+      return models.has(saved) ? saved : defaultModel;
+    } catch { return defaultModel; }
+  }
+
+  function modelPickerHTML(id,icon) {
+    return '<div class="jchat-model" data-chat-model>'+
+      '<button type="button" class="jchat-model-trigger" data-model-trigger aria-haspopup="menu" aria-expanded="false" aria-controls="'+id+'-models">'+
+      '<span class="jchat-sr">Elegir modelo. Actual </span><span data-model-label></span>'+icon('chevron-down',14)+'</button>'+
+      '<div id="'+id+'-models" class="jchat-model-menu" role="menu" aria-label="Modelo para tu consulta" hidden>'+
+      [...models].map(([key,entry])=>'<button type="button" role="menuitemradio" tabindex="-1" data-model="'+key+'">'+
+        '<span><strong>'+entry.label+'</strong><small>'+entry.hint+'</small></span>'+icon('check',16)+'</button>').join('')+
+      '</div></div>';
+  }
+
+  function bindModels(v) {
+    const picker = v.page.querySelector('[data-chat-model]');
+    const trigger = picker.querySelector('[data-model-trigger]');
+    const label = trigger.querySelector('[data-model-label]');
+    const menu = picker.querySelector('[role="menu"]');
+    const items = [...menu.querySelectorAll('[data-model]')];
+    function close() {
+      if (menu.hidden) return;
+      menu.hidden=true;
+      trigger.setAttribute('aria-expanded','false');
+    }
+    function sync(pending) {
+      if (pending || v.voice.active) close();
+      trigger.disabled=pending;
+      if (label.textContent===models.get(model).label) return;
+      label.textContent=models.get(model).label;
+      for (const item of items) item.setAttribute('aria-checked',String(item.dataset.model===model));
+    }
+    function open() {
+      v.mentions.close();
+      menu.hidden=false;
+      trigger.setAttribute('aria-expanded','true');
+      menu.querySelector('[aria-checked="true"]').focus({preventScroll:true});
+    }
+    trigger.addEventListener('click',()=>menu.hidden ? open() : close());
+    menu.addEventListener('click',event=>{
+      const key=event.target.closest('[data-model]')?.dataset.model;
+      if (!models.has(key) || trigger.disabled) return;
+      model=key;
+      if (owner) {
+        try { localStorage.setItem(modelKey(owner),key); } catch { /* Conserva la selección durante la sesión. */ }
+      }
+      close();
+      sync(false);
+      trigger.focus({preventScroll:true});
+    });
+    picker.addEventListener('keydown',event=>{
+      if (event.key==='Tab' || trigger.disabled) return;
+      if (!['Escape','ArrowUp','ArrowDown','Home','End'].includes(event.key)) return;
+      if (menu.hidden && !['ArrowUp','ArrowDown'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (menu.hidden) {open();return;}
+      if (event.key==='Escape') {close();trigger.focus({preventScroll:true});return;}
+      const step=event.key==='ArrowUp' ? -1 : 1;
+      let next=(items.indexOf(document.activeElement)+step+items.length)%items.length;
+      if (event.key==='Home') next=0;
+      if (event.key==='End') next=items.length-1;
+      items[next].focus();
+    });
+    picker.addEventListener('focusout',event=>{
+      if (event.relatedTarget && !picker.contains(event.relatedTarget)) close();
+    });
+    return {close,sync};
+  }
+
   const examples = {
     all: [
       ['file-text', 'Avances de la semana', '¿Qué avances documenté esta semana en mis comentarios?'],
       ['team', 'Personas y áreas', '¿Qué áreas y subáreas tengo en mi directorio y quiénes las integran?'],
-      ['calendar', 'Próxima jornada', '¿Qué reuniones y revisiones de notas tengo mañana?']
+      ['calendar', 'Prioridades de hoy', '¿Qué debo retomar hoy según mis pendientes, las respuestas recibidas y mi agenda?']
     ],
     tasks: [
       ['activity', 'Avances registrados', '¿Qué avances anoté en mis comentarios esta semana?'],
       ['timer', 'Tiempo registrado', '¿Cuántas horas registré en actividades y en espacios este mes?'],
-      ['clipboard', 'Actividades pendientes', '¿Qué actividades dejé pendientes esta semana?']
+      ['clipboard', 'Seguimientos pendientes', '¿Quién me debe información y qué solicitudes ya tuvieron respuesta?']
     ],
     notes: [
       ['clock', 'Próximas revisiones', '¿Qué notas debo revisar esta semana?'],
@@ -87,6 +170,7 @@
     scope = 'all'; teamId=''; memberId=''; personalScope='all';
     selectedMembers.clear(); revisions.clear();
     owner = undefined;
+    model = defaultModel;
     window.WorkStationChatBudget?.setUser(null);
     if (view) view.page.remove();
     view = null;
@@ -125,7 +209,7 @@
 
   function exampleItems(context) {
     if (teamId) return [
-      ['activity','Avances del equipo','¿Cómo evolucionaron los entregables esta semana? Distingue las actualizaciones de cada integrante.'],
+      ['activity','Avances del equipo','¿Qué cambió esta semana, quién lo registró y qué sigue bloqueado?'],
       ['calendar','Cobertura del equipo','¿Quién estará de vacaciones o de licencia la próxima semana y qué trabajo compartido queda pendiente?'],
       ['timer','Dedicación por objetivo','¿Cuántas horas-persona registramos por objetivo esta semana?']
     ];
@@ -327,6 +411,7 @@
   function paint() {
     if (!view?.page.isConnected) return;
     const t = thread(), v = view, icon = v.ctx.icon;
+    v.models.sync(!!t.pending);
     if (teamId && (v.checking || v.blocked)) {
       v.mentions.close();
       v.log.replaceChildren(); v.empty.replaceChildren(); v.input.value=''; v.mentions.paint([]);
@@ -546,6 +631,7 @@
     const inheritedShared=!teamId && t.turns.slice(-8).some(turn=>turn.usedTeamData);
     const trimOffset=t.draft.length-t.draft.trimStart().length;
     const mentions=t.mentions.map(r=>({...r,start:r.start-trimOffset,end:r.end-trimOffset}));
+    payload.model=model;
     if (mentions.length) payload.mentions=window.JChatMentions.keys(mentions);
     const request = {question, mentions, controller:new AbortController(), text:'', stage:'sending', startedAt:Date.now()};
     t.pending = request;
@@ -606,6 +692,7 @@
   function render(el, ctx, {compact = false} = {}) {
     const userId = ctx.user?.id;
     if (owner !== undefined && owner !== userId) reset();
+    if (owner!==userId) model=loadModel(userId);
     owner = userId;
     const switched=switchSpace(ctx.space?.id || '');
     window.WorkStationChatBudget?.setUser(owner);
@@ -643,7 +730,8 @@
       '<ul role="listbox" id="'+id+'-matches"></ul><p role="status"></p></div>'+
       '<textarea id="'+id+'-question" name="message" rows="2" title="Enter para enviar · Mayús + Enter para otra línea" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="'+id+'-matches" aria-describedby="'+id+'-mention-help" maxlength="'+maxQuestion+
       '" placeholder="Pregunta sobre tus registros…" enterkeyhint="send" required></textarea>'+
-      '<div class="jchat-actions"><span class="jchat-reference-hint" id="'+id+'-mention-help">@ persona · / objetivo · // actividad</span>'+
+      '<div class="jchat-actions">'+modelPickerHTML(id,icon)+
+      '<span class="jchat-reference-hint" id="'+id+'-mention-help">@ persona · / objetivo · // actividad</span>'+
       window.JChatDictation.controls(icon)+
       '<button type="submit" class="btn primary" data-chat-send aria-label="Enviar consulta" disabled><span>Enviar</span> '+icon('arrow-right',16)+'</button>'+
       '<button class="btn" type="button" data-chat-stop hidden>'+icon('x',15)+' Detener</button></div>'+
@@ -658,6 +746,7 @@
       scopeNotice:get('[data-chat-scope-notice]'),teamRead:0,checking:false,
       followups:get('[data-chat-followups]'),thread:null,seen:0,interim:null};
     view = v;
+    v.models=bindModels(v);
     const composer=get('[data-chat-form]');
     let nativeEdit=null;
     v.input.addEventListener('beforeinput',event=>{
@@ -754,6 +843,9 @@
     view.voice.cancel();
     view = null;
   }
+  document.addEventListener('pointerdown',event=>{
+    if (view && !event.target.closest?.('[data-chat-model]')) view.models.close();
+  },true);
   document.addEventListener('visibilitychange',()=>{
     if (document.hidden) view?.voice.cancel();
   });

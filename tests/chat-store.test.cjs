@@ -109,6 +109,25 @@ test('Una respuesta perdida no duplica el consumo del chat; los diagnósticos di
   }
 });
 
+test('Se mantiene el modelo solicitado y se explica cada error sin reenviar la consulta',async()=>{
+  const {store,api}=workSession();
+  await store.signIn('maria','ejemplo');
+  for (const [model,code,status,message] of [
+    ['gpt-6.3-astra','CHAT_MODEL',403,'El proyecto no tiene acceso a GPT-6.3 Astra.'],
+    ['gpt-6.2-astra-pro','CHAT_OUTPUT_LIMIT',502,'Acota el período y vuelve a intentarlo.']
+  ]) {
+    for (const streaming of [false,true]) {
+      const before=api.requests.length;
+      api.chat=()=>streaming
+        ? new Response(JSON.stringify({type:'error',code,status,message})+'\n',{headers:{'Content-Type':'application/x-ndjson'}})
+        : response(status,{code,message});
+      await assert.rejects(store.askChat({...payload,model},null,()=>{}),{code,message});
+      assert.equal(api.requests.length-before,1);
+      assert.equal(api.requests.at(-1).body.model,model);
+    }
+  }
+});
+
 test('Solo una denegación de sesión permite repetir antes de consultar al modelo',async()=>{
   const {store,api}=workSession();
   await store.signIn('maria','ejemplo');

@@ -291,6 +291,23 @@
     return {paint:paintRanges,prune,destroy};
   }
 
+  // Algunos teclados sustituyen (c) aunque la autocorrección esté desactivada.
+  // Recupera solo el atajo recién escrito, antes de recalcular las menciones.
+  function preserveLiteralC(event, previousText, selection) {
+    if (!previousText || event.isComposing || !['insertReplacementText','insertText','insertCompositionText'].includes(event.inputType)) return;
+    if (event.inputType === 'insertText' && selection && selection.start !== selection.end) return;
+    const node = event.target, text = node.value, caret = node.selectionStart;
+    const at = text.lastIndexOf('©',caret-1);
+    if (at < 0 || caret <= at || !/^[\s.,;:!?]*$/.test(text.slice(at+1,caret))) return;
+    const literal = previousText.slice(at).match(/^\([cC]\)?/)?.[0];
+    if (!literal || previousText.slice(0,at) !== text.slice(0,at)) return;
+    const tail = previousText.slice(at+literal.length);
+    if (text.slice(at+1) !== tail && text.slice(caret) !== tail) return;
+    // En el borde exacto, «preserve» puede dejar el texto restaurado seleccionado.
+    const moveToEnd = caret === at+1 && caret === node.selectionEnd;
+    node.setRangeText(literal.slice(0,2)+')',at,at+1,moveToEnd ? 'end' : 'preserve');
+  }
+
   function bind(dialog, opts) {
     const list = document.createElement('div');
     list.id = 'equipo-menciones-' + (++listNumber);
@@ -485,6 +502,7 @@
       const saved = before.get(node);
       before.delete(node);
       const was = saved?.text ?? previous.get(node);
+      preserveLiteralC(e,was,saved);
       const refs = opts.read(node) || [];
       if (was !== undefined && refs.some(ref => ref.field===field)) opts.write(node,rebase(refs,field,was,node.value,saved));
       previous.set(node,node.value);

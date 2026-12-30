@@ -64,7 +64,7 @@
                 <input name="title" type="text" maxlength="180" required placeholder="Ej. Revisar el reporte de posición" value="${esc(activity.title)}" autocomplete="off">
               </label>
               <label class="je-field je-wide"><span>Contexto</span>
-                <textarea name="context" rows="2" maxlength="2000">${esc(activity.context)}</textarea>
+                <textarea name="context" rows="2" maxlength="2000" autocorrect="off" spellcheck="false">${esc(activity.context)}</textarea>
               </label>
               <label class="je-field"><span>Fecha</span><input name="date" type="date" required value="${esc(activity.date)}"></label>
               <label class="je-field" data-activity-field><span>Prioridad</span><select name="priority">${selectOptions(priorities,activity.priority)}</select></label>
@@ -86,7 +86,7 @@
               <label class="je-field"><span>Estado</span><select name="status">${selectOptions(statuses,activity.status)}</select></label>
               <label class="je-check"><input name="done" type="checkbox"${activity.done ? ' checked' : ''}><span>Hecho</span></label>
               <label class="je-field je-wide"><span>Comentarios y evidencia</span>
-                <textarea name="comment" rows="3">${esc(activity.comment)}</textarea>
+                <textarea name="comment" rows="3" autocorrect="off" spellcheck="false">${esc(activity.comment)}</textarea>
               </label>
             </div>
           </section>
